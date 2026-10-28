@@ -1,6 +1,15 @@
-import { RuleActionType, RuleExecutionChannel, RuleScopeType } from '@req-freedom/shared';
+import { ALL_URLS_PATTERN, MatchType, RuleActionType, RuleExecutionChannel, RuleScopeType } from '@req-freedom/shared';
 import type { HttpMethod, Rule, RuleAction, RuleGroup, ScopeContext } from '@req-freedom/shared';
 import { matchRequestBody, matchScope, matchUrl } from './matcher';
+
+/**
+ * 识别不限制 URL 的通配规则，方法与高级条件仍独立参与匹配。
+ * @param rule 规则的 URL 匹配配置
+ * @returns 是否匹配全部 URL
+ */
+export function isAllUrlsRule(rule: Pick<Rule, 'matchType' | 'pattern'>): boolean {
+  return rule.matchType === MatchType.Wildcard && rule.pattern === ALL_URLS_PATTERN;
+}
 
 /**
  * 将分组扁平化为「当前生效」的规则列表

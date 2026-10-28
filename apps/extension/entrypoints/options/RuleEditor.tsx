@@ -5,8 +5,9 @@ import type { ReactNode, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { BodyMatcher, Rule, RuleAction, RuleScope, ScopeTarget, SseEvent } from '@req-freedom/shared';
-import { matchUrl } from '@req-freedom/core';
+import { isAllUrlsRule, matchUrl } from '@req-freedom/core';
 import {
+  ALL_URLS_PATTERN,
   BodyMatchType,
   DEFAULT_DYNAMIC_MOCK_FUNCTION_CODE,
   DEFAULT_DYNAMIC_REQUEST_BODY_FUNCTION_CODE,
@@ -340,6 +341,17 @@ function isAbsoluteHttpUrl(value: string): boolean {
 }
 
 /**
+ * 校验完全相等匹配的完整 HTTP(S) URL，避免 URL 构造器自动补正缺失斜杠或吞掉空白。
+ * @param value 已移除首尾空白的匹配内容
+ * @returns 是否具有显式协议、主机和合法 URL 结构
+ */
+function isExactMatchUrl(value: string): boolean {
+  return /^https?:\/\/[^/?#]+(?:[/?#]|$)/i.test(value)
+    && !/[\s\\]/.test(value)
+    && isAbsoluteHttpUrl(value);
+}
+
+/**
  * 判断字符串是否为合法 JSON。
  * @param value 待判断的字符串
  * @returns 能被 JSON.parse 解析时返回 true
@@ -371,6 +383,23 @@ function actionFieldKey(type: RuleActionType): string {
 }
 
 /**
+ * 仅校验 URL 匹配内容，避免其他未填写字段遮挡输入期间的提示。
+ * @param t 当前语言下的翻译函数
+ * @param rule 当前规则草稿
+ * @returns 匹配内容的同步错误，没有错误时为 null
+ */
+function getPatternIssue(t: TFunction, rule: Rule): string | null {
+  /** 与保存时保持一致的匹配内容。 */
+  const pattern = rule.pattern.trim();
+  if (!pattern) return t('ruleEditor.validation.patternRequired');
+  if (rule.matchType === MatchType.Equals && !isExactMatchUrl(pattern)) return t('ruleEditor.validation.patternUrlAbsolute');
+  if (rule.matchType === MatchType.Regex) {
+    try { new RegExp(pattern); } catch { return t('ruleEditor.validation.patternRegexInvalid'); }
+  }
+  return null;
+}
+
+/**
  * 校验规则草稿。
  * @param t 当前语言下的翻译函数
  * @param rule 待保存的规则
@@ -379,11 +408,12 @@ function actionFieldKey(type: RuleActionType): string {
 export function validateRule(t: TFunction, rule: Rule): ValidationError | null {
   if (rule.actions.length === 0) return { field: 'actions', message: t('ruleEditor.validation.actionsRequired') };
   if (!rule.name.trim()) return { field: 'name', message: t('ruleEditor.validation.nameRequired') };
-  if (!rule.pattern.trim()) return { field: 'pattern', message: t('ruleEditor.validation.patternRequired') };
-  if (rule.matchType === MatchType.Regex) { try { new RegExp(rule.pattern); } catch { return { field: 'pattern', message: t('ruleEditor.validation.patternRegexInvalid') }; } }
+  /** 输入提示与最终提交共用的匹配内容校验。 */
+  const patternIssue = getPatternIssue(t, rule);
+  if (patternIssue) return { field: 'pattern', message: patternIssue };
   /** 是否有不允许 body 的方法。 */
   const hasBodylessMethod = rule.methods.length === 0 || rule.methods.includes(HttpMethod.Get) || rule.methods.includes(HttpMethod.Head);
-  if (hasBodylessMethod && rule.actions.some((action) => action.type === RuleActionType.ModifyRequestBody)) return { field: 'methods', message: t('ruleEditor.validation.bodyMethodsRequired') };
+  if (!(isAllUrlsRule(rule) && rule.methods.length === 0) && hasBodylessMethod && rule.actions.some((action) => action.type === RuleActionType.ModifyRequestBody)) return { field: 'methods', message: t('ruleEditor.validation.bodyMethodsRequired') };
   if (rule.bodyMatch !== undefined) {
     if (!rule.bodyMatch.value.trim()) return { field: 'bodyMatch', message: t('ruleEditor.validation.bodyMatchValueRequired') };
     if (rule.bodyMatch.type === BodyMatchType.Regex) { try { new RegExp(rule.bodyMatch.value); } catch { return { field: 'bodyMatch', message: t('ruleEditor.validation.bodyMatchRegexInvalid') }; } }
@@ -422,13 +452,103 @@ export function validateRule(t: TFunction, rule: Rule): ValidationError | null {
 }
 
 /**
- * 保存前剥离不适用于当前动作组合的隐藏条件。
+ * 询问浏览器是否支持待保存的网络层正则。
+ * @param t 当前语言下的翻译函数
+ * @param rule 已归一化的规则草稿
+ * @returns 浏览器明确拒绝时的错误；支持、不适用或 API 不可用时为 null
+ */
+async function getDnrRegexIssue(t: TFunction, rule: Rule): Promise<string | null> {
+  if (rule.channel !== RuleExecutionChannel.Dnr || rule.matchType !== MatchType.Regex || !rule.pattern) return null;
+  try {
+    /** 与规则注册保持一致的浏览器校验结果。 */
+    const result = await browser.declarativeNetRequest.isRegexSupported({
+      regex: rule.pattern,
+      isCaseSensitive: false,
+      requireCapturing: rule.actions.some((action) => action.type === RuleActionType.Redirect && /\\[1-9]/.test(action.redirectUrl)),
+    });
+    return result.isSupported ? null : t(result.reason === 'memoryLimitExceeded'
+      ? 'ruleEditor.dnrRegex.memoryLimitExceeded'
+      : 'ruleEditor.dnrRegex.syntaxError');
+  } catch {
+    // 浏览器缺少 API 或查询失败不等于拒绝该正则，沿用实际注册时的错误反馈。
+    return null;
+  }
+}
+
+/**
+ * 输入期间与最终提交共用的匹配内容校验，包含网络层正则兼容性检查。
+ * @param t 当前语言下的翻译函数
+ * @param rule 当前规则草稿，匹配内容会按保存规则 trim
+ * @returns 匹配内容的错误，不校验名称和动作等其他字段
+ */
+export async function validateRulePattern(t: TFunction, rule: Rule): Promise<ValidationError | null> {
+  /** 本次匹配内容的同步或浏览器校验结果。 */
+  const issue = getPatternIssue(t, rule) ?? await getDnrRegexIssue(t, { ...rule, pattern: rule.pattern.trim() });
+  return issue ? { field: 'pattern', message: issue } : null;
+}
+
+/**
+ * 单条与批量提交共用的最终校验，直接检查本次草稿，不复用输入期间的异步提示。
+ * @param t 当前语言下的翻译函数
+ * @param rule 已归一化的待保存规则
+ * @returns 首个同步或浏览器校验错误
+ */
+export async function validateRuleForSave(t: TFunction, rule: Rule): Promise<ValidationError | null> {
+  /** 基础表单校验结果。 */
+  const validation = validateRule(t, rule);
+  if (validation) return validation;
+  return validateRulePattern(t, rule);
+}
+
+/**
+ * 清理键值表中的名称，保留值的原始空白。
+ * @param values 参数或响应头键值表
+ * @returns 去掉空名称和名称首尾空白的副本
+ */
+function normalizeRecordNames(values: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(values)
+    .filter(([name]) => name.trim())
+    .map(([name, value]) => [name.trim(), value]));
+}
+
+/**
+ * 清理动作中的地址和名称字段，保留请求和响应的原始数据。
+ * @param action 待保存的动作
+ * @returns 归一化动作
+ */
+function normalizeActionDraft(action: RuleAction): RuleAction {
+  switch (action.type) {
+    case RuleActionType.Redirect:
+      return { ...action, redirectUrl: action.redirectUrl.trim() };
+    case RuleActionType.InjectParams:
+      return { ...action, params: normalizeRecordNames(action.params) };
+    case RuleActionType.ModifyHeaders:
+      return { ...action, headers: action.headers.map((header) => ({ ...header, header: header.header.trim() })) };
+    case RuleActionType.MockResponse:
+      return action.responseHeaders
+        ? { ...action, responseHeaders: normalizeRecordNames(action.responseHeaders) }
+        : action;
+    default:
+      return action;
+  }
+}
+
+/**
+ * 保存前清理名称与地址的首尾空白，并剥离不适用于当前动作组合的隐藏条件。
  * @param rule 待归一化规则
  * @returns 可安全校验和落库的规则副本
  */
 export function normalizeRuleDraft(rule: Rule): Rule {
   /** 待归一化的规则副本。 */
-  const normalized = { ...rule, pattern: rule.pattern.trim() };
+  const normalized = {
+    ...rule,
+    name: rule.name.trim(),
+    pattern: rule.pattern.trim(),
+    actions: rule.actions.map(normalizeActionDraft),
+    ...(rule.bodyMatch?.type === BodyMatchType.GraphQlOperation
+      ? { bodyMatch: { ...rule.bodyMatch, value: rule.bodyMatch.value.trim() } }
+      : {}),
+  };
   /** 当前动作组合是否支持请求体匹配。 */
   const supportsBodyMatch =
     rule.channel === RuleExecutionChannel.PagePatch &&
@@ -442,78 +562,55 @@ export function normalizeRuleDraft(rule: Rule): Rule {
   return normalized;
 }
 
-/** 询问浏览器前的去抖时长（毫秒）：用户还在输入时不必逐字符发问。 */
-const DNR_REGEX_CHECK_DEBOUNCE_MS = 400;
+/** 匹配内容输入的校验去抖时长（毫秒），避免连续输入时频繁报错。 */
+const PATTERN_VALIDATION_DEBOUNCE_MS = 400;
 
 /**
- * 询问浏览器 DNR 是否接受当前正则，返回本地化的问题说明。
- *
- * DNR 用 RE2 求值正则，不支持前瞻、反向引用等 JS 正则构造，也有内存上限；不被接受的规则
- * 会在注册时被整条拒绝，用户此前只能在保存之后才看到失败提示。这里把浏览器的判断提前到
- * 编辑阶段——它是浏览器给出的事实，不是本地推测。
- *
- * 不阻断保存：`validateRule` 是同步校验，而本检查是异步的；注册失败本就有事后提示兜底，
- * 这里只负责让用户提前知情。
+ * 输入停顿后检查匹配内容，失焦时立即检查；过期的异步结果不会覆盖当前输入。
  * @param t 当前语言下的翻译函数
- * @param draft 规则草稿
- * @returns 正则不被接受时的说明文案；接受或不适用时为 null
+ * @param draft 当前规则草稿
+ * @returns 当前错误、输入变更通知和失焦时的立即校验入口
  */
-function useDnrRegexSupport(t: TFunction, draft: Rule): string | null {
-  /** 浏览器拒绝该正则时的说明文案。 */
-  const [issue, setIssue] = useState<string | null>(null);
-  /**
-   * 重定向目标是否引用了捕获组（`\1`~`\9`）。
-   *
-   * 只有这种写法才依赖 `regexSubstitution` 的捕获能力，据此决定是否要求浏览器一并校验捕获，
-   * 避免对不使用捕获组的规则给出多余告警。
-   */
-  const requireCapturing = draft.actions.some(
-    (action) => action.type === RuleActionType.Redirect && /\\[1-9]/.test(action.redirectUrl),
-  );
-  /** 仅 DNR 通道的正则匹配需要询问浏览器。 */
-  const applicable =
-    draft.channel === RuleExecutionChannel.Dnr &&
-    draft.matchType === MatchType.Regex &&
-    draft.pattern.trim() !== '';
-  /** 去抖依赖用的模式原文。 */
-  const pattern = draft.pattern;
+function usePatternValidation(t: TFunction, draft: Rule) {
+  /** 初始空字段不报错，用户输入或离开字段后才开始校验。 */
+  const [touched, setTouched] = useState(() => draft.pattern.trim().length > 0);
+  /** 最近一次校验的输入标识及结果。 */
+  const [result, setResult] = useState<{ key: string; issue: string | null } | null>(null);
+  /** 失焦时需要立即检查的输入标识。 */
+  const [immediateKey, setImmediateKey] = useState<string | null>(null);
+  /** 重定向目标引用捕获组时，需要同步重新检查浏览器的捕获支持。 */
+  const requireCapturing = draft.actions.some((action) => action.type === RuleActionType.Redirect && /\\[1-9]/.test(action.redirectUrl));
+  /** 影响匹配内容校验的字段标识，避免动作正文等无关变化重复触发检查。 */
+  const key = JSON.stringify([draft.pattern.trim(), draft.matchType, draft.channel, requireCapturing]);
   useEffect(() => {
-    if (!applicable) {
-      setIssue(null);
-      return;
-    }
-    /** 输入继续变化或组件卸载后，丢弃这一次的异步结果。 */
+    if (!touched) return;
+    /** 输入变化或组件卸载后，丢弃未完成的校验。 */
     let cancelled = false;
-    /** 去抖定时器。 */
-    const timer = setTimeout(() => {
-      // 与注册时保持同一组参数：condition 未设 isUrlFilterCaseSensitive，即按缺省的不区分大小写注册
-      void browser.declarativeNetRequest
-        .isRegexSupported({ regex: pattern, isCaseSensitive: false, requireCapturing })
-        .then((result) => {
-          if (cancelled) {
-            return;
-          }
-          setIssue(
-            result.isSupported
-              ? null
-              : t(result.reason === 'memoryLimitExceeded'
-                ? 'ruleEditor.dnrRegex.memoryLimitExceeded'
-                : 'ruleEditor.dnrRegex.syntaxError'),
-          );
-        })
-        .catch(() => {
-          // 浏览器不支持该 API 或调用失败时不打扰用户，保留原有的事后提示路径
-          if (!cancelled) {
-            setIssue(null);
-          }
-        });
-    }, DNR_REGEX_CHECK_DEBOUNCE_MS);
+    /** 对当前输入执行校验，并且只接收仍有效的结果。 */
+    const check = (): void => {
+      void validateRulePattern(t, draft).then((validation) => {
+        if (!cancelled) setResult({ key, issue: validation?.message ?? null });
+      });
+    };
+    /** 输入期间的去抖任务；失焦时直接运行校验。 */
+    const timer = immediateKey === key ? undefined : setTimeout(check, PATTERN_VALIDATION_DEBOUNCE_MS);
+    if (immediateKey === key) check();
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [applicable, pattern, requireCapturing, t]);
-  return issue;
+  }, [key, touched, immediateKey, t]);
+  /** 输入后清除失焦标记，让新输入继续使用去抖校验。 */
+  const onChange = (): void => {
+    setTouched(true);
+    setImmediateKey(null);
+  };
+  /** 离开字段时立即检查当前输入，不等待去抖计时结束。 */
+  const onBlur = (): void => {
+    setTouched(true);
+    setImmediateKey(key);
+  };
+  return { issue: result?.key === key ? result.issue : null, onChange, onBlur };
 }
 
 /**
@@ -539,8 +636,23 @@ export default function RuleEditor({
   const labels = getLabels(t);
   /** 编辑中的规则草稿。 */
   const [draft, setDraft] = useState<Rule>(() => structuredClone(rule));
+  /** 是否选中「全部 URL」；局部状态允许在通配模式下输入 * 时继续编辑。 */
+  const [allUrlsSelected, setAllUrlsSelected] = useState(() => isAllUrlsRule(rule));
+  /** 暂存切换前的 URL 匹配内容，方法和高级条件始终使用当前草稿。 */
+  const conditionalPattern = useRef<string | null>(null);
   /** 保存目标分组。 */
   const [targetGroupId, setTargetGroupId] = useState(groupId);
+  /** 正在校验保存请求，防止重复提交。 */
+  const [saving, setSaving] = useState(false);
+  /** 同步提交锁，避免 React 状态更新前发生重复点击。 */
+  const savePending = useRef(false);
+  /** 最新表单快照；关闭编辑器后置空，使未完成的校验不能触发保存。 */
+  const latestForm = useRef<{ draft: Rule; targetGroupId: string } | null>(null);
+  latestForm.current = { draft, targetGroupId };
+  useEffect(() => {
+    latestForm.current = { draft, targetGroupId };
+    return () => { latestForm.current = null; };
+  }, []);
   /** 表单校验错误（含定位字段）。 */
   const [error, setError] = useState<ValidationError | null>(null);
   /** 主从面板中当前聚焦、正在配置的动作类型；null 表示尚无动作。 */
@@ -549,8 +661,10 @@ export default function RuleEditor({
   const [channelTab, setChannelTab] = useState<RuleExecutionChannel>(() => draft.channel);
   /** 高级条件面板（请求体匹配 / 作用域）是否展开；已配置任一条件时默认展开。 */
   const [advancedOpen, setAdvancedOpen] = useState(() => draft.bodyMatch !== undefined || draft.scope !== undefined);
-  /** DNR 通道下浏览器拒绝该正则时的提示文案；null 表示无问题或不适用。 */
-  const dnrRegexIssue = useDnrRegexSupport(t, draft);
+  /** 匹配内容在输入、失焦时的即时校验状态。 */
+  const patternValidation = usePatternValidation(t, draft);
+  /** 合并提交校验与当前输入提示，统一显示在匹配内容字段下方。 */
+  const patternError = error?.field === 'pattern' ? error.message : patternValidation.issue ?? undefined;
   // 草稿或目标分组一经改动即清除上次校验错误，避免用户修好后仍残留旧提示
   useEffect(() => { setError(null); }, [draft, targetGroupId]);
   // 批量编辑父级持有完整草稿，折叠卸载后再次展开仍能恢复用户修改。
@@ -608,6 +722,31 @@ export default function RuleEditor({
    */
   const setScope = (scope: RuleScope | undefined): void => setDraft({ ...draft, scope });
   /**
+   * 切换 URL 匹配选项，保留当前请求方法、请求体及作用域条件。
+   * @param value 全部 URL 选项或具体 URL 匹配算法
+   */
+  const changeMatchType = (value: MatchType | typeof ALL_URLS_PATTERN): void => {
+    patternValidation.onChange();
+    if (value === ALL_URLS_PATTERN) {
+      if (allUrlsSelected) return;
+      setAllUrlsSelected(true);
+      conditionalPattern.current = draft.pattern;
+      setDraft({ ...draft, matchType: MatchType.Wildcard, pattern: ALL_URLS_PATTERN });
+      return;
+    }
+    setAllUrlsSelected(false);
+    setDraft({
+      ...draft,
+      matchType: value,
+      pattern: allUrlsSelected ? conditionalPattern.current ?? '' : draft.pattern,
+      methods: allUrlsSelected
+        && draft.actions.some((action) => action.type === RuleActionType.ModifyRequestBody)
+        && !isActionSupportedByMethods(RuleActionType.ModifyRequestBody, draft.methods)
+        ? [HttpMethod.Post] : draft.methods,
+    });
+  };
+
+  /**
    * 切换动作显示；动作所属通道由动作类型自动推导，并同步收敛请求方法。
    * @param type 动作类型
    */
@@ -631,8 +770,8 @@ export default function RuleEditor({
     }
     /** 去除不能与按请求匹配动作共存的脚本注入动作。 */
     const compatibleActions = draft.actions.filter((action) => action.type !== RuleActionType.InsertScript);
-    /** 选择改请求体后，自动收敛为可携带 body 的 POST 请求。 */
-    const methods = type === RuleActionType.ModifyRequestBody && !isActionSupportedByMethods(type, draft.methods)
+    /** 选择改请求体时排除无请求体的方法；全部 URL 模式允许不限方法并由运行时跳过 GET / HEAD。 */
+    const methods = !(isAllUrlsRule(draft) && draft.methods.length === 0) && type === RuleActionType.ModifyRequestBody && !isActionSupportedByMethods(type, draft.methods)
       ? [HttpMethod.Post]
       : draft.methods;
     if (channel !== draft.channel) {
@@ -655,29 +794,38 @@ export default function RuleEditor({
   /**
    * 执行保存。
    */
-  const handleSave = (): void => {
-    /** 剥离不适用隐藏条件后的规则草稿。 */
-    const normalized = normalizeRuleDraft(draft);
-    /** 校验结果。 */
-    const validation = validateRule(t, normalized);
-    if (validation) {
-      setError(validation);
-      // 出错项在高级面板内（请求体匹配 / 作用域）时先展开面板，否则字段未挂载滚不到、也看不见标红
-      if (validation.field === 'bodyMatch' || validation.field === 'scope') {
-        setAdvancedOpen(true);
+  const handleSave = async (): Promise<void> => {
+    if (savePending.current) return;
+    savePending.current = true;
+    setSaving(true);
+    try {
+      /** 剥离不适用隐藏条件后的规则草稿。 */
+      const normalized = normalizeRuleDraft(draft);
+      /** 校验结果。 */
+      const validation = await validateRuleForSave(t, normalized);
+      if (latestForm.current?.draft !== draft || latestForm.current.targetGroupId !== targetGroupId) return;
+      if (validation) {
+        setError(validation);
+        // 出错项在高级面板内（请求体匹配 / 作用域）时先展开面板，否则字段未挂载滚不到、也看不见标红
+        if (validation.field === 'bodyMatch' || validation.field === 'scope') {
+          setAdvancedOpen(true);
+        }
+        // 出错项是某个动作时，先聚焦它、并把左栏 tab 切到其通道——右侧仅挂载当前 tab 的聚焦动作，不切过去就滚不到
+        if (validation.field.startsWith('action:')) {
+          /** 出错动作的类型。 */
+          const erroredType = validation.field.slice('action:'.length) as RuleActionType;
+          setFocusedActionType(erroredType);
+          setChannelTab(getActionGroupId(erroredType));
+        }
+        // 等标红渲染后再滚动定位到出错项，居中显示便于用户立即看到
+        requestAnimationFrame(() => fieldRefs.current[validation.field]?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+        return;
       }
-      // 出错项是某个动作时，先聚焦它、并把左栏 tab 切到其通道——右侧仅挂载当前 tab 的聚焦动作，不切过去就滚不到
-      if (validation.field.startsWith('action:')) {
-        /** 出错动作的类型。 */
-        const erroredType = validation.field.slice('action:'.length) as RuleActionType;
-        setFocusedActionType(erroredType);
-        setChannelTab(getActionGroupId(erroredType));
-      }
-      // 等标红渲染后再滚动定位到出错项，居中显示便于用户立即看到
-      requestAnimationFrame(() => fieldRefs.current[validation.field]?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-      return;
+      onSave(normalized, targetGroupId);
+    } finally {
+      savePending.current = false;
+      setSaving(false);
     }
-    onSave(normalized, targetGroupId);
   };
 
   /** 高级面板内已配置的条件摘要，折叠时显示，便于发现隐藏其中的条件。 */
@@ -685,9 +833,9 @@ export default function RuleEditor({
     ...(supportsBodyMatch && draft.bodyMatch ? [t('ruleEditor.bodyMatchLabel')] : []),
     ...(draft.scope ? [labels.RULE_SCOPE_TYPE_LABELS[draft.scope.type]] : []),
   ].join(' · ');
-  return <div className={embedded ? 'min-w-0' : 'flex max-h-[82vh] min-h-0 flex-1 flex-col overflow-hidden'}>
-    {!embedded && <DialogHeader><DialogTitle>{isNew ? t('ruleEditor.titleNew') : t('ruleEditor.titleEdit')}</DialogTitle></DialogHeader>}
-    <div className={embedded ? 'space-y-6 px-4 py-4' : 'min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5'}>
+  return <div className={embedded ? 'min-w-0' : 'flex min-h-0 flex-1 flex-col overflow-hidden'}>
+    {!embedded && <DialogHeader className="shrink-0"><DialogTitle>{isNew ? t('ruleEditor.titleNew') : t('ruleEditor.titleEdit')}</DialogTitle></DialogHeader>}
+    <div className={embedded ? 'space-y-6 px-4 py-4' : 'min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5 [scrollbar-gutter:stable]'}>
 
       {/* 基本信息：所属分组与规则名称同行排列 */}
       {(showGroup || showName) && (
@@ -719,16 +867,25 @@ export default function RuleEditor({
 
       {/* 第二步：对哪些请求生效 */}
       <section className="space-y-4">
-        {/* 匹配方式与匹配内容各占一行，与请求方法 / 请求体匹配的行式布局保持一致 */}
-        <Field label={t('ruleEditor.matchType')}><Select value={draft.matchType} onValueChange={(value) => setDraft({ ...draft, matchType: value as MatchType })}><SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger><SelectContent>{Object.values(MatchType).map((type) => <SelectItem key={type} value={type}>{labels.MATCH_TYPE_LABELS[type]}</SelectItem>)}</SelectContent></Select></Field>
-        <Field label={t('ruleEditor.pattern')} error={error?.field === 'pattern' ? error.message : undefined} innerRef={registerField('pattern')}>
-          <div className="flex items-center gap-2">
-            <Input className="flex-1" aria-invalid={error?.field === 'pattern'} value={draft.pattern} onChange={(event) => setDraft({ ...draft, pattern: event.target.value })} />
-            <MatchTester draft={draft} />
-          </div>
-          {/* 浏览器已明确拒绝该正则：提前告知，避免保存后才发现规则从未注册成功 */}
-          {dnrRegexIssue && <p className="mt-1 text-xs text-[var(--accent-amber)]">{dnrRegexIssue}</p>}
+        <Field label={t('ruleEditor.matchType')}>
+          <Select value={allUrlsSelected ? ALL_URLS_PATTERN : draft.matchType} onValueChange={(value) => changeMatchType(value as MatchType | typeof ALL_URLS_PATTERN)}>
+            <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_URLS_PATTERN}>{t('ruleEditor.matchMode.allUrls')}</SelectItem>
+              {Object.values(MatchType).map((type) => <SelectItem key={type} value={type}>{labels.MATCH_TYPE_LABELS[type]}</SelectItem>)}
+            </SelectContent>
+          </Select>
         </Field>
+        {allUrlsSelected
+          ? <p className="text-sm text-muted-foreground">{t('ruleEditor.matchMode.allUrlsHint')}</p>
+          : <>
+            <Field label={t('ruleEditor.pattern')} error={patternError} innerRef={registerField('pattern')}>
+              <div className="flex items-center gap-2">
+                <Input className="flex-1" aria-invalid={Boolean(patternError)} value={draft.pattern} onChange={(event) => { patternValidation.onChange(); setDraft({ ...draft, pattern: event.target.value }); }} onBlur={patternValidation.onBlur} />
+                <MatchTester draft={draft} />
+              </div>
+            </Field>
+        </>}
         <Field label={t('ruleEditor.methods')} error={error?.field === 'methods' ? error.message : undefined} innerRef={registerField('methods')}><MethodPicker draft={draft} onToggle={toggleMethod} onSelectAll={() => setDraft({ ...draft, methods: [] })} /></Field>
 
         {/* 高级（选填）：请求体匹配 / 作用域，默认折叠，收纳不常用的收敛条件 */}
@@ -755,7 +912,7 @@ export default function RuleEditor({
         </div>
       </section>
     </div>
-    {!embedded && <DialogFooter><Button variant="outline" onClick={onCancel}>{t('ruleEditor.cancel')}</Button><Button onClick={handleSave}>{t('ruleEditor.save')}</Button></DialogFooter>}
+    {!embedded && <DialogFooter className="shrink-0"><Button variant="outline" onClick={onCancel}>{t('ruleEditor.cancel')}</Button><Button disabled={saving} onClick={() => void handleSave()}>{t(saving ? 'ruleEditor.validating' : 'ruleEditor.save')}</Button></DialogFooter>}
   </div>;
 }
 
@@ -1015,7 +1172,7 @@ function MethodPicker({ draft, onToggle, onSelectAll }: MethodPickerProps) {
   const methods: readonly HttpMethod[] = hasRequestBody ? BODY_METHODS : Object.values(HttpMethod);
   return <div>
     <div className="flex flex-wrap gap-2">
-      {!hasRequestBody && <Button size="sm" variant={draft.methods.length === 0 ? 'default' : 'outline'} onClick={onSelectAll}>{t('ruleEditor.methodPicker.all')}</Button>}
+      {(!hasRequestBody || isAllUrlsRule(draft)) && <Button size="sm" variant={draft.methods.length === 0 ? 'default' : 'outline'} onClick={onSelectAll}>{t('ruleEditor.methodPicker.all')}</Button>}
       {methods.map((method) => <Button key={method} size="sm" variant={draft.methods.includes(method) ? 'default' : 'outline'} onClick={() => onToggle(method)}>{method}</Button>)}
     </div>
     {hasRequestBody && <p className="mt-1.5 text-xs text-muted-foreground">{t('ruleEditor.methodPicker.bodyHint')}</p>}

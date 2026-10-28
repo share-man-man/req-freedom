@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { isAllUrlsRule } from '@req-freedom/core';
 import type { BodyMatcher, ConfigurationExport, HeaderModification, Rule, RuleAction, RuleGroup, RuleScope, ScopeTarget, SseEvent } from '@req-freedom/shared';
 import {
   BodyMatchType,
@@ -183,10 +184,12 @@ function parseRule(t: TFunction, value: unknown, groupId: string, index: number,
   /** 不能同时执行的 DNR 路由动作数量。 */
   const exclusiveActionCount = actions.filter((action) => [RuleActionType.Block, RuleActionType.Redirect, RuleActionType.InjectParams].includes(action.type)).length;
   if (exclusiveActionCount > 1) throw new Error(t('configTransfer.exclusiveActionsConflict', { id }));
-  if (rule.methods.length === 0 || rule.methods.includes(HttpMethod.Get) || rule.methods.includes(HttpMethod.Head)) {
+  /** 完成类型校验后的规则；全部 URL 且不限方法时，运行时会跳过 GET / HEAD 的请求体改写。 */
+  const parsed: Rule = { id, name: requireString(t, rule.name, t('configTransfer.label.ruleName', { id })), enabled: rule.enabled, channel, methods: rule.methods as HttpMethod[], matchType: rule.matchType as MatchType, ...(bodyMatch ? { bodyMatch } : {}), ...(scope ? { scope } : {}), pattern, actions };
+  if (!(isAllUrlsRule(parsed) && rule.methods.length === 0) && (rule.methods.length === 0 || rule.methods.includes(HttpMethod.Get) || rule.methods.includes(HttpMethod.Head))) {
     if (actions.some((action) => action.type === RuleActionType.ModifyRequestBody)) throw new Error(t('configTransfer.getHeadCannotModifyBody', { id }));
   }
-  return { id, name: requireString(t, rule.name, t('configTransfer.label.ruleName', { id })), enabled: rule.enabled, channel, methods: rule.methods as HttpMethod[], matchType: rule.matchType as MatchType, ...(bodyMatch ? { bodyMatch } : {}), ...(scope ? { scope } : {}), pattern, actions };
+  return parsed;
 }
 
 /**

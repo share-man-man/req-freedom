@@ -206,7 +206,8 @@
       "mockStatusCodeRange": "モックのステータスコードは 100～599 の範囲にしてください",
       "dynamicMockFunctionRequired": "動的モック関数は空にできません",
       "requestBodyContentRequired": "リクエストボディは空にできません",
-      "requestBodyFunctionRequired": "リクエストボディ関数は空にできません"
+      "requestBodyFunctionRequired": "リクエストボディ関数は空にできません",
+      "patternUrlAbsolute": "完全一致には https://example.com/api/users のような完全な HTTP(S) URL が必要です。空白は URL エンコードしてください。"
     },
     "matchTester": {
       "trigger": "一致をテスト",
@@ -222,7 +223,7 @@
     "methodPicker": {
       "scriptOnlyHint": "スクリプト注入はページ URL で一致するため、メソッド設定は不要です。",
       "all": "すべて",
-      "bodyHint": "ボディ変更はボディを持てるメソッドにのみ適用され、GET / HEAD と「すべて」は自動的に除外されます。"
+      "bodyHint": "リクエスト本文の変更は本文を送信できるメソッドのみ対象です。「すべて」では GET / HEAD をスキップします。"
     },
     "bodyMatchEditor": {
       "off": "ボディ制限なし",
@@ -291,7 +292,12 @@
     "insertScriptActionEditor": {
       "codeTypeLabel": "コードの種類",
       "timingLabel": "挿入タイミング"
-    }
+    },
+    "matchMode": {
+      "allUrls": "すべての URL",
+      "allUrlsHint": "すべての URL に一致します。以下のメソッドと詳細条件は引き続き適用されます。"
+    },
+    "validating": "検証中…"
   },
   "app": {
     "dnrRejected": "このアクションはブラウザーに拒否されたため、現在は適用されません：{{message}}",

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, ChevronDown, Copy, FolderPlus, GripVertical, LayoutTemplate, Pencil, Plus, Terminal, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { isAllUrlsRule } from '@req-freedom/core';
 import type { TFunction } from 'i18next';
 import {
   DndContext,
@@ -363,7 +364,7 @@ function RuleRowCells({ rule, issue }: RuleRowCellsProps) {
         })}
       </div>
       <Badge variant="muted" className="justify-self-start whitespace-nowrap">
-        {labels.MATCH_TYPE_LABELS[rule.matchType]}
+        {isAllUrlsRule(rule) ? t('ruleEditor.matchMode.allUrls') : labels.MATCH_TYPE_LABELS[rule.matchType]}
       </Badge>
       <Badge
         variant="outline"
@@ -1781,7 +1782,7 @@ export default function App() {
       {/* 新建 / 编辑规则对话框 */}
       <Dialog open={ruleDialog !== null} onOpenChange={(open) => !open && setRuleDialog(null)}>
         <DialogContent
-          className="max-w-3xl"
+          className="h-[82vh] max-w-3xl"
           // 点击遮罩不关闭，避免长表单编辑到一半误触丢失（仍可用关闭按钮或 Esc 退出）
           onPointerDownOutside={(e) => e.preventDefault()}
         >

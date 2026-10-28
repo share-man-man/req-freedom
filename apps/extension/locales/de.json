@@ -206,7 +206,8 @@
       "mockStatusCodeRange": "Mock-Statuscode muss zwischen 100 und 599 liegen",
       "dynamicMockFunctionRequired": "Dynamische Mock-Funktion darf nicht leer sein",
       "requestBodyContentRequired": "Request-Body darf nicht leer sein",
-      "requestBodyFunctionRequired": "Request-Body-Funktion darf nicht leer sein"
+      "requestBodyFunctionRequired": "Request-Body-Funktion darf nicht leer sein",
+      "patternUrlAbsolute": "Exakter Abgleich erfordert eine vollständige HTTP(S)-URL, z. B. https://example.com/api/users. Leerzeichen müssen URL-kodiert sein."
     },
     "matchTester": {
       "trigger": "Übereinstimmung testen",
@@ -222,7 +223,7 @@
     "methodPicker": {
       "scriptOnlyHint": "Skript-Injektion nutzt die Seiten-URL; keine Methoden erforderlich.",
       "all": "Alle",
-      "bodyHint": "Body-Änderung gilt nur für Methoden mit Body; GET / HEAD und „Alle“ werden ausgeschlossen."
+      "bodyHint": "Der Anfrageinhalt wird nur bei unterstützten Methoden geändert. Bei Alle werden GET / HEAD übersprungen."
     },
     "bodyMatchEditor": {
       "off": "Keine Body-Einschränkung",
@@ -291,7 +292,12 @@
     "insertScriptActionEditor": {
       "codeTypeLabel": "Codetyp",
       "timingLabel": "Injektionszeitpunkt"
-    }
+    },
+    "matchMode": {
+      "allUrls": "Alle URLs",
+      "allUrlsHint": "Alle URLs abgleichen; die folgenden Methoden und erweiterten Bedingungen gelten weiterhin."
+    },
+    "validating": "Wird geprüft…"
   },
   "app": {
     "dnrRejected": "Der Browser hat diese Aktion abgelehnt, sie ist daher nicht aktiv: {{message}}",

@@ -206,7 +206,8 @@
       "mockStatusCodeRange": "El código de estado simulado debe estar entre 100 y 599",
       "dynamicMockFunctionRequired": "La función de simulación dinámica no puede estar vacía",
       "requestBodyContentRequired": "El contenido del cuerpo no puede estar vacío",
-      "requestBodyFunctionRequired": "La función de cuerpo no puede estar vacía"
+      "requestBodyFunctionRequired": "La función de cuerpo no puede estar vacía",
+      "patternUrlAbsolute": "La coincidencia exacta requiere una URL HTTP(S) completa, como https://example.com/api/users. Codifica los espacios en la URL."
     },
     "matchTester": {
       "trigger": "Probar coincidencia",
@@ -222,7 +223,7 @@
     "methodPicker": {
       "scriptOnlyHint": "La inyección de scripts coincide por URL de página; no requiere configurar métodos.",
       "all": "Todos",
-      "bodyHint": "Modificar el cuerpo solo se aplica a métodos que pueden incluirlo; GET / HEAD y «Todos» se excluyen automáticamente."
+      "bodyHint": "El cuerpo solo se modifica en métodos compatibles. Al elegir Todos, se omiten GET / HEAD."
     },
     "bodyMatchEditor": {
       "off": "Sin restricción de cuerpo",
@@ -291,7 +292,12 @@
     "insertScriptActionEditor": {
       "codeTypeLabel": "Tipo de código",
       "timingLabel": "Momento de inyección"
-    }
+    },
+    "matchMode": {
+      "allUrls": "Todas las URL",
+      "allUrlsHint": "Coincide con todas las URL; se mantienen los métodos y las condiciones avanzadas de abajo."
+    },
+    "validating": "Validando…"
   },
   "app": {
     "dnrRejected": "El navegador rechazó esta acción, por lo que no está en vigor: {{message}}",

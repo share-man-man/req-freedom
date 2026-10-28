@@ -206,7 +206,8 @@
       "mockStatusCodeRange": "Mock 상태 코드는 100~599 사이여야 합니다",
       "dynamicMockFunctionRequired": "동적 Mock 함수는 비워 둘 수 없습니다",
       "requestBodyContentRequired": "요청 본문은 비워 둘 수 없습니다",
-      "requestBodyFunctionRequired": "요청 본문 함수는 비워 둘 수 없습니다"
+      "requestBodyFunctionRequired": "요청 본문 함수는 비워 둘 수 없습니다",
+      "patternUrlAbsolute": "완전 일치에는 https://example.com/api/users 같은 전체 HTTP(S) URL이 필요합니다. 공백은 URL 인코딩하세요."
     },
     "matchTester": {
       "trigger": "일치 테스트",
@@ -222,7 +223,7 @@
     "methodPicker": {
       "scriptOnlyHint": "스크립트 삽입은 페이지 URL로 일치하므로 메서드 구성이 필요하지 않습니다.",
       "all": "모두",
-      "bodyHint": "본문 수정은 본문을 포함할 수 있는 메서드에만 적용되며 GET / HEAD와 \"모두\"는 자동으로 제외됩니다."
+      "bodyHint": "요청 본문을 지원하는 메서드만 본문을 변경합니다. 전체를 선택하면 GET / HEAD는 건너뜁니다."
     },
     "bodyMatchEditor": {
       "off": "본문 제한 없음",
@@ -291,7 +292,12 @@
     "insertScriptActionEditor": {
       "codeTypeLabel": "코드 유형",
       "timingLabel": "삽입 시점"
-    }
+    },
+    "matchMode": {
+      "allUrls": "모든 URL",
+      "allUrlsHint": "모든 URL과 일치하며 아래의 메서드 및 고급 조건은 계속 적용됩니다."
+    },
+    "validating": "검증 중…"
   },
   "app": {
     "dnrRejected": "브라우저가 이 동작을 거부하여 현재 적용되지 않습니다: {{message}}",

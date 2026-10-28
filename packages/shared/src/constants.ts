@@ -7,6 +7,9 @@ import {
   RequestBodySourceMode,
 } from './enums';
 
+/** 匹配全部 URL 使用的通配模式，两条执行通道均匹配所有 URL。 */
+export const ALL_URLS_PATTERN = '*';
+
 /** storage 中规则分组列表的键名（顶层文档模型：分组内嵌套规则） */
 export const STORAGE_KEY_GROUPS = 'req-freedom:groups';
 

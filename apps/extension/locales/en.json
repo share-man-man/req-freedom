@@ -206,7 +206,8 @@
       "sseEventsRequired": "An SSE mock requires at least one event",
       "dynamicMockFunctionRequired": "Dynamic mock function cannot be empty",
       "requestBodyContentRequired": "Request body content cannot be empty",
-      "requestBodyFunctionRequired": "Request body function cannot be empty"
+      "requestBodyFunctionRequired": "Request body function cannot be empty",
+      "patternUrlAbsolute": "Exact matching requires a complete HTTP(S) URL, such as https://example.com/api/users. URL-encode spaces."
     },
     "matchTester": {
       "trigger": "Test match",
@@ -222,7 +223,7 @@
     "methodPicker": {
       "scriptOnlyHint": "Script injection matches by page URL, no method configuration needed.",
       "all": "All",
-      "bodyHint": "Modifying the body only applies to methods that can carry a body; GET / HEAD and \"All\" are automatically excluded."
+      "bodyHint": "Request body changes apply only to methods that support a body. Selecting All skips GET / HEAD."
     },
     "bodyMatchEditor": {
       "off": "No body restriction",
@@ -291,7 +292,12 @@
     "insertScriptActionEditor": {
       "codeTypeLabel": "Code type",
       "timingLabel": "Injection timing"
-    }
+    },
+    "matchMode": {
+      "allUrls": "All URLs",
+      "allUrlsHint": "Match all URLs while keeping the method and advanced conditions below."
+    },
+    "validating": "Validating…"
   },
   "app": {
     "dnrRejected": "The browser rejected this action, so it is not in effect: {{message}}",

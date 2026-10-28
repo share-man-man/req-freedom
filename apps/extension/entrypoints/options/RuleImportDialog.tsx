@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -34,7 +34,7 @@ import {
 } from '@/components/ui/select';
 import RuleEditor, {
   normalizeRuleDraft,
-  validateRule,
+  validateRuleForSave,
   type GroupOption,
   type ValidationError,
 } from './RuleEditor';
@@ -337,6 +337,16 @@ export function HarImportDialog({ groups, onCancel, onCommit }: HarImportDialogP
   /** 是否正在提交。 */
   const [saving, setSaving] = useState(false);
 
+  /** 同步提交锁，覆盖浏览器异步校验与持久化阶段。 */
+  const savePending = useRef(false);
+  /** 最新表单快照，校验期间编辑或关闭后不提交过期规则。 */
+  const latestForm = useRef<{ items: BatchCandidateState[]; targetGroupId: string; newGroupName: string; enableImmediately: boolean } | null>(null);
+  latestForm.current = { items, targetGroupId, newGroupName, enableImmediately };
+  useEffect(() => {
+    latestForm.current = { items, targetGroupId, newGroupName, enableImmediately };
+    return () => { latestForm.current = null; };
+  }, []);
+
   /**
    * 解析 HAR 文本并生成规则候选。
    * @param nextContent HAR JSON 原始文本
@@ -426,6 +436,7 @@ export function HarImportDialog({ groups, onCancel, onCommit }: HarImportDialogP
    * 校验全部选中规则并一次性提交。
    */
   const handleCommit = async (): Promise<void> => {
+    if (savePending.current) return;
     /** 选中的候选项。 */
     const selectedItems = items.filter((item) => item.selected);
     if (
@@ -435,31 +446,31 @@ export function HarImportDialog({ groups, onCancel, onCommit }: HarImportDialogP
       setError(t('ruleImport.har.selectionRequired'));
       return;
     }
-    /** 已找到的首条错误规则 ID。 */
-    let firstErrorId: string | null = null;
-    /** 写入校验结果后的状态。 */
-    const validatedItems = items.map((item) => {
-      if (!item.selected) {
-        return { ...item, error: null };
-      }
-      /** 归一化后的规则。 */
-      const normalized = normalizeRuleDraft(item.rule);
-      /** 当前规则校验错误。 */
-      const validation = validateRule(t, normalized);
-      if (validation && firstErrorId === null) {
-        firstErrorId = item.rule.id;
-      }
-      return { ...item, rule: normalized, error: validation };
-    });
-    setItems(validatedItems);
-    if (firstErrorId) {
-      setExpandedId(firstErrorId);
-      setError(t('ruleImport.har.fixErrors'));
-      return;
-    }
+    savePending.current = true;
     setSaving(true);
     setError(null);
     try {
+      /** 并行检查所有选中草稿，保留原列表顺序以稳定定位首个错误。 */
+      const validatedItems = await Promise.all(items.map(async (item) => {
+        if (!item.selected) return { ...item, error: null };
+        /** 归一化后的规则。 */
+        const normalized = normalizeRuleDraft(item.rule);
+        /** 本次提交的最终校验结果，含浏览器正则兼容性检查。 */
+        const validation = await validateRuleForSave(t, normalized);
+        return { ...item, rule: normalized, error: validation };
+      }));
+      if (latestForm.current?.items !== items
+        || latestForm.current.targetGroupId !== targetGroupId
+        || latestForm.current.newGroupName !== newGroupName
+        || latestForm.current.enableImmediately !== enableImmediately) return;
+      setItems(validatedItems);
+      /** 按列表顺序找到的第一条无效规则。 */
+      const firstInvalid = validatedItems.find((item) => item.selected && item.error);
+      if (firstInvalid) {
+        setExpandedId(firstInvalid.rule.id);
+        setError(t('ruleImport.har.fixErrors'));
+        return;
+      }
       /** 最终提交的规则列表。 */
       const rules = validatedItems
         .filter((item) => item.selected)
@@ -475,6 +486,7 @@ export function HarImportDialog({ groups, onCancel, onCommit }: HarImportDialogP
       const message = cause instanceof Error ? cause.message : String(cause);
       setError(t('ruleImport.har.saveFailure', { message }));
     } finally {
+      savePending.current = false;
       setSaving(false);
     }
   };

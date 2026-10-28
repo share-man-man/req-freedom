@@ -206,7 +206,8 @@
       "mockStatusCodeRange": "O status do mock deve estar entre 100 e 599",
       "dynamicMockFunctionRequired": "A função de mock dinâmico não pode ficar vazia",
       "requestBodyContentRequired": "O corpo da requisição não pode ficar vazio",
-      "requestBodyFunctionRequired": "A função do corpo não pode ficar vazia"
+      "requestBodyFunctionRequired": "A função do corpo não pode ficar vazia",
+      "patternUrlAbsolute": "A correspondência exata exige uma URL HTTP(S) completa, como https://example.com/api/users. Codifique os espaços na URL."
     },
     "matchTester": {
       "trigger": "Testar correspondência",
@@ -222,7 +223,7 @@
     "methodPicker": {
       "scriptOnlyHint": "A injeção de script corresponde pela URL; não exige configurar métodos.",
       "all": "Todos",
-      "bodyHint": "A alteração do corpo só vale para métodos com corpo; GET / HEAD e \"Todos\" são excluídos."
+      "bodyHint": "O corpo só é alterado em métodos compatíveis. Ao selecionar Todos, GET / HEAD são ignorados."
     },
     "bodyMatchEditor": {
       "off": "Sem restrição de corpo",
@@ -291,7 +292,12 @@
     "insertScriptActionEditor": {
       "codeTypeLabel": "Tipo de código",
       "timingLabel": "Momento da injeção"
-    }
+    },
+    "matchMode": {
+      "allUrls": "Todas as URLs",
+      "allUrlsHint": "Corresponde a todas as URLs; os métodos e as condições avançadas abaixo continuam válidos."
+    },
+    "validating": "Validando…"
   },
   "app": {
     "dnrRejected": "O navegador rejeitou esta ação, portanto ela não está em vigor: {{message}}",

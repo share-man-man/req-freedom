@@ -206,7 +206,8 @@
       "mockStatusCodeRange": "Mock 狀態碼需在 100 - 599 之間",
       "dynamicMockFunctionRequired": "動態 Mock 函式不能為空",
       "requestBodyContentRequired": "請求體內容不能為空",
-      "requestBodyFunctionRequired": "請求體函式不能為空"
+      "requestBodyFunctionRequired": "請求體函式不能為空",
+      "patternUrlAbsolute": "完全相等比對需填寫完整的 HTTP(S) URL，例如 https://example.com/api/users；空格請使用 URL 編碼"
     },
     "matchTester": {
       "trigger": "命中測試",
@@ -222,7 +223,7 @@
     "methodPicker": {
       "scriptOnlyHint": "指令碼注入按頁面 URL 命中，無需配置請求方法。",
       "all": "全部",
-      "bodyHint": "改請求體只作用於可攜帶請求體的方法，已自動排除 GET / HEAD 與「全部」。"
+      "bodyHint": "修改請求本文只適用於可攜帶本文的方法；選擇「全部」時會略過 GET / HEAD。"
     },
     "bodyMatchEditor": {
       "off": "不限制請求體",
@@ -291,7 +292,12 @@
     "insertScriptActionEditor": {
       "codeTypeLabel": "程式碼類型",
       "timingLabel": "注入時機"
-    }
+    },
+    "matchMode": {
+      "allUrls": "全部 URL",
+      "allUrlsHint": "比對全部 URL，仍受下方請求方法和進階條件限制。"
+    },
+    "validating": "正在驗證…"
   },
   "app": {
     "dnrRejected": "此動作未被瀏覽器接受，目前不會生效：{{message}}",

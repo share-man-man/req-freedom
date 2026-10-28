@@ -206,7 +206,8 @@
       "mockStatusCodeRange": "Код состояния Mock должен быть от 100 до 599",
       "dynamicMockFunctionRequired": "Динамическая функция Mock не может быть пустой",
       "requestBodyContentRequired": "Тело запроса не может быть пустым",
-      "requestBodyFunctionRequired": "Функция тела запроса не может быть пустой"
+      "requestBodyFunctionRequired": "Функция тела запроса не может быть пустой",
+      "patternUrlAbsolute": "Для точного совпадения нужен полный HTTP(S) URL, например https://example.com/api/users. Пробелы должны быть закодированы в URL."
     },
     "matchTester": {
       "trigger": "Проверить совпадение",
@@ -222,7 +223,7 @@
     "methodPicker": {
       "scriptOnlyHint": "Внедрение скрипта совпадает по URL; методы настраивать не нужно.",
       "all": "Все",
-      "bodyHint": "Изменение тела доступно только методам с телом; GET / HEAD и «Все» исключаются."
+      "bodyHint": "Тело изменяется только для поддерживаемых методов. При выборе «Все» GET / HEAD пропускаются."
     },
     "bodyMatchEditor": {
       "off": "Без ограничения тела",
@@ -291,7 +292,12 @@
     "insertScriptActionEditor": {
       "codeTypeLabel": "Тип кода",
       "timingLabel": "Момент внедрения"
-    }
+    },
+    "matchMode": {
+      "allUrls": "Все URL",
+      "allUrlsHint": "Совпадает с любым URL; указанные ниже методы и дополнительные условия сохраняются."
+    },
+    "validating": "Проверка…"
   },
   "app": {
     "dnrRejected": "Браузер отклонил это действие, поэтому оно не применяется: {{message}}",

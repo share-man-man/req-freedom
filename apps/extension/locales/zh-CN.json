@@ -206,7 +206,8 @@
       "sseEventsRequired": "SSE Mock 至少需要一条事件",
       "dynamicMockFunctionRequired": "动态 Mock 函数不能为空",
       "requestBodyContentRequired": "请求体内容不能为空",
-      "requestBodyFunctionRequired": "请求体函数不能为空"
+      "requestBodyFunctionRequired": "请求体函数不能为空",
+      "patternUrlAbsolute": "完全相等匹配需填写完整的 HTTP(S) URL，例如 https://example.com/api/users；空格请使用 URL 编码"
     },
     "matchTester": {
       "trigger": "命中测试",
@@ -222,7 +223,7 @@
     "methodPicker": {
       "scriptOnlyHint": "脚本注入按页面 URL 命中，无需配置请求方法。",
       "all": "全部",
-      "bodyHint": "改请求体只作用于可携带请求体的方法，已自动排除 GET / HEAD 与「全部」。"
+      "bodyHint": "改请求体只作用于可携带请求体的方法；选择「全部」时会跳过 GET / HEAD。"
     },
     "bodyMatchEditor": {
       "off": "不限制请求体",
@@ -291,7 +292,12 @@
     "insertScriptActionEditor": {
       "codeTypeLabel": "代码类型",
       "timingLabel": "注入时机"
-    }
+    },
+    "matchMode": {
+      "allUrls": "全部URL",
+      "allUrlsHint": "匹配全部 URL，仍受下方请求方法和高级条件限制。"
+    },
+    "validating": "正在校验…"
   },
   "app": {
     "dnrRejected": "该动作未被浏览器接受，当前不会生效：{{message}}",
