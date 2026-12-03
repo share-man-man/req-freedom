@@ -366,7 +366,7 @@ export function OptionsPageHeader({
               disabled={!canUndo}
               onClick={onUndo}
               aria-label={t('dashboard.header.undo')}
-              title={undoLabel ? `${t('dashboard.header.undo')}：${undoLabel}` : t('dashboard.header.undo')}
+              title={undoLabel ? t('dashboard.header.undoWithLabel', { label: undoLabel }) : t('dashboard.header.undo')}
             >
               <Undo2 className="size-4" />
             </Button>
@@ -377,7 +377,7 @@ export function OptionsPageHeader({
               disabled={!canRedo}
               onClick={onRedo}
               aria-label={t('dashboard.header.redo')}
-              title={redoLabel ? `${t('dashboard.header.redo')}：${redoLabel}` : t('dashboard.header.redo')}
+              title={redoLabel ? t('dashboard.header.redoWithLabel', { label: redoLabel }) : t('dashboard.header.redo')}
             >
               <Redo2 className="size-4" />
             </Button>

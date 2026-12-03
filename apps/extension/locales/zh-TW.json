@@ -219,6 +219,7 @@
       "placeholder": "輸入測試路徑 / URL",
       "test": "測試",
       "matched": "命中",
+      "matchedEffect": "：{{effect}}",
       "notMatched": "未命中，該 URL 不會被此規則處理"
     },
     "dnrRegex": {
@@ -513,7 +514,9 @@
       "import": "匯入規則",
       "export": "匯出規則",
       "undo": "復原",
+      "undoWithLabel": "復原：{{label}}",
       "redo": "重做",
+      "redoWithLabel": "重做：{{label}}",
       "theme": "主題",
       "themeSystem": "跟隨系統",
       "themeLight": "淺色",

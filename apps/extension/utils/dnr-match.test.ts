@@ -59,5 +59,26 @@ describe('matchDnrCondition', () => {
 
   it('regexFilter 语法非法时按不命中处理，不抛错', () => {
     expect(matchDnrCondition({ regexFilter: '(' }, { url: 'https://a.com/api' })).toBe(false);
+    // 二次查询命中非法正则缓存时同样稳定返回 false
+    expect(matchDnrCondition({ regexFilter: '(' }, { url: 'https://a.com/api' })).toBe(false);
+  });
+
+  it('大量不同模式触发缓存上限回收后仍保持准确匹配', () => {
+    for (let index = 0; index < 520; index += 1) {
+      expect(
+        matchDnrCondition(
+          { urlFilter: `/item/${index}` },
+          { url: `https://a.com/item/${index}` },
+        ),
+      ).toBe(true);
+      expect(
+        matchDnrCondition(
+          { regexFilter: `^https://a\\.com/re/${index}$` },
+          { url: `https://a.com/re/${index}` },
+        ),
+      ).toBe(true);
+    }
+    expect(matchDnrCondition({ urlFilter: '/item/0' }, { url: 'https://a.com/item/0' })).toBe(true);
+    expect(matchDnrCondition({ regexFilter: '^https://a\\.com/re/0$' }, { url: 'https://a.com/re/0' })).toBe(true);
   });
 });

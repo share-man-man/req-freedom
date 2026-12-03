@@ -219,6 +219,7 @@
       "placeholder": "Введите тестовый путь / URL",
       "test": "Проверить",
       "matched": "Совпадает",
+      "matchedEffect": ": {{effect}}",
       "notMatched": "Не совпадает — правило не обработает этот URL"
     },
     "dnrRegex": {
@@ -513,7 +514,9 @@
       "import": "Импортировать правила",
       "export": "Экспортировать правила",
       "undo": "Отменить",
+      "undoWithLabel": "Отменить: {{label}}",
       "redo": "Повторить",
+      "redoWithLabel": "Повторить: {{label}}",
       "theme": "Тема",
       "themeSystem": "Системная",
       "themeLight": "Светлая",

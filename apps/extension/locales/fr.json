@@ -219,6 +219,7 @@
       "placeholder": "Saisissez un chemin / une URL de test",
       "test": "Tester",
       "matched": "Correspondance",
+      "matchedEffect": " : {{effect}}",
       "notMatched": "Aucune correspondance — cette URL ne sera pas traitée"
     },
     "dnrRegex": {
@@ -513,7 +514,9 @@
       "import": "Importer les règles",
       "export": "Exporter les règles",
       "undo": "Annuler",
+      "undoWithLabel": "Annuler : {{label}}",
       "redo": "Rétablir",
+      "redoWithLabel": "Rétablir : {{label}}",
       "theme": "Thème",
       "themeSystem": "Système",
       "themeLight": "Clair",

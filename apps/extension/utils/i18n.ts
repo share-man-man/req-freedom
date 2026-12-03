@@ -2,6 +2,7 @@ import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { browser } from 'wxt/browser';
 import { STORAGE_KEY_LOCALE } from '@req-freedom/shared';
+import { watchStorageKey } from './storage';
 import de from '@/locales/de.json';
 import en from '@/locales/en.json';
 import es from '@/locales/es.json';
@@ -98,10 +99,7 @@ export async function initI18nFromStoredLocale(storedLocale: unknown): Promise<t
     interpolation: { escapeValue: false },
   });
   // 跨页面同步：options 与 popup 是独立文档，语言切换需靠 storage.onChanged 互相感知
-  browser.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== 'local') return;
-    /** 本次变更中语言键的新值。 */
-    const nextLocale = changes[STORAGE_KEY_LOCALE]?.newValue;
+  watchStorageKey('local', STORAGE_KEY_LOCALE, (nextLocale) => {
     if (isSupportedLocale(nextLocale) && nextLocale !== i18next.language) {
       void i18next.changeLanguage(nextLocale);
     }

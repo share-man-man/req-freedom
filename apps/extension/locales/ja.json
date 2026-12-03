@@ -219,6 +219,7 @@
       "placeholder": "テスト用パス / URL を入力",
       "test": "テスト",
       "matched": "一致",
+      "matchedEffect": "：{{effect}}",
       "notMatched": "不一致 — この URL はルールで処理されません"
     },
     "dnrRegex": {
@@ -513,7 +514,9 @@
       "import": "ルールをインポート",
       "export": "ルールをエクスポート",
       "undo": "元に戻す",
+      "undoWithLabel": "元に戻す：{{label}}",
       "redo": "やり直す",
+      "redoWithLabel": "やり直す：{{label}}",
       "theme": "テーマ",
       "themeSystem": "システムに従う",
       "themeLight": "ライト",

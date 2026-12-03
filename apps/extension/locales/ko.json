@@ -219,6 +219,7 @@
       "placeholder": "테스트 경로 / URL 입력",
       "test": "테스트",
       "matched": "일치함",
+      "matchedEffect": ": {{effect}}",
       "notMatched": "일치하지 않음 — 이 규칙에서 URL을 처리하지 않습니다"
     },
     "dnrRegex": {
@@ -513,7 +514,9 @@
       "import": "규칙 가져오기",
       "export": "규칙 내보내기",
       "undo": "실행 취소",
+      "undoWithLabel": "실행 취소: {{label}}",
       "redo": "다시 실행",
+      "redoWithLabel": "다시 실행: {{label}}",
       "theme": "테마",
       "themeSystem": "시스템 설정",
       "themeLight": "라이트",

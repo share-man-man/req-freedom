@@ -1050,13 +1050,22 @@ function MatchTester({ draft }: MatchTesterProps) {
     const onPointerDown = (event: PointerEvent): void => {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
     };
-    /** 按 Esc 收起气泡。 */
-    const onKeyDown = (event: KeyboardEvent): void => { if (event.key === 'Escape') setOpen(false); };
+    /**
+     * 按 Esc 收起气泡。
+     *
+     * 捕获阶段拦截并 stopPropagation，避免内嵌在 Radix Dialog 中时按 Esc 连同整个规则编辑器一起关闭。
+     */
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setOpen(false);
+      }
+    };
     document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
     };
   }, [open]);
 
@@ -1097,7 +1106,7 @@ function MatchTester({ draft }: MatchTesterProps) {
             {result.matched ? <CheckCircle2 className="mt-0.5 size-3.5 shrink-0" /> : <XCircle className="mt-0.5 size-3.5 shrink-0" />}
             <span className="min-w-0 break-all">
               {result.matched
-                ? <><strong className="font-medium text-foreground">{t('ruleEditor.matchTester.matched')}</strong>：{result.effect}</>
+                ? <><strong className="font-medium text-foreground">{t('ruleEditor.matchTester.matched')}</strong>{t('ruleEditor.matchTester.matchedEffect', { effect: result.effect })}</>
                 : t('ruleEditor.matchTester.notMatched')}
             </span>
           </div>
@@ -1616,6 +1625,20 @@ function MockActionEditor({ action, disabled = false, onChange }: { action: Extr
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
   const labels = getLabels(t);
+  /** 控件 DOM ID 前缀，避免批量嵌入多实例时出现重复 ID。 */
+  const fieldIdPrefix = useId();
+  /** 交付方式选择器 DOM ID。 */
+  const deliveryId = `${fieldIdPrefix}-delivery`;
+  /** SSE 发送方式选择器 DOM ID。 */
+  const sseSendModeId = `${fieldIdPrefix}-sse-send-mode`;
+  /** SSE 结束行为选择器 DOM ID。 */
+  const sseEndBehaviorId = `${fieldIdPrefix}-sse-end-behavior`;
+  /** 响应生成方式选择器 DOM ID。 */
+  const modeId = `${fieldIdPrefix}-mode`;
+  /** 状态码输入框 DOM ID。 */
+  const statusCodeId = `${fieldIdPrefix}-status-code`;
+  /** 基于真实响应开关 DOM ID。 */
+  const passthroughId = `${fieldIdPrefix}-passthrough`;
   /** 当前是否为静态响应体模式。 */
   const isStatic = action.mode === MockResponseMode.Static;
   /** 静态模式的响应体类型（缺省 JSON，兼容旧数据）。 */
@@ -1713,35 +1736,35 @@ function MockActionEditor({ action, disabled = false, onChange }: { action: Extr
   return <div className="space-y-3">
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
       <div className="space-y-1">
-        <Label className="text-xs text-muted-foreground" htmlFor="mock-delivery">{t('ruleEditor.mockActionEditor.deliveryLabel')}</Label>
-        <Select value={action.delivery ?? DEFAULT_MOCK_RESPONSE_DELIVERY} onValueChange={changeDelivery}><SelectTrigger id="mock-delivery"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={MockResponseDelivery.Buffered}>{t('ruleEditor.mockActionEditor.deliveryBuffered')}</SelectItem><SelectItem value={MockResponseDelivery.Sse}>{t('ruleEditor.mockActionEditor.deliverySse')}</SelectItem></SelectContent></Select>
+        <Label className="text-xs text-muted-foreground" htmlFor={deliveryId}>{t('ruleEditor.mockActionEditor.deliveryLabel')}</Label>
+        <Select value={action.delivery ?? DEFAULT_MOCK_RESPONSE_DELIVERY} onValueChange={changeDelivery}><SelectTrigger id={deliveryId}><SelectValue /></SelectTrigger><SelectContent><SelectItem value={MockResponseDelivery.Buffered}>{t('ruleEditor.mockActionEditor.deliveryBuffered')}</SelectItem><SelectItem value={MockResponseDelivery.Sse}>{t('ruleEditor.mockActionEditor.deliverySse')}</SelectItem></SelectContent></Select>
       </div>
       {isSse && <div className="space-y-1">
-        <Label className="text-xs text-muted-foreground" htmlFor="sse-send-mode">{t('ruleEditor.mockActionEditor.sseSendModeLabel')}</Label>
-        <Select value={sseSendMode} onValueChange={changeSseSendMode}><SelectTrigger id="sse-send-mode"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={SseSendMode.Auto}>{t('ruleEditor.mockActionEditor.sseSendAuto')}</SelectItem><SelectItem value={SseSendMode.Manual}>{t('ruleEditor.mockActionEditor.sseSendManual')}</SelectItem></SelectContent></Select>
+        <Label className="text-xs text-muted-foreground" htmlFor={sseSendModeId}>{t('ruleEditor.mockActionEditor.sseSendModeLabel')}</Label>
+        <Select value={sseSendMode} onValueChange={changeSseSendMode}><SelectTrigger id={sseSendModeId}><SelectValue /></SelectTrigger><SelectContent><SelectItem value={SseSendMode.Auto}>{t('ruleEditor.mockActionEditor.sseSendAuto')}</SelectItem><SelectItem value={SseSendMode.Manual}>{t('ruleEditor.mockActionEditor.sseSendManual')}</SelectItem></SelectContent></Select>
       </div>}
       {isSse && <div className="space-y-1">
-        <Label className="text-xs text-muted-foreground" htmlFor="sse-end-behavior">{t('ruleEditor.mockActionEditor.sseEndBehaviorLabel')}</Label>
-        <Select value={sseEndBehavior} onValueChange={(value) => onChange({ ...action, sseEndBehavior: value as SseEndBehavior })}><SelectTrigger id="sse-end-behavior"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={SseEndBehavior.Close}>{t('ruleEditor.mockActionEditor.sseEndClose')}</SelectItem><SelectItem value={SseEndBehavior.KeepOpen}>{t('ruleEditor.mockActionEditor.sseEndKeepOpen')}</SelectItem>{sseSendMode === SseSendMode.Auto && <SelectItem value={SseEndBehavior.Loop}>{t('ruleEditor.mockActionEditor.sseEndLoop')}</SelectItem>}</SelectContent></Select>
+        <Label className="text-xs text-muted-foreground" htmlFor={sseEndBehaviorId}>{t('ruleEditor.mockActionEditor.sseEndBehaviorLabel')}</Label>
+        <Select value={sseEndBehavior} onValueChange={(value) => onChange({ ...action, sseEndBehavior: value as SseEndBehavior })}><SelectTrigger id={sseEndBehaviorId}><SelectValue /></SelectTrigger><SelectContent><SelectItem value={SseEndBehavior.Close}>{t('ruleEditor.mockActionEditor.sseEndClose')}</SelectItem><SelectItem value={SseEndBehavior.KeepOpen}>{t('ruleEditor.mockActionEditor.sseEndKeepOpen')}</SelectItem>{sseSendMode === SseSendMode.Auto && <SelectItem value={SseEndBehavior.Loop}>{t('ruleEditor.mockActionEditor.sseEndLoop')}</SelectItem>}</SelectContent></Select>
       </div>}
       {!isSse && <div className="space-y-1">
-        <Label className="text-xs text-muted-foreground" htmlFor="mock-mode">{t('ruleEditor.mockActionEditor.modeLabel')}</Label>
-        <Select value={action.mode} onValueChange={changeMode}><SelectTrigger id="mock-mode"><SelectValue /></SelectTrigger><SelectContent>{Object.values(MockResponseMode).map((mode) => <SelectItem key={mode} value={mode}>{labels.MOCK_RESPONSE_MODE_LABELS[mode]}</SelectItem>)}</SelectContent></Select>
+        <Label className="text-xs text-muted-foreground" htmlFor={modeId}>{t('ruleEditor.mockActionEditor.modeLabel')}</Label>
+        <Select value={action.mode} onValueChange={changeMode}><SelectTrigger id={modeId}><SelectValue /></SelectTrigger><SelectContent>{Object.values(MockResponseMode).map((mode) => <SelectItem key={mode} value={mode}>{labels.MOCK_RESPONSE_MODE_LABELS[mode]}</SelectItem>)}</SelectContent></Select>
       </div>}
       {/* 基于真实响应时状态码来自服务端；SSE 固定 200，均隐藏输入框避免产生无效配置。 */}
       {!isPassthrough && !isSse && <div className="space-y-1">
-        <Label className="text-xs text-muted-foreground" htmlFor="mock-status-code">{t('ruleEditor.mockActionEditor.statusCodeLabel')}</Label>
-        <Input id="mock-status-code" type="number" value={action.statusCode} onChange={(event) => onChange({ ...action, statusCode: Number(event.target.value) })} />
+        <Label className="text-xs text-muted-foreground" htmlFor={statusCodeId}>{t('ruleEditor.mockActionEditor.statusCodeLabel')}</Label>
+        <Input id={statusCodeId} type="number" value={action.statusCode} onChange={(event) => onChange({ ...action, statusCode: Number(event.target.value) })} />
       </div>}
     </div>
     {/* 「基于真实响应」只在动态模式可用：静态模式发一次真实请求再整体丢弃没有意义 */}
     {!isSse && !isStatic && <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-muted/40 px-3 py-2">
-      <Label className="flex items-center gap-1.5 text-xs font-medium" htmlFor="mock-passthrough">
+      <Label className="flex items-center gap-1.5 text-xs font-medium" htmlFor={passthroughId}>
         {t('ruleEditor.mockActionEditor.passthroughLabel')}
         {/* 开关语义一句话说不完，收进 info 图标的悬停气泡，避免长文案把这一行撑高 */}
         <InfoHint>{t('ruleEditor.mockActionEditor.passthroughHint')}</InfoHint>
       </Label>
-      <Switch id="mock-passthrough" checked={isPassthrough} onCheckedChange={(checked) => onChange({ ...action, passthrough: checked ? true : undefined, functionCode: swapDefaultMockFunctionCode(action.functionCode, checked) })} />
+      <Switch id={passthroughId} checked={isPassthrough} onCheckedChange={(checked) => onChange({ ...action, passthrough: checked ? true : undefined, functionCode: swapDefaultMockFunctionCode(action.functionCode, checked) })} />
     </div>}
     {/* 响应头（选填）：位于状态码与响应体之间，贴合 HTTP 报文结构；未配置时默认折叠节省空间。 */}
     <div className="rounded-md border border-border">
@@ -1992,8 +2015,14 @@ function ModifyRequestActionEditor({ action, disabled = false, onChange }: { act
   }
   /** 当前是否启用了请求体改写。 */
   const bodyEnabled = action.body !== undefined;
+  /** 控件 DOM ID 前缀，避免批量嵌入多实例时出现重复 ID。 */
+  const fieldIdPrefix = useId();
   /** 开关 ID，供 Label 关联。 */
-  const bodySwitchId = useId();
+  const bodySwitchId = `${fieldIdPrefix}-body-enabled`;
+  /** 请求体内容来源选择器 DOM ID。 */
+  const sourceModeId = `${fieldIdPrefix}-source-mode`;
+  /** 请求体改写模式选择器 DOM ID。 */
+  const bodyModeId = `${fieldIdPrefix}-body-mode`;
   /**
    * 开关请求体改写；关闭时仅移除 body 字段，保留请求头与缓存的请求体草稿。
    * @param enabled 是否启用请求体改写
@@ -2056,13 +2085,13 @@ function ModifyRequestActionEditor({ action, disabled = false, onChange }: { act
         <div className="space-y-3 border-t border-border p-3">
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground" htmlFor="request-body-source-mode">{t('ruleEditor.requestBodyActionEditor.sourceModeLabel')}</Label>
-              <Select value={action.body.sourceMode} onValueChange={changeSourceMode}><SelectTrigger id="request-body-source-mode"><SelectValue /></SelectTrigger><SelectContent>{Object.values(RequestBodySourceMode).map((mode) => <SelectItem key={mode} value={mode}>{labels.REQUEST_BODY_SOURCE_MODE_LABELS[mode]}</SelectItem>)}</SelectContent></Select>
+              <Label className="text-xs text-muted-foreground" htmlFor={sourceModeId}>{t('ruleEditor.requestBodyActionEditor.sourceModeLabel')}</Label>
+              <Select value={action.body.sourceMode} onValueChange={changeSourceMode}><SelectTrigger id={sourceModeId}><SelectValue /></SelectTrigger><SelectContent>{Object.values(RequestBodySourceMode).map((mode) => <SelectItem key={mode} value={mode}>{labels.REQUEST_BODY_SOURCE_MODE_LABELS[mode]}</SelectItem>)}</SelectContent></Select>
             </div>
             {/* 动态生成时整段请求体由函数返回，深合并 / 整体替换无从谈起，连标签一起收起 */}
             {action.body.sourceMode === RequestBodySourceMode.Static && <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground" htmlFor="request-body-mode">{t('ruleEditor.requestBodyActionEditor.modeLabel')}</Label>
-              <Select value={action.body.mode} onValueChange={(value) => updateBody({ ...action.body!, mode: value as RequestBodyMode })}><SelectTrigger id="request-body-mode"><SelectValue /></SelectTrigger><SelectContent>{Object.values(RequestBodyMode).map((mode) => <SelectItem key={mode} value={mode}>{labels.REQUEST_BODY_MODE_LABELS[mode]}</SelectItem>)}</SelectContent></Select>
+              <Label className="text-xs text-muted-foreground" htmlFor={bodyModeId}>{t('ruleEditor.requestBodyActionEditor.modeLabel')}</Label>
+              <Select value={action.body.mode} onValueChange={(value) => updateBody({ ...action.body!, mode: value as RequestBodyMode })}><SelectTrigger id={bodyModeId}><SelectValue /></SelectTrigger><SelectContent>{Object.values(RequestBodyMode).map((mode) => <SelectItem key={mode} value={mode}>{labels.REQUEST_BODY_MODE_LABELS[mode]}</SelectItem>)}</SelectContent></Select>
             </div>}
           </div>
           <CodeEditor
@@ -2084,14 +2113,20 @@ function InsertScriptActionEditor({ action, disabled = false, onChange }: { acti
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
   const labels = getLabels(t);
+  /** 控件 DOM ID 前缀，避免批量嵌入多实例时出现重复 ID。 */
+  const fieldIdPrefix = useId();
+  /** 代码类型选择器 DOM ID。 */
+  const codeTypeId = `${fieldIdPrefix}-code-type`;
+  /** 注入时机选择器 DOM ID。 */
+  const timingId = `${fieldIdPrefix}-timing`;
   return <div className="space-y-3"><div className="grid grid-cols-2 gap-3">
     <div className="space-y-1">
-      <Label className="text-xs text-muted-foreground" htmlFor="insert-script-code-type">{t('ruleEditor.insertScriptActionEditor.codeTypeLabel')}</Label>
-      <Select value={action.codeType} onValueChange={(value) => onChange({ ...action, codeType: value as InsertScriptCodeType })}><SelectTrigger id="insert-script-code-type"><SelectValue /></SelectTrigger><SelectContent>{Object.values(InsertScriptCodeType).map((codeType) => <SelectItem key={codeType} value={codeType}>{labels.INSERT_SCRIPT_CODE_TYPE_LABELS[codeType]}</SelectItem>)}</SelectContent></Select>
+      <Label className="text-xs text-muted-foreground" htmlFor={codeTypeId}>{t('ruleEditor.insertScriptActionEditor.codeTypeLabel')}</Label>
+      <Select value={action.codeType} onValueChange={(value) => onChange({ ...action, codeType: value as InsertScriptCodeType })}><SelectTrigger id={codeTypeId}><SelectValue /></SelectTrigger><SelectContent>{Object.values(InsertScriptCodeType).map((codeType) => <SelectItem key={codeType} value={codeType}>{labels.INSERT_SCRIPT_CODE_TYPE_LABELS[codeType]}</SelectItem>)}</SelectContent></Select>
     </div>
     <div className="space-y-1">
-      <Label className="text-xs text-muted-foreground" htmlFor="insert-script-timing">{t('ruleEditor.insertScriptActionEditor.timingLabel')}</Label>
-      <Select value={action.timing} onValueChange={(value) => onChange({ ...action, timing: value as InsertScriptTiming })}><SelectTrigger id="insert-script-timing"><SelectValue /></SelectTrigger><SelectContent>{Object.values(InsertScriptTiming).map((timing) => <SelectItem key={timing} value={timing}>{labels.INSERT_SCRIPT_TIMING_LABELS[timing]}</SelectItem>)}</SelectContent></Select>
+      <Label className="text-xs text-muted-foreground" htmlFor={timingId}>{t('ruleEditor.insertScriptActionEditor.timingLabel')}</Label>
+      <Select value={action.timing} onValueChange={(value) => onChange({ ...action, timing: value as InsertScriptTiming })}><SelectTrigger id={timingId}><SelectValue /></SelectTrigger><SelectContent>{Object.values(InsertScriptTiming).map((timing) => <SelectItem key={timing} value={timing}>{labels.INSERT_SCRIPT_TIMING_LABELS[timing]}</SelectItem>)}</SelectContent></Select>
     </div>
   </div><CodeEditor language={action.codeType === InsertScriptCodeType.Css ? 'css' : 'javascript'} disabled={disabled} value={action.code} onChange={(next) => onChange({ ...action, code: next })} /></div>;
 }

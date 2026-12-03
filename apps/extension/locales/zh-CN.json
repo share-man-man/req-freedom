@@ -219,6 +219,7 @@
       "placeholder": "输入测试路径 / URL",
       "test": "测试",
       "matched": "命中",
+      "matchedEffect": "：{{effect}}",
       "notMatched": "未命中，该 URL 不会被此规则处理"
     },
     "dnrRegex": {
@@ -513,7 +514,9 @@
       "import": "导入规则",
       "export": "导出规则",
       "undo": "撤销",
+      "undoWithLabel": "撤销：{{label}}",
       "redo": "重做",
+      "redoWithLabel": "重做：{{label}}",
       "theme": "主题",
       "themeSystem": "跟随系统",
       "themeLight": "浅色",

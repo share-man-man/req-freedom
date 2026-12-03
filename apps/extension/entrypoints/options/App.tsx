@@ -1629,10 +1629,14 @@ export default function App() {
   const activeGroup = activeGroupId
     ? groups.find((group) => group.id === activeGroupId)
     : undefined;
-  /** ReqFreedom Tab 自动回填的当前本地配置；没有分组时保持空白。 */
-  const configImportInitialContent = groups.length > 0
-    ? JSON.stringify(createConfigurationExport(groups, globalEnabled), null, 2)
-    : '';
+  /** ReqFreedom Tab 自动回填的当前本地配置；仅在配置导入弹窗打开时惰性序列化，避免日常渲染重复编码整份配置。 */
+  const configImportInitialContent = useMemo(
+    () =>
+      ruleImportDialog === 'config' && groups.length > 0
+        ? JSON.stringify(createConfigurationExport(groups, globalEnabled), null, 2)
+        : '',
+    [globalEnabled, groups, ruleImportDialog],
+  );
 
   return (
     <div className="min-h-screen">

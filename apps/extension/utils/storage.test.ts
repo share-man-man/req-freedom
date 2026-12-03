@@ -62,7 +62,13 @@ vi.mock('wxt/browser', () => ({
     },
   },
 }));
-import { getGroups, watchGroups, watchPendingRuleHighlight, watchTabHitSummary } from './storage';
+import {
+  getGroups,
+  watchGroups,
+  watchPendingRuleHighlight,
+  watchStorageKey,
+  watchTabHitSummary,
+} from './storage';
 
 /**
  * 模拟一次 storage 变更派发。
@@ -229,5 +235,24 @@ describe('watchTabHitSummary', () => {
     emit(mirrorChange(7, { hits: [HIT], truncated: false }));
 
     expect(received).toEqual([]);
+  });
+});
+
+describe('watchStorageKey', () => {
+  it('仅响应匹配区域与目标键的变更，并在取消订阅后停止回调', () => {
+    /** 收到的键新值序列。 */
+    const received: unknown[] = [];
+    /** 取消订阅函数。 */
+    const unwatch = watchStorageKey('local', 'target-key', (value) => received.push(value));
+
+    emit({ 'other-key': { newValue: 'ignored' } }, 'local');
+    emit({ 'target-key': { newValue: 'wrong-area' } }, 'session');
+    emit({ 'target-key': { newValue: 'first' } }, 'local');
+    emit({ 'target-key': {} }, 'local');
+
+    unwatch();
+    emit({ 'target-key': { newValue: 'after-unwatch' } }, 'local');
+
+    expect(received).toEqual(['first', undefined]);
   });
 });

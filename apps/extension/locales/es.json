@@ -219,6 +219,7 @@
       "placeholder": "Introduce una ruta / URL de prueba",
       "test": "Probar",
       "matched": "Coincide",
+      "matchedEffect": ": {{effect}}",
       "notMatched": "No coincide: esta regla no procesará la URL"
     },
     "dnrRegex": {
@@ -513,7 +514,9 @@
       "import": "Importar reglas",
       "export": "Exportar reglas",
       "undo": "Deshacer",
+      "undoWithLabel": "Deshacer: {{label}}",
       "redo": "Rehacer",
+      "redoWithLabel": "Rehacer: {{label}}",
       "theme": "Tema",
       "themeSystem": "Sistema",
       "themeLight": "Claro",

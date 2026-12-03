@@ -6,7 +6,7 @@ import {
   STORAGE_KEY_CONFIGURATION_HISTORY,
   type RuleGroup,
 } from '@req-freedom/shared';
-import { getEnabled, getGroups, saveConfiguration } from './storage';
+import { getEnabled, getGroups, saveConfiguration, watchStorageKey } from './storage';
 
 /** 一次可恢复的完整规则配置快照。 */
 export interface ConfigurationSnapshot {
@@ -441,22 +441,11 @@ export async function redoConfiguration() {
 export function watchConfigurationHistory(
   onChange: (status: ConfigurationHistoryStatus) => void,
 ): () => void {
-  /** storage 变更监听器。 */
-  const listener = (
-    changes: Record<string, { newValue?: unknown }>,
-    area: string,
-  ): void => {
-    if (area !== 'session' || !(STORAGE_KEY_CONFIGURATION_HISTORY in changes)) {
-      return;
-    }
-    /** 变更后的历史值。 */
-    const history = changes[STORAGE_KEY_CONFIGURATION_HISTORY]?.newValue;
+  return watchStorageKey('session', STORAGE_KEY_CONFIGURATION_HISTORY, (history) => {
     onChange(
       isConfigurationHistory(history)
         ? getConfigurationHistoryStatus(history)
         : EMPTY_CONFIGURATION_HISTORY_STATUS,
     );
-  };
-  browser.storage.onChanged.addListener(listener);
-  return () => browser.storage.onChanged.removeListener(listener);
+  });
 }

@@ -58,8 +58,14 @@ function compileUrlFilter(urlFilter: string): RegExp {
   return new RegExp(`${prefix}${compiledBody}${endAnchored ? '$' : ''}`, 'i');
 }
 
+/** 已编译正则的缓存上限；超出后整体清空，避免规则反复编辑时缓存无界增长。 */
+const DNR_REGEXP_CACHE_LIMIT = 500;
+
 /** 已编译 urlFilter 的缓存，避免同一模式在输入过程中被反复编译。 */
 const urlFilterCache = new Map<string, RegExp>();
+
+/** 已编译 regexFilter 的缓存；非法正则记为 undefined，避免每次重复构造并抛错。 */
+const regexFilterCache = new Map<string, RegExp | undefined>();
 
 /**
  * 取得 urlFilter 对应的已编译正则，未命中缓存时编译一次。
@@ -72,9 +78,36 @@ function getUrlFilterRegExp(urlFilter: string): RegExp {
   if (cached) {
     return cached;
   }
+  if (urlFilterCache.size >= DNR_REGEXP_CACHE_LIMIT) {
+    urlFilterCache.clear();
+  }
   /** 本次编译结果。 */
   const compiled = compileUrlFilter(urlFilter);
   urlFilterCache.set(urlFilter, compiled);
+  return compiled;
+}
+
+/**
+ * 取得 regexFilter 对应的已编译正则，未命中缓存时编译一次。
+ * @param regexFilter DNR regexFilter 表达式
+ * @returns 编译好的正则；正则语法非法时返回 undefined
+ */
+function getRegexFilterRegExp(regexFilter: string): RegExp | undefined {
+  if (regexFilterCache.has(regexFilter)) {
+    return regexFilterCache.get(regexFilter);
+  }
+  if (regexFilterCache.size >= DNR_REGEXP_CACHE_LIMIT) {
+    regexFilterCache.clear();
+  }
+  /** 本次编译结果。 */
+  let compiled: RegExp | undefined;
+  try {
+    // DNR 的 regexFilter 默认同样不区分大小写；语法非法时浏览器会拒绝注册，此处缓存为 undefined 按不命中处理
+    compiled = new RegExp(regexFilter, 'i');
+  } catch {
+    compiled = undefined;
+  }
+  regexFilterCache.set(regexFilter, compiled);
   return compiled;
 }
 
@@ -98,12 +131,7 @@ export function matchDnrCondition(condition: DnrCondition, request: DnrMatchRequ
     return false;
   }
   if (regexFilter !== undefined) {
-    try {
-      // DNR 的 regexFilter 默认同样不区分大小写；语法非法时浏览器会拒绝注册，此处按不命中处理
-      return new RegExp(regexFilter, 'i').test(request.url);
-    } catch {
-      return false;
-    }
+    return getRegexFilterRegExp(regexFilter)?.test(request.url) ?? false;
   }
   return urlFilter !== undefined && getUrlFilterRegExp(urlFilter).test(request.url);
 }

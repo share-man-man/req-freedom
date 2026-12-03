@@ -51,6 +51,37 @@ export async function getGroups(): Promise<RuleGroup[]> {
   return groups;
 }
 
+/** 支持按单键订阅变更的浏览器存储区域。 */
+type StorageWatchArea = 'local' | 'session';
+
+/**
+ * 订阅指定存储区域中单个键的新值变化。
+ *
+ * 统一封装 area 与 key 过滤，避免各调用点手写 storage.onChanged 监听器时遗漏键名判断。
+ * @param area 存储区域（local / session）
+ * @param key 目标存储键名
+ * @param onChange 键发生变化时的回调，参数为变更后的新值（键被删除时为 undefined）
+ * @returns 取消订阅的函数
+ */
+export function watchStorageKey(
+  area: StorageWatchArea,
+  key: string,
+  onChange: (newValue: unknown) => void,
+): () => void {
+  /** storage 变更监听器。 */
+  const listener = (
+    changes: Record<string, { newValue?: unknown }>,
+    changedArea: string,
+  ): void => {
+    if (changedArea !== area || !(key in changes)) {
+      return;
+    }
+    onChange(changes[key]?.newValue);
+  };
+  browser.storage.onChanged.addListener(listener);
+  return () => browser.storage.onChanged.removeListener(listener);
+}
+
 /**
  * 订阅规则分组的变化。
  *
@@ -60,20 +91,11 @@ export async function getGroups(): Promise<RuleGroup[]> {
  * @returns 取消订阅的函数
  */
 export function watchGroups(onChange: (groups: RuleGroup[]) => void): () => void {
-  /** storage 变更监听器。 */
-  const listener = (
-    changes: Record<string, { newValue?: unknown }>,
-    area: string,
-  ): void => {
-    if (area !== 'local' || !(STORAGE_KEY_GROUPS in changes)) {
-      return;
-    }
+  return watchStorageKey('local', STORAGE_KEY_GROUPS, (newValue) => {
     /** 变更后的原始规则分组。 */
-    const rawGroups = (changes[STORAGE_KEY_GROUPS]?.newValue as RuleGroup[] | undefined) ?? [];
+    const rawGroups = (newValue as RuleGroup[] | undefined) ?? [];
     onChange(migrateRuleGroups(rawGroups).groups);
-  };
-  browser.storage.onChanged.addListener(listener);
-  return () => browser.storage.onChanged.removeListener(listener);
+  });
 }
 
 /**
@@ -95,18 +117,9 @@ export async function getEnabled(): Promise<boolean> {
  * @returns 取消订阅的函数
  */
 export function watchEnabled(onChange: (enabled: boolean) => void): () => void {
-  /** storage 变更监听器。 */
-  const listener = (
-    changes: Record<string, { newValue?: unknown }>,
-    area: string,
-  ): void => {
-    if (area !== 'local' || !(STORAGE_KEY_ENABLED in changes)) {
-      return;
-    }
-    onChange((changes[STORAGE_KEY_ENABLED]?.newValue as boolean | undefined) ?? true);
-  };
-  browser.storage.onChanged.addListener(listener);
-  return () => browser.storage.onChanged.removeListener(listener);
+  return watchStorageKey('local', STORAGE_KEY_ENABLED, (newValue) => {
+    onChange((newValue as boolean | undefined) ?? true);
+  });
 }
 
 /**
@@ -155,26 +168,15 @@ export async function takePendingRuleHighlight(): Promise<string | null> {
  * @returns 取消订阅的函数
  */
 export function watchPendingRuleHighlight(onHighlight: (ruleId: string) => void): () => void {
-  /** storage 变更监听器。 */
-  const listener = (
-    changes: Record<string, { newValue?: unknown }>,
-    area: string,
-  ): void => {
-    if (area !== 'session' || !(STORAGE_KEY_PENDING_RULE_HIGHLIGHT in changes)) {
-      return;
-    }
+  return watchStorageKey('session', STORAGE_KEY_PENDING_RULE_HIGHLIGHT, (newValue) => {
     /** 格式校验后的新定位请求。 */
-    const request = parsePendingRuleHighlight(
-      changes[STORAGE_KEY_PENDING_RULE_HIGHLIGHT]?.newValue,
-    );
+    const request = parsePendingRuleHighlight(newValue);
     if (!request) {
       return;
     }
     onHighlight(request.ruleId);
     void browser.storage.session.remove(STORAGE_KEY_PENDING_RULE_HIGHLIGHT);
-  };
-  browser.storage.onChanged.addListener(listener);
-  return () => browser.storage.onChanged.removeListener(listener);
+  });
 }
 
 /**
@@ -200,18 +202,9 @@ export async function getDnrIssues(): Promise<DnrRegistrationIssues> {
 export function watchDnrIssues(
   onChange: (issues: DnrRegistrationIssues) => void,
 ): () => void {
-  /** storage 变更监听器。 */
-  const listener = (
-    changes: Record<string, { newValue?: unknown }>,
-    area: string,
-  ): void => {
-    if (area !== 'session' || !(STORAGE_KEY_DNR_ISSUES in changes)) {
-      return;
-    }
-    onChange((changes[STORAGE_KEY_DNR_ISSUES]?.newValue as DnrRegistrationIssues | undefined) ?? {});
-  };
-  browser.storage.onChanged.addListener(listener);
-  return () => browser.storage.onChanged.removeListener(listener);
+  return watchStorageKey('session', STORAGE_KEY_DNR_ISSUES, (newValue) => {
+    onChange((newValue as DnrRegistrationIssues | undefined) ?? {});
+  });
 }
 
 /**
@@ -285,17 +278,8 @@ function watchTabHitMirror(
 ): () => void {
   /** 该标签页命中镜像的存储键。 */
   const mirrorKey = getRuleHitsMirrorKey(tabId);
-  /** storage 变更监听器。 */
-  const listener = (
-    changes: Record<string, { newValue?: unknown }>,
-    area: string,
-  ): void => {
-    if (area !== 'session' || !(mirrorKey in changes)) {
-      return;
-    }
+  return watchStorageKey('session', mirrorKey, (newValue) => {
     // 日志被清空或标签页关闭时镜像键会被删除，此时 newValue 为 undefined
-    onChange(changes[mirrorKey]?.newValue as TabHitLog | undefined);
-  };
-  browser.storage.onChanged.addListener(listener);
-  return () => browser.storage.onChanged.removeListener(listener);
+    onChange(newValue as TabHitLog | undefined);
+  });
 }

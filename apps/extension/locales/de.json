@@ -219,6 +219,7 @@
       "placeholder": "Testpfad / URL eingeben",
       "test": "Testen",
       "matched": "Übereinstimmung",
+      "matchedEffect": ": {{effect}}",
       "notMatched": "Keine Übereinstimmung — diese URL wird nicht verarbeitet"
     },
     "dnrRegex": {
@@ -513,7 +514,9 @@
       "import": "Regeln importieren",
       "export": "Regeln exportieren",
       "undo": "Rückgängig",
+      "undoWithLabel": "Rückgängig: {{label}}",
       "redo": "Wiederholen",
+      "redoWithLabel": "Wiederholen: {{label}}",
       "theme": "Design",
       "themeSystem": "Systemeinstellung",
       "themeLight": "Hell",

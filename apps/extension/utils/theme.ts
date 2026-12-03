@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import { STORAGE_KEY_THEME, ThemeMode } from '@req-freedom/shared';
+import { watchStorageKey } from './storage';
 
 /**
  * 判断未知值是否为可持久化的主题模式。
@@ -43,12 +44,8 @@ export function getThemeMode(): ThemeMode {
  */
 export function initThemeFromStoredValue(storedTheme: unknown): void {
   applyTheme(isThemeMode(storedTheme) ? storedTheme : ThemeMode.System);
-  browser.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== 'local') {
-      return;
-    }
-    /** 其他扩展页面刚保存的新主题。 */
-    const nextTheme = changes[STORAGE_KEY_THEME]?.newValue;
+  // 仅响应主题键自身变更，避免其他 local 键写入（如保存规则）把用户主题重置回 System。
+  watchStorageKey('local', STORAGE_KEY_THEME, (nextTheme) => {
     applyTheme(isThemeMode(nextTheme) ? nextTheme : ThemeMode.System);
   });
 }

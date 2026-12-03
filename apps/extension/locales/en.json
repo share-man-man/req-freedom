@@ -219,6 +219,7 @@
       "placeholder": "Enter a test path / URL",
       "test": "Test",
       "matched": "Matched",
+      "matchedEffect": ": {{effect}}",
       "notMatched": "Not matched — this URL won't be handled by this rule"
     },
     "dnrRegex": {
@@ -513,7 +514,9 @@
       "import": "Import rules",
       "export": "Export rules",
       "undo": "Undo",
+      "undoWithLabel": "Undo: {{label}}",
       "redo": "Redo",
+      "redoWithLabel": "Redo: {{label}}",
       "theme": "Theme",
       "themeSystem": "System",
       "themeLight": "Light",
