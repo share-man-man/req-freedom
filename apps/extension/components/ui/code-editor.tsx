@@ -271,7 +271,7 @@ export function CodeEditor({
   return (
     // 根节点不裁剪溢出，让头部内的浮层（如动态变量提示）能超出编辑器边界显示；
     // 裁剪只收窄到下方内容区，避免 CodeMirror 内容溢出圆角。
-    <div className={cn('relative rounded-md border border-input bg-background shadow-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/35', className)}>
+    <div className={cn('relative rounded-md border border-input bg-background shadow-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/35', disabled && 'cursor-not-allowed opacity-50', className)}>
       <div className="flex items-center justify-between rounded-t-md border-b border-border bg-muted/60 px-2.5 py-1.5">
         {/* 头部左上角：默认展示语言名，caller 可用 headerStart 换成类型切换等控件 */}
         {headerStart ?? (

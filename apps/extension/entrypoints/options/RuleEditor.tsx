@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { Check, CheckCircle2, ChevronDown, ClipboardPaste, FlaskConical, RefreshCw, Trash2, XCircle } from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
@@ -324,6 +324,22 @@ function createAction(type: RuleActionType): RuleAction {
 }
 
 /**
+ * 构建全量动作表单值表：以各类动作默认配置打底，并用规则已有动作覆盖。
+ * @param actions 规则当前的动作列表
+ * @returns 以动作类型为键的完整动作表单值映射
+ */
+export function createActionValues(actions: readonly RuleAction[]): Record<RuleActionType, RuleAction> {
+  /** 全部动作类型的默认表单值表。 */
+  const values = Object.fromEntries(
+    Object.values(RuleActionType).map((type) => [type, createAction(type)]),
+  ) as Record<RuleActionType, RuleAction>;
+  for (const action of actions) {
+    values[action.type] = structuredClone(action);
+  }
+  return values;
+}
+
+/**
  * 判断字符串是否为带 http/https 协议的绝对 URL。
  *
  * DNR 的 redirect.url 只接受绝对地址，相对路径会导致整批规则被 Chrome 拒绝。
@@ -634,8 +650,22 @@ export default function RuleEditor({
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
   const labels = getLabels(t);
-  /** 编辑中的规则草稿。 */
-  const [draft, setDraft] = useState<Rule>(() => structuredClone(rule));
+  /** 除动作列表外的规则基础字段草稿。 */
+  const [baseDraft, setBaseDraft] = useState<Omit<Rule, 'actions'>>(() => {
+    /** 深拷贝后的初始规则，剥离 actions 后由范式化状态单独管理。 */
+    const initial: Partial<Rule> = structuredClone(rule);
+    delete initial.actions;
+    return initial as Omit<Rule, 'actions'>;
+  });
+  /** 全部动作的表单值表（单一数据源）：切页签、切换互斥项或取消勾选均不清空已填值。 */
+  const [actionValues, setActionValues] = useState<Record<RuleActionType, RuleAction>>(() => createActionValues(rule.actions));
+  /** 当前已勾选的动作类型列表，决定实时联动与最终保存提交包含哪些动作。 */
+  const [selectedActionTypes, setSelectedActionTypes] = useState<RuleActionType[]>(() => rule.actions.map((action) => action.type));
+  /** 按勾选集合过滤 actionValues 派生的生效规则草稿，供实时联动、批量同步与提交校验共用。 */
+  const draft = useMemo<Rule>(() => ({
+    ...baseDraft,
+    actions: selectedActionTypes.map((type) => actionValues[type]),
+  }), [baseDraft, selectedActionTypes, actionValues]);
   /** 是否选中「全部 URL」；局部状态允许在通配模式下输入 * 时继续编辑。 */
   const [allUrlsSelected, setAllUrlsSelected] = useState(() => isAllUrlsRule(rule));
   /** 暂存切换前的 URL 匹配内容，方法和高级条件始终使用当前草稿。 */
@@ -695,32 +725,34 @@ export default function RuleEditor({
    */
   const registerField = (key: string) => (element: HTMLElement | null): void => { fieldRefs.current[key] = element; };
   /**
-   * 替换或新增单个动作。
+   * 更新单个动作的表单值（写入单一数据源，不直接改变勾选态）。
    * @param next 下一个动作
    */
-  const setAction = (next: RuleAction): void => setDraft({ ...draft, actions: draft.actions.some((action) => action.type === next.type) ? draft.actions.map((action) => action.type === next.type ? next : action) : [...draft.actions, next] });
+  const setAction = (next: RuleAction): void => {
+    setActionValues((current) => ({ ...current, [next.type]: next }));
+  };
   /**
    * 切换请求方法；方法可选集已由动作收敛，此处只做纯粹的增删。
    * @param method 目标方法
    */
   const toggleMethod = (method: HttpMethod): void => {
     /** 切换后的方法列表。 */
-    const methods = draft.methods.includes(method) ? draft.methods.filter((item) => item !== method) : [...draft.methods, method];
-    setDraft({ ...draft, methods });
+    const methods = baseDraft.methods.includes(method) ? baseDraft.methods.filter((item) => item !== method) : [...baseDraft.methods, method];
+    setBaseDraft({ ...baseDraft, methods });
   };
   // 请求体条件仅页面补丁通道能读到请求体；按页面 URL 命中的脚本注入也没有可匹配的请求体
   /** 当前规则是否支持请求体匹配条件。 */
-  const supportsBodyMatch = draft.channel === RuleExecutionChannel.PagePatch && !draft.actions.some((action) => action.type === RuleActionType.InsertScript);
+  const supportsBodyMatch = baseDraft.channel === RuleExecutionChannel.PagePatch && !selectedActionTypes.includes(RuleActionType.InsertScript);
   /**
    * 更新请求体匹配条件；传 undefined 表示关闭条件。
    * @param bodyMatch 新的请求体匹配条件
    */
-  const setBodyMatch = (bodyMatch: BodyMatcher | undefined): void => setDraft({ ...draft, bodyMatch });
+  const setBodyMatch = (bodyMatch: BodyMatcher | undefined): void => setBaseDraft({ ...baseDraft, bodyMatch });
   /**
    * 更新作用域条件；传 undefined 表示不限制（全部标签页）。
    * @param scope 新的作用域条件
    */
-  const setScope = (scope: RuleScope | undefined): void => setDraft({ ...draft, scope });
+  const setScope = (scope: RuleScope | undefined): void => setBaseDraft({ ...baseDraft, scope });
   /**
    * 切换 URL 匹配选项，保留当前请求方法、请求体及作用域条件。
    * @param value 全部 URL 选项或具体 URL 匹配算法
@@ -730,66 +762,67 @@ export default function RuleEditor({
     if (value === ALL_URLS_PATTERN) {
       if (allUrlsSelected) return;
       setAllUrlsSelected(true);
-      conditionalPattern.current = draft.pattern;
-      setDraft({ ...draft, matchType: MatchType.Wildcard, pattern: ALL_URLS_PATTERN });
+      conditionalPattern.current = baseDraft.pattern;
+      setBaseDraft({ ...baseDraft, matchType: MatchType.Wildcard, pattern: ALL_URLS_PATTERN });
       return;
     }
     setAllUrlsSelected(false);
-    setDraft({
-      ...draft,
+    setBaseDraft({
+      ...baseDraft,
       matchType: value,
-      pattern: allUrlsSelected ? conditionalPattern.current ?? '' : draft.pattern,
+      pattern: allUrlsSelected ? conditionalPattern.current ?? '' : baseDraft.pattern,
       methods: allUrlsSelected
-        && draft.actions.some((action) => action.type === RuleActionType.ModifyRequestBody)
-        && !isActionSupportedByMethods(RuleActionType.ModifyRequestBody, draft.methods)
-        ? [HttpMethod.Post] : draft.methods,
+        && selectedActionTypes.includes(RuleActionType.ModifyRequestBody)
+        && !isActionSupportedByMethods(RuleActionType.ModifyRequestBody, baseDraft.methods)
+        ? [HttpMethod.Post] : baseDraft.methods,
     });
   };
 
   /**
-   * 切换动作显示；动作所属通道由动作类型自动推导，并同步收敛请求方法。
+   * 切换动作勾选态；只变更 selectedActionTypes、通道与方法，绝不清空 actionValues 中的表单值。
    * @param type 动作类型
    */
   const toggleAction = (type: RuleActionType): void => {
     /** 该动作所属的执行通道。 */
-    const channel = DNR_ACTIONS.includes(type as (typeof DNR_ACTIONS)[number])
-      ? RuleExecutionChannel.Dnr
-      : RuleExecutionChannel.PagePatch;
-    /** 当前动作是否已启用。 */
-    const active = draft.actions.some((action) => action.type === type);
+    const channel = getActionGroupId(type);
+    /** 当前动作是否已勾选。 */
+    const active = selectedActionTypes.includes(type);
     if (active) {
-      setDraft({ ...draft, actions: draft.actions.filter((action) => action.type !== type) });
+      setSelectedActionTypes(selectedActionTypes.filter((item) => item !== type));
       return;
     }
     // 新增动作后聚焦到它、并把左栏 tab 切到其所属通道，主从面板右侧立即展示其配置
     setFocusedActionType(type);
-    setChannelTab(getActionGroupId(type));
+    setChannelTab(channel);
     if (type === RuleActionType.InsertScript) {
-      setDraft({ ...draft, channel: RuleExecutionChannel.PagePatch, methods: [HttpMethod.Get], actions: [createAction(type)] });
+      setBaseDraft({ ...baseDraft, channel: RuleExecutionChannel.PagePatch, methods: [HttpMethod.Get] });
+      setSelectedActionTypes([type]);
       return;
     }
     /** 去除不能与按请求匹配动作共存的脚本注入动作。 */
-    const compatibleActions = draft.actions.filter((action) => action.type !== RuleActionType.InsertScript);
+    const compatibleTypes = selectedActionTypes.filter((item) => item !== RuleActionType.InsertScript);
     /** 选择改请求体时排除无请求体的方法；全部 URL 模式允许不限方法并由运行时跳过 GET / HEAD。 */
-    const methods = !(isAllUrlsRule(draft) && draft.methods.length === 0) && type === RuleActionType.ModifyRequestBody && !isActionSupportedByMethods(type, draft.methods)
+    const methods = !(isAllUrlsRule(draft) && baseDraft.methods.length === 0) && type === RuleActionType.ModifyRequestBody && !isActionSupportedByMethods(type, baseDraft.methods)
       ? [HttpMethod.Post]
-      : draft.methods;
-    if (channel !== draft.channel) {
-      setDraft({ ...draft, channel, methods, actions: [createAction(type)] });
+      : baseDraft.methods;
+    if (channel !== baseDraft.channel) {
+      setBaseDraft({ ...baseDraft, channel, methods });
+      setSelectedActionTypes([type]);
       return;
     }
-    /** 新的动作集合。 */
-    const actions = EXCLUSIVE_DNR_ACTIONS.includes(type as (typeof EXCLUSIVE_DNR_ACTIONS)[number])
-      ? [...compatibleActions.filter((action) => !EXCLUSIVE_DNR_ACTIONS.includes(action.type as (typeof EXCLUSIVE_DNR_ACTIONS)[number])), createAction(type)]
-      : [...compatibleActions, createAction(type)];
-    setDraft({ ...draft, methods, actions });
+    /** 新的勾选动作类型集合。 */
+    const nextTypes = EXCLUSIVE_DNR_ACTIONS.includes(type as (typeof EXCLUSIVE_DNR_ACTIONS)[number])
+      ? [...compatibleTypes.filter((item) => !EXCLUSIVE_DNR_ACTIONS.includes(item as (typeof EXCLUSIVE_DNR_ACTIONS)[number])), type]
+      : [...compatibleTypes, type];
+    setBaseDraft({ ...baseDraft, methods });
+    setSelectedActionTypes(nextTypes);
   };
   /**
-   * 从动作配置卡中删除动作。
-   * @param type 要删除的动作类型
+   * 取消已勾选的动作（仅移除勾选态，保留表单值）。
+   * @param type 要取消的动作类型
    */
   const removeAction = (type: RuleActionType): void => {
-    setDraft({ ...draft, actions: draft.actions.filter((action) => action.type !== type) });
+    setSelectedActionTypes((current) => current.filter((item) => item !== type));
   };
   /**
    * 执行保存。
@@ -841,7 +874,7 @@ export default function RuleEditor({
       {(showGroup || showName) && (
         <div className={`grid gap-4 ${showGroup && showName ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {showGroup && <Field label={t('ruleEditor.group')}><Select value={targetGroupId} onValueChange={setTargetGroupId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{groups.map((group) => <SelectItem key={group.id} value={group.id}>{group.name}</SelectItem>)}</SelectContent></Select></Field>}
-          {showName && <Field label={t('ruleEditor.name')} error={error?.field === 'name' ? error.message : undefined} innerRef={registerField('name')}><Input aria-invalid={error?.field === 'name'} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></Field>}
+          {showName && <Field label={t('ruleEditor.name')} error={error?.field === 'name' ? error.message : undefined} innerRef={registerField('name')}><Input aria-invalid={error?.field === 'name'} value={baseDraft.name} onChange={(event) => setBaseDraft({ ...baseDraft, name: event.target.value })} /></Field>}
         </div>
       )}
 
@@ -849,7 +882,8 @@ export default function RuleEditor({
       <section className="space-y-4">
         <div ref={registerField('actions')}>
           <ActionWorkbench
-            draft={draft}
+            selectedTypes={selectedActionTypes}
+            actionValues={actionValues}
             focusedType={focusedActionType}
             channelTab={channelTab}
             onChannelTab={setChannelTab}
@@ -868,7 +902,7 @@ export default function RuleEditor({
       {/* 第二步：对哪些请求生效 */}
       <section className="space-y-4">
         <Field label={t('ruleEditor.matchType')}>
-          <Select value={allUrlsSelected ? ALL_URLS_PATTERN : draft.matchType} onValueChange={(value) => changeMatchType(value as MatchType | typeof ALL_URLS_PATTERN)}>
+          <Select value={allUrlsSelected ? ALL_URLS_PATTERN : baseDraft.matchType} onValueChange={(value) => changeMatchType(value as MatchType | typeof ALL_URLS_PATTERN)}>
             <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL_URLS_PATTERN}>{t('ruleEditor.matchMode.allUrls')}</SelectItem>
@@ -881,12 +915,12 @@ export default function RuleEditor({
           : <>
             <Field label={t('ruleEditor.pattern')} error={patternError} innerRef={registerField('pattern')}>
               <div className="flex items-center gap-2">
-                <Input className="flex-1" aria-invalid={Boolean(patternError)} value={draft.pattern} onChange={(event) => { patternValidation.onChange(); setDraft({ ...draft, pattern: event.target.value }); }} onBlur={patternValidation.onBlur} />
+                <Input className="flex-1" aria-invalid={Boolean(patternError)} value={baseDraft.pattern} onChange={(event) => { patternValidation.onChange(); setBaseDraft({ ...baseDraft, pattern: event.target.value }); }} onBlur={patternValidation.onBlur} />
                 <MatchTester draft={draft} />
               </div>
             </Field>
         </>}
-        <Field label={t('ruleEditor.methods')} error={error?.field === 'methods' ? error.message : undefined} innerRef={registerField('methods')}><MethodPicker draft={draft} onToggle={toggleMethod} onSelectAll={() => setDraft({ ...draft, methods: [] })} /></Field>
+        <Field label={t('ruleEditor.methods')} error={error?.field === 'methods' ? error.message : undefined} innerRef={registerField('methods')}><MethodPicker draft={draft} onToggle={toggleMethod} onSelectAll={() => setBaseDraft({ ...baseDraft, methods: [] })} /></Field>
 
         {/* 高级（选填）：请求体匹配 / 作用域，默认折叠，收纳不常用的收敛条件 */}
         <div className="rounded-lg border border-border">
@@ -1001,8 +1035,10 @@ function MatchTester({ draft }: MatchTesterProps) {
 }
 
 interface ActionWorkbenchProps {
-  /** 当前规则草稿。 */
-  draft: Rule;
+  /** 当前已勾选的动作类型列表。 */
+  selectedTypes: readonly RuleActionType[];
+  /** 全部动作的表单值表（单一数据源）。 */
+  actionValues: Readonly<Record<RuleActionType, RuleAction>>;
   /** 当前聚焦、正在配置的动作类型。 */
   focusedType: RuleActionType | null;
   /** 左栏当前展示的动作页签。 */
@@ -1026,11 +1062,11 @@ interface ActionWorkbenchProps {
 }
 
 /**
- * 动作工作台：左列把「选择器」与「已选动作 master」合二为一——按作用范围分组列出全部动作，
- * 勾选态即选中态，点击已选行切换右列配置（detail）。右列只渲染聚焦动作的编辑器，高度只由单个动作决定。
+ * 动作工作台：左列把「选择器」与「动作浏览/配置 master」合二为一——按作用范围分组列出全部动作，
+ * 单选与多选统一为仅点击表单控件本身才变更勾选态，点击任意行仅切换当前查看的选项（未勾选时右列以禁用态预览配置）。
  * @param props 工作台参数
  */
-function ActionWorkbench({ draft, focusedType, channelTab, onChannelTab, onToggle, onFocus, onChange, onRemove, errorField, errorMessage, registerField }: ActionWorkbenchProps) {
+export function ActionWorkbench({ selectedTypes, actionValues, focusedType, channelTab, onChannelTab, onToggle, onFocus, onChange, onRemove, errorField, errorMessage, registerField }: ActionWorkbenchProps) {
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
   const labels = getLabels(t);
@@ -1042,15 +1078,16 @@ function ActionWorkbench({ draft, focusedType, channelTab, onChannelTab, onToggl
   const workbenchId = useId();
   /** 当前 tab 对应的动作分组。 */
   const currentGroup = actionGroups.find((group) => group.channel === channelTab) ?? actionGroups[0];
-  /** 实际聚焦的动作类型：focusedType 缺省或已被移除时回退到首个动作。 */
-  const activeType = draft.actions.some((action) => action.type === focusedType) ? focusedType : draft.actions[0]?.type ?? null;
-  /** 当前聚焦的动作对象。 */
-  const focusedAction = draft.actions.find((action) => action.type === activeType);
-  // 选中动作与通道一一对应，右列只在「当前 tab 属于聚焦动作所在通道」时渲染其编辑器，否则给引导
-  /** 右列要渲染的动作对象；聚焦动作不在当前 tab 时为空。 */
-  const activeAction = focusedAction && currentGroup.types.includes(focusedAction.type) ? focusedAction : undefined;
-  /** 聚焦动作的校验错误文案。 */
-  const activeError = activeAction && errorField === actionFieldKey(activeAction.type) ? errorMessage : undefined;
+  /** 当前 tab 内聚焦的动作类型：优先沿用当前 tab 内的聚焦项（含未勾选预览），否则回退到当前 tab 首个已选动作。 */
+  const activeType = focusedType && currentGroup.types.includes(focusedType)
+    ? focusedType
+    : selectedTypes.find((type) => currentGroup.types.includes(type)) ?? null;
+  /** 当前聚焦项是否已勾选。 */
+  const activeSelected = activeType !== null && selectedTypes.includes(activeType);
+  /** 右列展示的动作表单值；未勾选时以禁用态预览同一份表单值。 */
+  const activeAction = activeType ? actionValues[activeType] : undefined;
+  /** 聚焦动作的校验错误文案；仅已勾选动作显示错误。 */
+  const activeError = activeSelected && activeType && errorField === actionFieldKey(activeType) ? errorMessage : undefined;
   return <div className="rounded-lg border border-border">
     {/* 动作 tab：横跨整个面板作为标题头，网络层 / 页面内补丁二选一 */}
     <div className="flex gap-1 border-b border-border px-2 pt-2">
@@ -1058,7 +1095,7 @@ function ActionWorkbench({ draft, focusedType, channelTab, onChannelTab, onToggl
         /** 该通道是否为当前 tab。 */
         const activeTab = group.channel === channelTab;
         /** 选中动作落在「另一个（非当前）」通道时，用小圆点提示选择在别的 tab。 */
-        const hasSelection = !activeTab && draft.actions.some((action) => group.types.includes(action.type));
+        const hasSelection = !activeTab && selectedTypes.some((type) => group.types.includes(type));
         // 说明气泡的触发器是按钮，不能嵌在 tab 按钮内，故把 tab 拆成「切换按钮 + 气泡」两个兄弟节点，
         // 外层 div 承载原来的行布局与底部下划线；左内边距留在按钮上，保证标题周围仍可点击切换。
         return <div key={group.channel} className="relative flex items-center gap-1.5 pr-3">
@@ -1086,17 +1123,22 @@ function ActionWorkbench({ draft, focusedType, channelTab, onChannelTab, onToggl
               <div className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">{selectionGroup.title}</div>
               <div className="flex flex-col gap-0.5">
                 {selectionGroup.types.map((type) => {
-                  /** 该动作已选中的动作对象（未选中为空）。 */
-                  const selectedAction = draft.actions.find((action) => action.type === type);
-                  /** 该动作是否为当前聚焦项。 */
+                  /** 该动作是否已勾选。 */
+                  const selected = selectedTypes.includes(type);
+                  /** 该动作是否为当前聚焦项（含未勾选预览态）。 */
                   const active = type === activeType;
                   /** 该动作是否存在校验错误。 */
-                  const hasError = errorField === actionFieldKey(type);
+                  const hasError = selected && errorField === actionFieldKey(type);
                   /** 当前选择控件所属的原生 radio/checkbox name。 */
                   const controlName = `${workbenchId}-action-choice-${currentGroup.channel}-${selectionGroupIndex}`;
-                  /** 当前选择控件与文字标签共享的唯一 id。 */
+                  /** 当前选择控件的唯一 id。 */
                   const controlId = `${controlName}-${type}`;
-                  // 行本身不能嵌套按钮，故拆成「控件 + 文字 label + 说明气泡 + 删除按钮」，让说明图标紧跟动作名称
+                  /** 当前分组是否为可组合多选。 */
+                  const isCheckbox = selectionGroup.control === 'checkbox';
+                  /** 动作名称按钮 id，供原生单选/多选框通过 aria-labelledby 关联而不触发点击联动。 */
+                  const labelId = `${controlId}-label`;
+                  // 行本身不能嵌套按钮，故拆成「控件 + 名称按钮 + 说明气泡 + 空白区 + 删除按钮」，让说明图标紧跟动作名称。
+                  // 单选与多选统一不绑定 <label htmlFor>：仅点击表单控件本身才选中/取消，点击行名称或空白区只切换当前查看的选项。
                   return <div key={type} className={`group flex items-center rounded-md pr-1 transition-colors ${active ? 'bg-primary/10' : 'hover:bg-muted/50'}`}>
                     {/* 互斥动作使用 radio，可叠加动作使用 checkbox；原生控件同时提供键盘与读屏语义。 */}
                     <span className="relative ml-2.5 size-4 shrink-0">
@@ -1104,26 +1146,34 @@ function ActionWorkbench({ draft, focusedType, channelTab, onChannelTab, onToggl
                         id={controlId}
                         type={selectionGroup.control}
                         name={controlName}
-                        checked={selectedAction !== undefined}
+                        checked={selected}
+                        aria-labelledby={labelId}
                         aria-invalid={hasError}
-                        className={`peer absolute inset-0 size-4 cursor-pointer appearance-none border border-input bg-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${selectionGroup.control === 'radio' ? 'rounded-full checked:border-primary' : 'rounded-[3px] checked:border-primary checked:bg-primary'} ${hasError ? 'outline outline-2 outline-offset-1 outline-destructive' : ''}`}
-                        onFocus={() => { if (selectedAction) onFocus(type); }}
+                        className={`peer absolute inset-0 size-4 cursor-pointer appearance-none border border-input bg-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${isCheckbox ? 'rounded-[3px] checked:border-primary checked:bg-primary' : 'rounded-full checked:border-primary'} ${hasError ? 'outline outline-2 outline-offset-1 outline-destructive' : ''}`}
+                        onClick={() => { if (!isCheckbox && selected) onFocus(type); }}
                         onChange={() => onToggle(type)}
                       />
-                      {selectionGroup.control === 'radio'
-                        ? <span className="pointer-events-none absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary opacity-0 transition-opacity peer-checked:opacity-100" />
-                        : <Check className="pointer-events-none absolute inset-0.5 size-3 text-primary-foreground opacity-0 transition-opacity peer-checked:opacity-100" strokeWidth={3} />}
+                      {isCheckbox
+                        ? <Check className="pointer-events-none absolute inset-0.5 size-3 text-primary-foreground opacity-0 transition-opacity peer-checked:opacity-100" strokeWidth={3} />
+                        : <span className="pointer-events-none absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary opacity-0 transition-opacity peer-checked:opacity-100" />}
                     </span>
-                    <label htmlFor={controlId} className="block min-w-0 cursor-pointer py-1.5 pl-1.5 text-left">
-                      <span className={`block truncate text-sm font-medium ${selectedAction ? 'text-foreground' : 'text-muted-foreground'}`}>{labels.RULE_ACTION_TYPE_LABELS[type]}</span>
-                    </label>
+                    <button
+                      type="button"
+                      id={labelId}
+                      onClick={() => onFocus(type)}
+                      className="block min-w-0 cursor-pointer rounded-sm py-1.5 pl-1.5 pr-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span className={`block truncate text-sm font-medium ${selected ? 'text-foreground' : 'text-muted-foreground'}`}>
+                        {labels.RULE_ACTION_TYPE_LABELS[type]}
+                      </span>
+                    </button>
                     {/* 动作说明移入气泡：默认展示动作用途，已选时展示当前配置预览 */}
-                    <InfoHint className="ml-1 shrink-0" contentClassName="w-56">
-                      {selectedAction ? describeAction(t, selectedAction) : actionDescriptions[type]}
+                    <InfoHint className="shrink-0" contentClassName="w-56">
+                      {selected ? describeAction(t, actionValues[type]) : actionDescriptions[type]}
                     </InfoHint>
-                    <span className="min-w-0 flex-1" />
-                    {/* 删除入口：仅已选动作可删；聚焦行常显，其余行悬停浮现 */}
-                    {selectedAction && (
+                    <span aria-hidden="true" onClick={() => onFocus(type)} className="min-w-0 flex-1 cursor-pointer self-stretch" />
+                    {/* 删除入口：仅已选单选动作保留（多选可直接取消勾选，原生单选无法二次点击取消）；聚焦行常显，其余行悬停浮现 */}
+                    {!isCheckbox && selected && (
                       <button type="button" title={t('ruleEditor.deleteAction', { actionLabel: labels.RULE_ACTION_TYPE_LABELS[type] })} onClick={() => onRemove(type)} className={`shrink-0 rounded p-1 text-muted-foreground transition-opacity hover:text-destructive ${active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
                         <Trash2 className="size-3.5" />
                         <span className="sr-only">{t('ruleEditor.deleteActionSr')}</span>
@@ -1136,10 +1186,17 @@ function ActionWorkbench({ draft, focusedType, channelTab, onChannelTab, onToggl
           ))}
         </div>
       </div>
-      {/* 右列：聚焦动作的参数编辑器（detail）；当前 tab 未选任何动作时给出引导 */}
+      {/* 右列：聚焦动作的参数编辑器（detail）；未勾选预览时表单置灰禁用，当前 tab 无聚焦项时给出引导 */}
       <div className="min-w-0">
         {activeAction
-          ? <ActionEditor key={activeAction.type} action={activeAction} onChange={onChange} error={activeError} innerRef={registerField(actionFieldKey(activeAction.type))} />
+          ? <ActionEditor
+              key={activeAction.type}
+              action={activeAction}
+              disabled={!activeSelected}
+              onChange={onChange}
+              error={activeError}
+              innerRef={activeSelected ? registerField(actionFieldKey(activeAction.type)) : undefined}
+            />
           : <div className="flex h-full min-h-[120px] items-center justify-center text-center text-xs text-muted-foreground">{t('ruleEditor.selectActionHint', { groupTitle: currentGroup.title })}</div>}
       </div>
     </div>
@@ -1392,6 +1449,8 @@ function ScopeEditor({ value, invalid, onChange }: ScopeEditorProps) {
 interface ActionEditorProps {
   /** 当前动作。 */
   action: RuleAction;
+  /** 是否处于未勾选预览态：置灰禁用全部配置控件，防止编辑。 */
+  disabled?: boolean;
   /** 动作字段更新回调。 */
   onChange: (action: RuleAction) => void;
   /** 该动作的校验错误文案，非空时卡片标红。 */
@@ -1421,23 +1480,42 @@ function actionSupportsDynamicVariables(action: RuleAction): boolean {
 
 /**
  * 单一动作的参数编辑器。删除入口已移至左栏动作行，故此处只留标题与参数。
- * @param props 动作、更新回调、校验错误与滚动锚点
+ * @param props 动作、禁用态、更新回调、校验错误与滚动锚点
  */
-function ActionEditor({ action, onChange, error, innerRef }: ActionEditorProps) {
+function ActionEditor({ action, disabled = false, onChange, error, innerRef }: ActionEditorProps) {
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
   const labels = getLabels(t);
+  /** 当前语言下各动作的一句话说明，用于无额外字段的拦截动作。 */
+  const actionDescriptions = getActionDescriptions(t);
+  /**
+   * 仅在已勾选可编辑状态下向上透传字段变更，避免预览态写入规则草稿。
+   * @param next 更新后的动作
+   */
+  const handleChange = (next: RuleAction): void => {
+    if (!disabled) onChange(next);
+  };
   // 常态无边框（外层主从面板已提供边框），仅出错时标红，避免双层边框
-  return <div ref={innerRef} className={`min-w-0 ${error ? 'rounded-lg border border-destructive px-3 py-2' : ''}`}><div className="flex items-center justify-between gap-2"><span className="font-medium">{labels.RULE_ACTION_TYPE_LABELS[action.type]}</span>{actionSupportsDynamicVariables(action) && <DynamicVariableHint />}</div><div className="mt-3">
-    {error && <p className="mb-2 text-xs text-destructive">{error}</p>}
-    {action.type === RuleActionType.Redirect && <Input aria-invalid={!!error} value={action.redirectUrl} onChange={(event) => onChange({ ...action, redirectUrl: event.target.value })} />}
-    {action.type === RuleActionType.InjectParams && <KeyValueEditor initialValue={action.params} onChange={(params) => onChange({ ...action, params })} />}
-    {action.type === RuleActionType.ModifyHeaders && <HeadersEditor value={action.headers} onChange={(headers) => onChange({ ...action, headers })} />}
-    {action.type === RuleActionType.MockResponse && <MockActionEditor action={action} onChange={onChange} />}
-    {action.type === RuleActionType.Delay && <DelayActionEditor action={action} onChange={onChange} />}
-    {action.type === RuleActionType.ModifyRequestBody && <RequestBodyActionEditor action={action} onChange={onChange} />}
-    {action.type === RuleActionType.InsertScript && <InsertScriptActionEditor action={action} onChange={onChange} />}
-  </div></div>;
+  return <div ref={innerRef} className={`min-w-0 ${error ? 'rounded-lg border border-destructive px-3 py-2' : ''}`}>
+    <div className="flex items-center justify-between gap-2">
+      <span className={`font-medium ${disabled ? 'text-muted-foreground' : ''}`}>{labels.RULE_ACTION_TYPE_LABELS[action.type]}</span>
+      {!disabled && actionSupportsDynamicVariables(action) && <DynamicVariableHint />}
+    </div>
+    {/* 未勾选预览态通过 fieldset[disabled] 统一驱动原生控件置灰，并叠加 inert 阻止 Radix 浮层与 CodeMirror 交互。 */}
+    <div className={disabled ? 'mt-3 cursor-not-allowed select-none' : 'mt-3'}>
+      <fieldset disabled={disabled} inert={disabled || undefined} className="min-w-0 border-0 p-0">
+        {error && <p className="mb-2 text-xs text-destructive">{error}</p>}
+        {action.type === RuleActionType.Block && <p className={`text-xs text-muted-foreground ${disabled ? 'opacity-60' : ''}`}>{actionDescriptions[RuleActionType.Block]}</p>}
+        {action.type === RuleActionType.Redirect && <Input aria-invalid={!!error} value={action.redirectUrl} onChange={(event) => handleChange({ ...action, redirectUrl: event.target.value })} />}
+        {action.type === RuleActionType.InjectParams && <KeyValueEditor initialValue={action.params} onChange={(params) => handleChange({ ...action, params })} />}
+        {action.type === RuleActionType.ModifyHeaders && <HeadersEditor value={action.headers} onChange={(headers) => handleChange({ ...action, headers })} />}
+        {action.type === RuleActionType.MockResponse && <MockActionEditor action={action} disabled={disabled} onChange={handleChange} />}
+        {action.type === RuleActionType.Delay && <DelayActionEditor action={action} onChange={handleChange} />}
+        {action.type === RuleActionType.ModifyRequestBody && <RequestBodyActionEditor action={action} disabled={disabled} onChange={handleChange} />}
+        {action.type === RuleActionType.InsertScript && <InsertScriptActionEditor action={action} disabled={disabled} onChange={handleChange} />}
+      </fieldset>
+    </div>
+  </div>;
 }
 
 /** Mock 参数编辑器。 */
@@ -1461,7 +1539,7 @@ function swapDefaultMockFunctionCode(functionCode: string | undefined, passthrou
 }
 
 /** Mock 动作编辑器。 */
-function MockActionEditor({ action, onChange }: { action: Extract<RuleAction, { type: RuleActionType.MockResponse }>; onChange: (action: RuleAction) => void; }) {
+function MockActionEditor({ action, disabled = false, onChange }: { action: Extract<RuleAction, { type: RuleActionType.MockResponse }>; disabled?: boolean; onChange: (action: RuleAction) => void; }) {
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
   const labels = getLabels(t);
@@ -1592,11 +1670,13 @@ function MockActionEditor({ action, onChange }: { action: Extract<RuleAction, { 
       ? <SseEventsEditor
           events={sseEvents}
           sendMode={sseSendMode}
+          disabled={disabled}
           onEventsChange={(sseEvents) => onChange({ ...action, sseEvents })}
         />
       : <CodeEditor
       language={editorLanguage}
       value={isStatic ? action.body : action.functionCode ?? ''}
+      disabled={disabled}
       onChange={(next) => onChange(isStatic ? { ...action, body: next } : { ...action, functionCode: next })}
       headerStart={isStatic
         ? <Select value={bodyType} onValueChange={(value) => onChange({ ...action, bodyType: value as MockBodyType })}>
@@ -1616,6 +1696,8 @@ interface SseEventsEditorProps {
   events: SseEvent[];
   /** 当前 SSE 事件发送方式。 */
   sendMode: SseSendMode;
+  /** 是否处于禁用预览态。 */
+  disabled?: boolean;
   /** 事件列表变化回调。 */
   onEventsChange: (events: SseEvent[]) => void;
 }
@@ -1624,7 +1706,7 @@ interface SseEventsEditorProps {
  * SSE 事件序列编辑器。
  * @param props 事件列表、结束行为及其变更回调
  */
-function SseEventsEditor({ events, sendMode, onEventsChange }: SseEventsEditorProps) {
+function SseEventsEditor({ events, sendMode, disabled = false, onEventsChange }: SseEventsEditorProps) {
   const { t } = useTranslation();
   /** 当前是否启用手动单步发送。 */
   const isManual = sendMode === SseSendMode.Manual;
@@ -1727,7 +1809,7 @@ function SseEventsEditor({ events, sendMode, onEventsChange }: SseEventsEditorPr
             showDelay={!isManual}
             onChange={(patch) => updateEvent(index, patch)}
           />
-          <CodeEditor language="text" value={event.data} onChange={(data) => updateEvent(index, { data })} headerStart={<span className="px-1 text-[11px] font-medium text-muted-foreground">data</span>} headerEnd={<DynamicVariableHint />} />
+          <CodeEditor language="text" disabled={disabled} value={event.data} onChange={(data) => updateEvent(index, { data })} headerStart={<span className="px-1 text-[11px] font-medium text-muted-foreground">data</span>} headerEnd={<DynamicVariableHint />} />
         </div>}
       </div>;
     })}
@@ -1794,7 +1876,7 @@ function DelayActionEditor({ action, onChange }: { action: Extract<RuleAction, {
 }
 
 /** 请求体参数编辑器。 */
-function RequestBodyActionEditor({ action, onChange }: { action: Extract<RuleAction, { type: RuleActionType.ModifyRequestBody }>; onChange: (action: RuleAction) => void; }) {
+function RequestBodyActionEditor({ action, disabled = false, onChange }: { action: Extract<RuleAction, { type: RuleActionType.ModifyRequestBody }>; disabled?: boolean; onChange: (action: RuleAction) => void; }) {
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
   const labels = getLabels(t);
@@ -1824,11 +1906,11 @@ function RequestBodyActionEditor({ action, onChange }: { action: Extract<RuleAct
       <Label className="text-xs text-muted-foreground" htmlFor="request-body-mode">{t('ruleEditor.requestBodyActionEditor.modeLabel')}</Label>
       <Select value={action.mode} onValueChange={(value) => onChange({ ...action, mode: value as RequestBodyMode })}><SelectTrigger id="request-body-mode"><SelectValue /></SelectTrigger><SelectContent>{Object.values(RequestBodyMode).map((mode) => <SelectItem key={mode} value={mode}>{labels.REQUEST_BODY_MODE_LABELS[mode]}</SelectItem>)}</SelectContent></Select>
     </div>}
-  </div><CodeEditor language={action.sourceMode === RequestBodySourceMode.Dynamic ? 'javascript' : 'json'} value={action.sourceMode === RequestBodySourceMode.Dynamic ? action.functionCode ?? '' : action.content} onChange={(next) => onChange(action.sourceMode === RequestBodySourceMode.Dynamic ? { ...action, functionCode: next } : { ...action, content: next })} headerEnd={action.sourceMode === RequestBodySourceMode.Static ? <DynamicVariableHint /> : undefined} /><p className="text-xs text-muted-foreground">{t('ruleEditor.requestBodyActionEditor.hint')}</p></div>;
+  </div><CodeEditor language={action.sourceMode === RequestBodySourceMode.Dynamic ? 'javascript' : 'json'} disabled={disabled} value={action.sourceMode === RequestBodySourceMode.Dynamic ? action.functionCode ?? '' : action.content} onChange={(next) => onChange(action.sourceMode === RequestBodySourceMode.Dynamic ? { ...action, functionCode: next } : { ...action, content: next })} headerEnd={action.sourceMode === RequestBodySourceMode.Static ? <DynamicVariableHint /> : undefined} /><p className="text-xs text-muted-foreground">{t('ruleEditor.requestBodyActionEditor.hint')}</p></div>;
 }
 
 /** 脚本注入参数编辑器。 */
-function InsertScriptActionEditor({ action, onChange }: { action: Extract<RuleAction, { type: RuleActionType.InsertScript }>; onChange: (action: RuleAction) => void; }) {
+function InsertScriptActionEditor({ action, disabled = false, onChange }: { action: Extract<RuleAction, { type: RuleActionType.InsertScript }>; disabled?: boolean; onChange: (action: RuleAction) => void; }) {
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
   const labels = getLabels(t);
@@ -1841,5 +1923,5 @@ function InsertScriptActionEditor({ action, onChange }: { action: Extract<RuleAc
       <Label className="text-xs text-muted-foreground" htmlFor="insert-script-timing">{t('ruleEditor.insertScriptActionEditor.timingLabel')}</Label>
       <Select value={action.timing} onValueChange={(value) => onChange({ ...action, timing: value as InsertScriptTiming })}><SelectTrigger id="insert-script-timing"><SelectValue /></SelectTrigger><SelectContent>{Object.values(InsertScriptTiming).map((timing) => <SelectItem key={timing} value={timing}>{labels.INSERT_SCRIPT_TIMING_LABELS[timing]}</SelectItem>)}</SelectContent></Select>
     </div>
-  </div><CodeEditor language={action.codeType === InsertScriptCodeType.Css ? 'css' : 'javascript'} value={action.code} onChange={(next) => onChange({ ...action, code: next })} /></div>;
+  </div><CodeEditor language={action.codeType === InsertScriptCodeType.Css ? 'css' : 'javascript'} disabled={disabled} value={action.code} onChange={(next) => onChange({ ...action, code: next })} /></div>;
 }
