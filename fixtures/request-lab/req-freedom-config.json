@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "exportedAt": "2026-08-19T00:00:00.000Z",
   "enabled": true,
   "groups": [
@@ -220,11 +220,13 @@
           "matchType": "contains",
           "pattern": "/api/echo",
           "actions": [{
-            "type": "modify-request-body",
-            "sourceMode": "dynamic",
-            "mode": "merge-json",
-            "content": "",
-            "functionCode": "function modify(req) { return { ...req.json, variables: { ...req.json?.variables, first: 100, dynamic: true } }; }"
+            "type": "modify-request",
+            "body": {
+              "sourceMode": "dynamic",
+              "mode": "merge-json",
+              "content": "",
+              "functionCode": "function modify(req) { return { ...req.json, variables: { ...req.json?.variables, first: 100, dynamic: true } }; }"
+            }
           }]
         },
         {

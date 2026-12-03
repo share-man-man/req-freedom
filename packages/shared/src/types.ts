@@ -127,8 +127,8 @@ export interface MockResponseAction {
    * 是否先发出真实请求，再把真实响应交给动态函数改写（「基于真实响应」模式）。
    *
    * 缺省或 false 时 Mock 是短路的：不产生任何真实网络请求，响应完全由规则构造。
-   * 置为 true 时改为包装语义，动态函数额外获得 `res` 快照，状态码与响应头一律沿用真实响应，
-   * 规则自身的 `statusCode` / `statusText` / `responseHeaders` 不再参与。
+   * 置为 true 时改为包装语义，动态函数额外获得 `res` 快照，状态码一律沿用真实响应；
+   * 若配置了 `responseHeaders`，会叠加覆盖或追加到真实响应头之上（规则自身的 `statusCode` / `statusText` 不再参与）。
    * 仅 `MockResponseMode.Dynamic` 有效——静态模式下发真实请求再整体丢弃没有意义。
    */
   passthrough?: boolean;
@@ -229,14 +229,21 @@ export interface InsertScriptAction {
 }
 
 /**
- * 请求体改写规则
- *
- * 在请求真正发出前改写其请求体。走页面补丁通道（MAIN world），仅作用于页面脚本
- * 发起的 fetch / XHR；浏览器原生请求（页面导航、静态资源）拿不到请求体，不在作用范围内。
+ * 页面补丁请求改写中的单条请求头修改项
  */
-interface ModifyRequestBodyAction {
-  /** 动作类型。 */
-  type: RuleActionType.ModifyRequestBody;
+export interface RequestHeaderModification {
+  /** 操作类型（设置 / 追加 / 移除） */
+  operation: HeaderOperation;
+  /** 请求头名称 */
+  header: string;
+  /** 请求头值（Remove 操作时可省略） */
+  value?: string;
+}
+
+/**
+ * 页面补丁请求改写中的请求体配置
+ */
+export interface RequestBodyModification {
   /** 内容来源：静态文本 / 动态 JavaScript 函数 */
   sourceMode: RequestBodySourceMode;
   /** 静态内容的改写模式：整体替换 / JSON 深合并；动态模式下保留以兼容旧配置但不参与执行 */
@@ -245,6 +252,22 @@ interface ModifyRequestBodyAction {
   content: string;
   /** 动态模式下的 JavaScript 函数体；可使用 req 入参并返回最终请求体 */
   functionCode?: string;
+}
+
+/**
+ * 请求改写规则（页面补丁请求侧）
+ *
+ * 在真实请求发出前改写请求头和/或请求体。走页面补丁通道（MAIN world），仅作用于页面脚本
+ * 发起的 fetch / 异步 XHR；浏览器原生请求（页面导航、静态资源）不在作用范围内。
+ * `headers` 与 `body` 至少配置一项。
+ */
+export interface ModifyRequestAction {
+  /** 动作类型。 */
+  type: RuleActionType.ModifyRequest;
+  /** 可选的请求头修改项列表；缺省或空数组表示不改写请求头 */
+  headers?: RequestHeaderModification[];
+  /** 可选的请求体改写配置；缺省表示不改写请求体（GET / HEAD 自动跳过） */
+  body?: RequestBodyModification;
 }
 
 /** 规则内可组合的具体动作。 */
@@ -256,7 +279,7 @@ export type RuleAction =
   | MockResponseAction
   | DelayAction
   | InsertScriptAction
-  | ModifyRequestBodyAction;
+  | ModifyRequestAction;
 
 /**
  * 请求体匹配条件

@@ -120,8 +120,10 @@
       "uploadBandwidth": "banda de upload",
       "insertScriptCode": "código injetado",
       "headerModification": "alteração de cabeçalho",
-      "headerName": "nome do cabeçalho"
-    }
+      "headerName": "nome do cabeçalho",
+      "requestBody": "alteração do corpo da requisição"
+    },
+    "invalidModifyRequestConfig": "A ação modify-request da regra \"{{ruleId}}\" exige pelo menos um cabeçalho ou uma configuração de corpo."
   },
   "ruleEditor": {
     "titleNew": "Nova regra",
@@ -145,10 +147,10 @@
       "redirect": "Encaminha a requisição para outro endereço",
       "injectParams": "Adiciona ou substitui parâmetros da query",
       "modifyHeaders": "Adiciona, remove ou altera cabeçalhos de requisição/resposta",
-      "mockResponse": "Intercepta a requisição e retorna uma resposta personalizada",
+      "mockResponse": "Intercepta a requisição e personaliza status, cabeçalhos e corpo da resposta",
       "delay": "Aplica latência e limites de banda à requisição",
-      "modifyRequestBody": "Reescreve o corpo antes do envio",
-      "insertScript": "Injeta JS / CSS pela URL da página"
+      "insertScript": "Injeta JS / CSS pela URL da página",
+      "modifyRequest": "Reescreve cabeçalhos ou o corpo da requisição antes do envio"
     },
     "actionGroup": {
       "selectionMode": {
@@ -164,7 +166,7 @@
       "pagePatch": {
         "title": "Patch da página",
         "hint": "Só se aplica a fetch / XHR de scripts da página; pode ler e alterar o corpo e a resposta",
-        "note": "Mock / Limitação / Alteração do corpo podem ser combinados; Injetar script deve ser usado sozinho"
+        "note": "Alterar requisição / Mock de resposta / Limitar velocidade podem ser combinados; Inserir script deve ser usado sozinho"
       }
     },
     "describeAction": {
@@ -178,7 +180,8 @@
       "mockResponsePassthrough": "O mock reescreve a resposta real",
       "delay": "Limitação: {{preset}}",
       "modifyRequestBody": "Alterar corpo ({{sourceMode}})",
-      "insertScript": "Inserir {{codeType}} ({{timing}})"
+      "insertScript": "Inserir {{codeType}} ({{timing}})",
+      "modifyRequestHeaders": "{{count}} cabeçalho(s) de requisição"
     },
     "describeEffect": {
       "none": "Nenhuma ação configurada",
@@ -207,7 +210,9 @@
       "dynamicMockFunctionRequired": "A função de mock dinâmico não pode ficar vazia",
       "requestBodyContentRequired": "O corpo da requisição não pode ficar vazio",
       "requestBodyFunctionRequired": "A função do corpo não pode ficar vazia",
-      "patternUrlAbsolute": "A correspondência exata exige uma URL HTTP(S) completa, como https://example.com/api/users. Codifique os espaços na URL."
+      "patternUrlAbsolute": "A correspondência exata exige uma URL HTTP(S) completa, como https://example.com/api/users. Codifique os espaços na URL.",
+      "requestHeaderNameRequired": "O nome do cabeçalho não pode ficar vazio",
+      "modifyRequestEmpty": "Adicione pelo menos um cabeçalho de requisição ou ative a alteração do corpo"
     },
     "matchTester": {
       "trigger": "Testar correspondência",
@@ -275,8 +280,15 @@
       "invalidJsonHint": "O corpo não é um JSON válido; para outro formato, altere o \"Tipo do corpo\" acima.",
       "dynamicHint": "A função dinâmica pode ler req.url, req.method, req.headers, req.query, req.body e req.json.",
       "passthroughLabel": "Usar a resposta real",
-      "passthroughHint": "Envia primeiro a requisição real e reescreve o corpo na função. O código de status e os cabeçalhos vêm da resposta real.",
-      "passthroughFunctionHint": "A função recebe req.* e também res.status, res.ok, res.headers, res.body e res.json. Não retornar nada mantém a resposta real."
+      "passthroughHint": "Envia a requisição real primeiro e reescreve o corpo na função. O status vem da resposta real e os cabeçalhos abaixo sobrescrevem ou complementam os cabeçalhos reais.",
+      "passthroughFunctionHint": "A função recebe req.* e também res.status, res.ok, res.headers, res.body e res.json. Não retornar nada mantém a resposta real.",
+      "responseHeadersLabel": "Cabeçalhos de resposta",
+      "responseHeadersCount": "{{count}} item(ns)",
+      "addResponseHeader": "Adicionar cabeçalho de resposta",
+      "responseHeadersHint": "Quando vazio, o Content-Type é inferido do tipo de corpo; definir Content-Type explicitamente substitui o padrão.",
+      "responseHeadersPassthroughHint": "Sobrescreve ou adiciona sobre os cabeçalhos reais do servidor; deixe vazio para manter os cabeçalhos reais.",
+      "responseHeadersSseHint": "Content-Type é fixo em text/event-stream; charset=utf-8. Cabeçalhos personalizados ficam visíveis apenas para fetch, não para EventSource nativo.",
+      "forbiddenResponseHeaderWarning": "Patches de página não podem gravar Set-Cookie / Set-Cookie2 no armazenamento de cookies do navegador, e o XHR oculta esses cabeçalhos por especificação."
     },
     "delayActionEditor": {
       "preset": "Perfil de rede",
@@ -297,7 +309,14 @@
       "allUrls": "Todas as URLs",
       "allUrlsHint": "Corresponde a todas as URLs; os métodos e as condições avançadas abaixo continuam válidos."
     },
-    "validating": "Validando…"
+    "validating": "Validando…",
+    "modifyRequestActionEditor": {
+      "headersSectionLabel": "Cabeçalhos da requisição",
+      "bodySectionLabel": "Alterar corpo da requisição",
+      "addHeader": "Adicionar cabeçalho de requisição",
+      "headersHint": "Aplica-se apenas a fetch / XHR assíncrono da página. Adicionar cabeçalhos personalizados entre origens dispara preflight CORS; use a camada de rede para cabeçalhos protegidos como Cookie, Origin ou Referer.",
+      "forbiddenHeaderWarning": "O navegador proíbe scripts de página de modificar este cabeçalho e o ignorará silenciosamente. Use Alterar cabeçalhos na camada de rede."
+    }
   },
   "app": {
     "dnrRejected": "O navegador rejeitou esta ação, portanto ela não está em vigor: {{message}}",
@@ -564,10 +583,10 @@
       "redirect": "Redirecionar",
       "injectParams": "Injetar parâmetros",
       "modifyHeaders": "Alterar cabeçalhos",
-      "mockResponse": "Simular resposta",
+      "mockResponse": "Mock de resposta",
       "delay": "Limitar rede",
-      "modifyRequestBody": "Alterar corpo da requisição",
-      "insertScript": "Injetar script"
+      "insertScript": "Injetar script",
+      "modifyRequest": "Alterar requisição"
     },
     "requestBodyMode": {
       "replace": "Substituir completamente",

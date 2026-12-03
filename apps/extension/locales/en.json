@@ -120,8 +120,10 @@
       "uploadBandwidth": "upload bandwidth",
       "insertScriptCode": "injected code",
       "headerModification": "header modification",
-      "headerName": "header name"
-    }
+      "headerName": "header name",
+      "requestBody": "request body modification"
+    },
+    "invalidModifyRequestConfig": "Rule \"{{ruleId}}\" modify-request action requires at least one request header or a request body configuration."
   },
   "ruleEditor": {
     "titleNew": "New Rule",
@@ -145,10 +147,10 @@
       "redirect": "Forward the request to another address",
       "injectParams": "Append or override query string params",
       "modifyHeaders": "Add, remove, or modify request/response headers",
-      "mockResponse": "Intercept the request and return a custom response",
+      "mockResponse": "Intercept the request and customize status code, response headers, and body",
       "delay": "Inject latency and bandwidth limits into the request",
-      "modifyRequestBody": "Rewrite the request body before it's sent",
-      "insertScript": "Inject JS / CSS by page URL"
+      "insertScript": "Inject JS / CSS by page URL",
+      "modifyRequest": "Rewrite request headers or request body before sending"
     },
     "actionGroup": {
       "selectionMode": {
@@ -164,7 +166,7 @@
       "pagePatch": {
         "title": "Page patch",
         "hint": "Only applies to fetch / XHR made by page scripts; can read and write the request body and response",
-        "note": "Mock response / Throttle / Modify body can be combined; Insert script must be used alone"
+        "note": "Modify request / Mock response / Throttle can be combined; Insert script must be used alone"
       }
     },
     "describeAction": {
@@ -178,7 +180,8 @@
       "mockResponseSse": "SSE mock · {{count}} events",
       "delay": "Throttle: {{preset}}",
       "modifyRequestBody": "Modify body ({{sourceMode}})",
-      "insertScript": "Insert {{codeType}} ({{timing}})"
+      "insertScript": "Insert {{codeType}} ({{timing}})",
+      "modifyRequestHeaders": "{{count}} request header(s)"
     },
     "describeEffect": {
       "none": "No actions configured yet",
@@ -207,7 +210,9 @@
       "dynamicMockFunctionRequired": "Dynamic mock function cannot be empty",
       "requestBodyContentRequired": "Request body content cannot be empty",
       "requestBodyFunctionRequired": "Request body function cannot be empty",
-      "patternUrlAbsolute": "Exact matching requires a complete HTTP(S) URL, such as https://example.com/api/users. URL-encode spaces."
+      "patternUrlAbsolute": "Exact matching requires a complete HTTP(S) URL, such as https://example.com/api/users. URL-encode spaces.",
+      "requestHeaderNameRequired": "Request header name cannot be empty",
+      "modifyRequestEmpty": "Add at least one request header or enable request body rewriting"
     },
     "matchTester": {
       "trigger": "Test match",
@@ -249,7 +254,7 @@
       "invalidJsonHint": "The response body isn't valid JSON; to return another format, switch the \"Body type\" above.",
       "dynamicHint": "The dynamic function can read req.url, req.method, req.headers, req.query, req.body, req.json.",
       "passthroughLabel": "Use the real response",
-      "passthroughHint": "Send the real request first, then rewrite its body in your function. Status code and headers come from the real response.",
+      "passthroughHint": "Send the real request first, then rewrite its body in your function. The status code comes from the real response; response headers configured below override or append to real headers.",
       "passthroughFunctionHint": "The function receives req.* plus res.status, res.ok, res.headers, res.body and res.json. Return nothing to keep the real response.",
       "deliveryLabel": "Delivery",
       "deliveryBuffered": "Regular response",
@@ -276,7 +281,14 @@
       "sseRetryMs": "Reconnect delay ms",
       "sseDelayMs": "Delay before event ms (default: {{defaultDelayMs}})",
       "sseHint": "Events are streamed in order as UTF-8. Multi-line data and dynamic variables work with native EventSource and fetch streams.",
-      "sseManualHint": "Manual mode ignores per-event delays. After the rule matches, use Next in the extension popup to send saved events one at a time; dynamic variables resolve when sent."
+      "sseManualHint": "Manual mode ignores per-event delays. After the rule matches, use Next in the extension popup to send saved events one at a time; dynamic variables resolve when sent.",
+      "responseHeadersLabel": "Response headers",
+      "responseHeadersCount": "{{count}} item(s)",
+      "addResponseHeader": "Add response header",
+      "responseHeadersHint": "When empty, Content-Type is inferred from the body type; an explicit Content-Type overrides the default.",
+      "responseHeadersPassthroughHint": "Overrides or appends to the real response headers from the server; leave empty to keep all real headers as-is.",
+      "responseHeadersSseHint": "Content-Type is fixed to text/event-stream; charset=utf-8. Custom response headers are visible to fetch consumers only, not native EventSource.",
+      "forbiddenResponseHeaderWarning": "Page patches cannot write Set-Cookie / Set-Cookie2 into browser cookie storage, and XHR hides them per spec."
     },
     "delayActionEditor": {
       "preset": "Network preset",
@@ -297,7 +309,14 @@
       "allUrls": "All URLs",
       "allUrlsHint": "Match all URLs while keeping the method and advanced conditions below."
     },
-    "validating": "Validating…"
+    "validating": "Validating…",
+    "modifyRequestActionEditor": {
+      "headersSectionLabel": "Request headers",
+      "bodySectionLabel": "Modify request body",
+      "addHeader": "Add request header",
+      "headersHint": "Applies only to page fetch / async XHR. Adding custom cross-origin headers triggers CORS preflight; use Network layer for protected headers like Cookie, Origin, or Referer.",
+      "forbiddenHeaderWarning": "Browsers forbid page scripts from modifying this header and will silently ignore it. Use Network layer Modify headers instead."
+    }
   },
   "app": {
     "dnrRejected": "The browser rejected this action, so it is not in effect: {{message}}",
@@ -566,8 +585,8 @@
       "modifyHeaders": "Modify headers",
       "mockResponse": "Mock response",
       "delay": "Throttle",
-      "modifyRequestBody": "Modify request body",
-      "insertScript": "Insert script"
+      "insertScript": "Insert script",
+      "modifyRequest": "Modify request"
     },
     "requestBodyMode": {
       "replace": "Replace entirely",

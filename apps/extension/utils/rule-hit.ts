@@ -1,5 +1,6 @@
 import type { RuleHit, RuleHitLog, RuleHitSummary } from '@req-freedom/shared';
 import {
+  LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE,
   RuleActionType,
   RuleHitOutcome,
   RuleHitSkipReason,
@@ -201,12 +202,15 @@ export function parseHits(value: unknown, at: number): RuleHit[] {
     }
     /** 待校验的命中字段；上报的 `at` 不参与校验，记录时间以接收方为准。 */
     const { ruleId, action, url, method, outcome, reason } = item as Record<string, unknown>;
+    /** 兼容版本切换期间残留的旧动作标识，统一归一为最新枚举值。 */
+    const normalizedAction =
+      action === LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE ? RuleActionType.ModifyRequest : action;
     if (
       typeof ruleId !== 'string' ||
       ruleId.length === 0 ||
       ruleId.length > MAX_RULE_ID_LENGTH ||
-      typeof action !== 'string' ||
-      !VALID_ACTION_TYPES.has(action) ||
+      typeof normalizedAction !== 'string' ||
+      !VALID_ACTION_TYPES.has(normalizedAction) ||
       typeof url !== 'string' ||
       url.length > MAX_URL_LENGTH ||
       typeof method !== 'string' ||
@@ -217,7 +221,7 @@ export function parseHits(value: unknown, at: number): RuleHit[] {
       return [];
     }
     /** 命中记录的公共字段。 */
-    const base = { ruleId, action: action as RuleActionType, url, method, at };
+    const base = { ruleId, action: normalizedAction as RuleActionType, url, method, at };
     if (outcome === RuleHitOutcome.Applied) {
       return [{ ...base, outcome: RuleHitOutcome.Applied }];
     }

@@ -1,5 +1,8 @@
 import type {
   MockResponseAction,
+  ModifyRequestAction,
+  RequestBodyModification,
+  RequestHeaderModification,
   Rule,
   RuleAction,
   RuleHit,
@@ -10,31 +13,30 @@ import {
   RuleHitOutcome,
   RuleHitSkipReason,
 } from '@req-freedom/shared';
-import { pickActionByType } from '@req-freedom/core';
+import { filterActionsByType, pickActionByType } from '@req-freedom/core';
 import { createAppliedHit } from './rule-hit';
 
 /** 延迟动作类型别名。 */
 type DelayAction = Extract<RuleAction, { type: RuleActionType.Delay }>;
-
-/** 改请求体动作类型别名。 */
-type ModifyRequestBodyAction = Extract<RuleAction, { type: RuleActionType.ModifyRequestBody }>;
 
 /**
  * 本次请求的页面补丁执行计划。
  *
  * 计划里出现的动作就是会被执行的动作，`hits` 是同一次决策的产物而非事后重新推导。
  * 这样统计与执行不可能给出不同答案——旧实现正是因为分两处推导，才会在
- * 「基于真实响应的 Mock + 改请求体」组合下漏记改请求体动作。
+ * 「基于真实响应的 Mock + 请求改写」组合下漏记请求侧动作。
  */
 export interface PagePlan {
-  /** 本次采用的 Mock 动作。 */
+  /** 本次采用的返回 Mock 动作。 */
   mock?: MockResponseAction;
   /** 本次采用的网络限速动作。 */
   delay?: DelayAction;
-  /** 本次真正会执行的改请求体动作；不执行时为 undefined。 */
-  modifyBody?: ModifyRequestBodyAction;
+  /** 本次真正会执行的请求头修改项列表；不执行时为 undefined。 */
+  modifyRequestHeaders?: RequestHeaderModification[];
+  /** 本次真正会执行的请求体改写配置；不执行时为 undefined。 */
+  modifyRequestBody?: RequestBodyModification;
   /**
-   * 限速与改请求体的命中记录：计划一旦成立这两个动作必定执行，可立即上报。
+   * 限速与请求改写的命中记录：计划一旦成立这些动作必定执行，可立即上报。
    */
   hits: RuleHit[];
   /**
@@ -72,7 +74,8 @@ export function isPassthroughMock(action: MockResponseAction): boolean {
 /**
  * 解析本次请求实际要执行的页面补丁动作。
  *
- * 同类动作遵循 pickActionByType 的「首条生效」语义。
+ * 同类能力遵循「首条生效」语义；请求头改写与请求体改写各自取首个提供该能力的请求改写动作，
+ * 避免仅改请求头的全局规则遮蔽更具体的改请求体规则，或 GET 请求下因首条仅改请求体而阻断后续改请求头规则。
  * @param rules 已完成 URL、方法与请求体过滤的页面补丁规则
  * @param url 绝对化后的请求 URL
  * @param method 请求方法
@@ -85,18 +88,30 @@ export function resolvePagePlan(
   method: string,
   at: number,
 ): PagePlan {
-  /** 本次采用的 Mock 动作。 */
+  /** 本次采用的返回 Mock 动作。 */
   const mock = pickActionByType(rules, RuleActionType.MockResponse);
   /** 本次采用的网络限速动作。 */
   const delay = pickActionByType(rules, RuleActionType.Delay);
-  /** 命中的改请求体动作，尚未判断本次是否真的会执行。 */
-  const candidateModifyBody = pickActionByType(rules, RuleActionType.ModifyRequestBody);
-  // 改请求体只在「真实请求会发出」且「方法允许携带请求体」时执行：
-  // 短路 Mock 不发真实请求，基于真实响应的 Mock 仍会发。
-  const modifyBody =
-    method !== 'GET' && method !== 'HEAD' && (mock === undefined || isPassthroughMock(mock))
-      ? candidateModifyBody
-      : undefined;
+  /** 本次请求是否会实际发往网络层（短路 Mock 不发真实请求，基于真实响应仍会发）。 */
+  const willSendRealRequest = mock === undefined || isPassthroughMock(mock);
+  /** 当前 HTTP 方法是否允许携带请求体。 */
+  const canModifyBody = method !== 'GET' && method !== 'HEAD';
+  /** 全部命中的请求改写动作，按规则先后顺序排列。 */
+  const modifyRequestActions = willSendRealRequest
+    ? filterActionsByType(rules, RuleActionType.ModifyRequest)
+    : [];
+  /** 首个携带非空请求头修改项的请求改写动作。 */
+  const headerAction: ModifyRequestAction | undefined = modifyRequestActions.find(
+    (action) => action.headers !== undefined && action.headers.length > 0,
+  );
+  /** 首个携带请求体改写配置的请求改写动作（GET / HEAD 跳过）。 */
+  const bodyAction: ModifyRequestAction | undefined = canModifyBody
+    ? modifyRequestActions.find((action) => action.body !== undefined)
+    : undefined;
+  /** 本次真正会执行的请求头修改项列表。 */
+  const modifyRequestHeaders = headerAction?.headers;
+  /** 本次真正会执行的请求体改写配置。 */
+  const modifyRequestBody = bodyAction?.body;
 
   /**
    * 把一个待执行动作转成命中记录。
@@ -109,16 +124,36 @@ export function resolvePagePlan(
     return owner ? createAppliedHit(owner.id, action.type, { url, method, at }) : undefined;
   };
 
-  /** 计划成立即确定会执行的动作的命中记录。 */
-  const hits = [delay, modifyBody]
-    .flatMap((action) => (action === undefined ? [] : [action]))
-    .flatMap((action) => {
-      /** 该动作的命中记录。 */
-      const hit = toHit(action);
-      return hit ? [hit] : [];
-    });
+  /** 计划成立即确定会执行的动作的命中记录（同一规则同时命中请求头与请求体时只记一条）。 */
+  const hits: RuleHit[] = [];
+  /** 已记录过的请求改写所属规则 ID，防止同一规则重复记两条命中。 */
+  const recordedModifyRequestRuleIds = new Set<string>();
+  for (const action of [delay, headerAction, bodyAction]) {
+    if (action === undefined) {
+      continue;
+    }
+    /** 该动作对应的命中记录。 */
+    const hit = toHit(action);
+    if (!hit) {
+      continue;
+    }
+    if (action.type === RuleActionType.ModifyRequest) {
+      if (recordedModifyRequestRuleIds.has(hit.ruleId)) {
+        continue;
+      }
+      recordedModifyRequestRuleIds.add(hit.ruleId);
+    }
+    hits.push(hit);
+  }
 
-  return { mock, delay, modifyBody, hits, mockHit: mock && toHit(mock) };
+  return {
+    mock,
+    delay,
+    modifyRequestHeaders,
+    modifyRequestBody,
+    hits,
+    mockHit: mock && toHit(mock),
+  };
 }
 
 /**

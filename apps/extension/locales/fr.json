@@ -120,8 +120,10 @@
       "uploadBandwidth": "débit montant",
       "insertScriptCode": "code injecté",
       "headerModification": "modification d’en-tête",
-      "headerName": "nom de l’en-tête"
-    }
+      "headerName": "nom de l’en-tête",
+      "requestBody": "modification du corps de requête"
+    },
+    "invalidModifyRequestConfig": "L'action modify-request de la règle « {{ruleId}} » nécessite au moins un en-tête ou une configuration de corps."
   },
   "ruleEditor": {
     "titleNew": "Nouvelle règle",
@@ -145,10 +147,10 @@
       "redirect": "Transférer la requête vers une autre adresse",
       "injectParams": "Ajouter ou remplacer des paramètres de requête",
       "modifyHeaders": "Ajouter, supprimer ou modifier les en-têtes de requête/réponse",
-      "mockResponse": "Intercepter la requête et renvoyer une réponse personnalisée",
+      "mockResponse": "Intercepter la requête et personnaliser statut, en-têtes et corps de réponse",
       "delay": "Ajouter de la latence et des limites de débit à la requête",
-      "modifyRequestBody": "Réécrire le corps avant son envoi",
-      "insertScript": "Injecter du JS / CSS selon l’URL de la page"
+      "insertScript": "Injecter du JS / CSS selon l’URL de la page",
+      "modifyRequest": "Réécrire les en-têtes ou le corps de la requête avant son envoi"
     },
     "actionGroup": {
       "selectionMode": {
@@ -164,7 +166,7 @@
       "pagePatch": {
         "title": "Patch de page",
         "hint": "Ne s’applique qu’aux fetch / XHR des scripts de page ; peut lire et modifier le corps et la réponse",
-        "note": "Mock / Limitation / Modification du corps peuvent être combinés ; l’injection de script doit être utilisée seule"
+        "note": "Modifier la requête / Mock de réponse / Limitation peuvent être combinés ; Insérer un script s'utilise seul"
       }
     },
     "describeAction": {
@@ -178,7 +180,8 @@
       "mockResponsePassthrough": "Le mock réécrit la réponse réelle",
       "delay": "Limitation : {{preset}}",
       "modifyRequestBody": "Modifier le corps ({{sourceMode}})",
-      "insertScript": "Injecter {{codeType}} ({{timing}})"
+      "insertScript": "Injecter {{codeType}} ({{timing}})",
+      "modifyRequestHeaders": "{{count}} en-tête(s) de requête"
     },
     "describeEffect": {
       "none": "Aucune action configurée",
@@ -207,7 +210,9 @@
       "dynamicMockFunctionRequired": "La fonction de mock dynamique ne peut pas être vide",
       "requestBodyContentRequired": "Le corps de la requête ne peut pas être vide",
       "requestBodyFunctionRequired": "La fonction du corps ne peut pas être vide",
-      "patternUrlAbsolute": "La correspondance exacte nécessite une URL HTTP(S) complète, comme https://example.com/api/users. Encodez les espaces dans l’URL."
+      "patternUrlAbsolute": "La correspondance exacte nécessite une URL HTTP(S) complète, comme https://example.com/api/users. Encodez les espaces dans l’URL.",
+      "requestHeaderNameRequired": "Le nom de l'en-tête ne peut pas être vide",
+      "modifyRequestEmpty": "Ajoutez au moins un en-tête de requête ou activez la modification du corps"
     },
     "matchTester": {
       "trigger": "Tester la correspondance",
@@ -275,8 +280,15 @@
       "invalidJsonHint": "Le corps n’est pas un JSON valide ; pour un autre format, changez le « Type du corps » ci-dessus.",
       "dynamicHint": "La fonction dynamique peut lire req.url, req.method, req.headers, req.query, req.body et req.json.",
       "passthroughLabel": "Utiliser la réponse réelle",
-      "passthroughHint": "Envoie d'abord la requête réelle, puis réécrit son corps dans la fonction. Le code de statut et les en-têtes proviennent de la réponse réelle.",
-      "passthroughFunctionHint": "La fonction reçoit req.* ainsi que res.status, res.ok, res.headers, res.body et res.json. Ne rien renvoyer conserve la réponse réelle."
+      "passthroughHint": "Envoie d'abord la requête réelle puis réécrit son corps dans votre fonction. Le statut vient de la réponse réelle ; les en-têtes ci-dessous remplacent ou complètent ceux du serveur.",
+      "passthroughFunctionHint": "La fonction reçoit req.* ainsi que res.status, res.ok, res.headers, res.body et res.json. Ne rien renvoyer conserve la réponse réelle.",
+      "responseHeadersLabel": "En-têtes de réponse",
+      "responseHeadersCount": "{{count}} élément(s)",
+      "addResponseHeader": "Ajouter un en-tête de réponse",
+      "responseHeadersHint": "Vide par défaut, Content-Type est déduit du type de corps ; un Content-Type explicite remplace la valeur par défaut.",
+      "responseHeadersPassthroughHint": "Remplace ou complète les en-têtes réels du serveur ; laissez vide pour les conserver intacts.",
+      "responseHeadersSseHint": "Content-Type est fixé à text/event-stream; charset=utf-8. Les en-têtes personnalisés ne sont visibles que pour fetch, pas pour EventSource natif.",
+      "forbiddenResponseHeaderWarning": "Les correctifs de page ne peuvent pas écrire Set-Cookie / Set-Cookie2 dans les cookies du navigateur et XHR les masque par spécification."
     },
     "delayActionEditor": {
       "preset": "Profil réseau",
@@ -297,7 +309,14 @@
       "allUrls": "Toutes les URL",
       "allUrlsHint": "Toutes les URL correspondent ; les méthodes et conditions avancées ci-dessous restent applicables."
     },
-    "validating": "Validation…"
+    "validating": "Validation…",
+    "modifyRequestActionEditor": {
+      "headersSectionLabel": "En-têtes de requête",
+      "bodySectionLabel": "Modifier le corps de requête",
+      "addHeader": "Ajouter un en-tête de requête",
+      "headersHint": "S'applique uniquement aux appels fetch / XHR asynchrones de la page. L'ajout d'en-têtes personnalisés cross-origin déclenche un pré-contrôle CORS ; utilisez la couche réseau pour Cookie, Origin ou Referer.",
+      "forbiddenHeaderWarning": "Les navigateurs interdisent aux scripts de page de modifier cet en-tête et l'ignoreront. Utilisez Modifier les en-têtes dans la couche réseau."
+    }
   },
   "app": {
     "dnrRejected": "Le navigateur a rejeté cette action, elle n'est donc pas appliquée : {{message}}",
@@ -564,10 +583,10 @@
       "redirect": "Rediriger",
       "injectParams": "Injecter des paramètres",
       "modifyHeaders": "Modifier les en-têtes",
-      "mockResponse": "Simuler la réponse",
+      "mockResponse": "Mock de réponse",
       "delay": "Limiter le débit",
-      "modifyRequestBody": "Modifier le corps de la requête",
-      "insertScript": "Injecter un script"
+      "insertScript": "Injecter un script",
+      "modifyRequest": "Modifier la requête"
     },
     "requestBodyMode": {
       "replace": "Remplacer entièrement",

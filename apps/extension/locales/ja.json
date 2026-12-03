@@ -120,8 +120,10 @@
       "uploadBandwidth": "アップロード帯域幅",
       "insertScriptCode": "注入コード",
       "headerModification": "ヘッダー変更",
-      "headerName": "ヘッダー名"
-    }
+      "headerName": "ヘッダー名",
+      "requestBody": "リクエストボディ変更"
+    },
+    "invalidModifyRequestConfig": "ルール「{{ruleId}}」のリクエスト変更には、リクエストヘッダーまたはリクエストボディのいずれかが必要です。"
   },
   "ruleEditor": {
     "titleNew": "新しいルール",
@@ -145,10 +147,10 @@
       "redirect": "リクエストを別のアドレスへ転送",
       "injectParams": "クエリパラメータを追加または上書き",
       "modifyHeaders": "リクエスト／レスポンスヘッダーを追加、削除、変更",
-      "mockResponse": "リクエストをインターセプトしてカスタムレスポンスを返す",
+      "mockResponse": "リクエストを捕捉し、ステータスコード・レスポンスヘッダー・ボディを自由に返す",
       "delay": "リクエストに遅延と帯域幅制限を追加",
-      "modifyRequestBody": "送信前にリクエストボディを書き換え",
-      "insertScript": "ページ URL に応じて JS / CSS を注入"
+      "insertScript": "ページ URL に応じて JS / CSS を注入",
+      "modifyRequest": "送信前にリクエストヘッダーまたはリクエストボディを書き換え"
     },
     "actionGroup": {
       "selectionMode": {
@@ -164,7 +166,7 @@
       "pagePatch": {
         "title": "ページパッチ",
         "hint": "ページスクリプトの fetch / XHR のみに適用され、リクエストボディとレスポンスを読み書きできます",
-        "note": "モックレスポンス／帯域制限／ボディ変更は組み合わせ可能です。スクリプト注入は単独で使用します"
+        "note": "リクエスト変更 / レスポンスモック / 速度制限は併用可能。スクリプト注入は単独使用"
       }
     },
     "describeAction": {
@@ -178,7 +180,8 @@
       "mockResponsePassthrough": "Mock が実際のレスポンスを書き換え",
       "delay": "帯域制限：{{preset}}",
       "modifyRequestBody": "ボディ変更（{{sourceMode}}）",
-      "insertScript": "{{codeType}} を注入（{{timing}}）"
+      "insertScript": "{{codeType}} を注入（{{timing}}）",
+      "modifyRequestHeaders": "リクエストヘッダー {{count}} 件"
     },
     "describeEffect": {
       "none": "アクションがまだ設定されていません",
@@ -207,7 +210,9 @@
       "dynamicMockFunctionRequired": "動的モック関数は空にできません",
       "requestBodyContentRequired": "リクエストボディは空にできません",
       "requestBodyFunctionRequired": "リクエストボディ関数は空にできません",
-      "patternUrlAbsolute": "完全一致には https://example.com/api/users のような完全な HTTP(S) URL が必要です。空白は URL エンコードしてください。"
+      "patternUrlAbsolute": "完全一致には https://example.com/api/users のような完全な HTTP(S) URL が必要です。空白は URL エンコードしてください。",
+      "requestHeaderNameRequired": "リクエストヘッダー名を入力してください",
+      "modifyRequestEmpty": "リクエストヘッダーを追加するか、リクエストボディの変更を有効にしてください"
     },
     "matchTester": {
       "trigger": "一致をテスト",
@@ -275,8 +280,15 @@
       "invalidJsonHint": "レスポンスボディが有効な JSON ではありません。別形式を返す場合は上の「ボディの種類」を変更してください。",
       "dynamicHint": "動的関数では req.url、req.method、req.headers、req.query、req.body、req.json を参照できます。",
       "passthroughLabel": "実際のレスポンスを利用",
-      "passthroughHint": "先に実際のリクエストを送信し、関数でレスポンスボディを書き換えます。ステータスコードとヘッダーは実際のレスポンスを引き継ぎます。",
-      "passthroughFunctionHint": "関数では req.* に加えて res.status、res.ok、res.headers、res.body、res.json を参照できます。値を返さない場合は実際のレスポンスが保持されます。"
+      "passthroughHint": "先に実際のリクエストを送信し、関数でレスポンスボディを書き換えます。ステータスコードは実レスポンスを引き継ぎ、下のレスポンスヘッダーが上書き・追加されます。",
+      "passthroughFunctionHint": "関数では req.* に加えて res.status、res.ok、res.headers、res.body、res.json を参照できます。値を返さない場合は実際のレスポンスが保持されます。",
+      "responseHeadersLabel": "レスポンスヘッダー",
+      "responseHeadersCount": "{{count}} 件",
+      "addResponseHeader": "レスポンスヘッダーを追加",
+      "responseHeadersHint": "空の場合はボディ種別から Content-Type を自動設定します。明示的に指定すると上書きされます。",
+      "responseHeadersPassthroughHint": "サーバーの実レスポンスヘッダーに上書き・追加されます。空の場合は実ヘッダーをそのまま維持します。",
+      "responseHeadersSseHint": "Content-Type は text/event-stream; charset=utf-8 固定です。カスタムヘッダーは fetch でのみ参照でき、ネイティブ EventSource では読めません。",
+      "forbiddenResponseHeaderWarning": "ページ内パッチでは Set-Cookie / Set-Cookie2 をブラウザの Cookie に保存できず、XHR でも仕様上参照できません。"
     },
     "delayActionEditor": {
       "preset": "ネットワークプリセット",
@@ -297,7 +309,14 @@
       "allUrls": "すべての URL",
       "allUrlsHint": "すべての URL に一致します。以下のメソッドと詳細条件は引き続き適用されます。"
     },
-    "validating": "検証中…"
+    "validating": "検証中…",
+    "modifyRequestActionEditor": {
+      "headersSectionLabel": "リクエストヘッダー",
+      "bodySectionLabel": "リクエストボディを変更",
+      "addHeader": "リクエストヘッダーを追加",
+      "headersHint": "ページの fetch / 非同期 XHR のみに適用されます。クロスオリジンで独自ヘッダーを追加すると CORS プリフライトが発生します。Cookie / Origin / Referer などは「ネットワーク層」を使用してください。",
+      "forbiddenHeaderWarning": "このヘッダーはブラウザ仕様によりページスクリプトから変更できず無視されます。「ネットワーク層」のヘッダー変更を使用してください。"
+    }
   },
   "app": {
     "dnrRejected": "このアクションはブラウザーに拒否されたため、現在は適用されません：{{message}}",
@@ -564,10 +583,10 @@
       "redirect": "リダイレクト",
       "injectParams": "パラメータ注入",
       "modifyHeaders": "ヘッダー変更",
-      "mockResponse": "レスポンスをモック",
+      "mockResponse": "レスポンスモック",
       "delay": "帯域制限",
-      "modifyRequestBody": "リクエストボディを変更",
-      "insertScript": "スクリプト注入"
+      "insertScript": "スクリプト注入",
+      "modifyRequest": "リクエスト変更"
     },
     "requestBodyMode": {
       "replace": "完全に置換",

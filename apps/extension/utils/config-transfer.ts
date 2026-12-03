@@ -1,6 +1,18 @@
 import type { TFunction } from 'i18next';
 import { isAllUrlsRule } from '@req-freedom/core';
-import type { BodyMatcher, ConfigurationExport, HeaderModification, Rule, RuleAction, RuleGroup, RuleScope, ScopeTarget, SseEvent } from '@req-freedom/shared';
+import type {
+  BodyMatcher,
+  ConfigurationExport,
+  HeaderModification,
+  RequestBodyModification,
+  RequestHeaderModification,
+  Rule,
+  RuleAction,
+  RuleGroup,
+  RuleScope,
+  ScopeTarget,
+  SseEvent,
+} from '@req-freedom/shared';
 import {
   BodyMatchType,
   CONFIG_EXPORT_FILE_NAME_PREFIX,
@@ -10,6 +22,7 @@ import {
   HttpMethod,
   InsertScriptCodeType,
   InsertScriptTiming,
+  LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE,
   MatchType,
   MockBodyType,
   MockResponseDelivery,
@@ -187,7 +200,10 @@ function parseRule(t: TFunction, value: unknown, groupId: string, index: number,
   /** 完成类型校验后的规则；全部 URL 且不限方法时，运行时会跳过 GET / HEAD 的请求体改写。 */
   const parsed: Rule = { id, name: requireString(t, rule.name, t('configTransfer.label.ruleName', { id })), enabled: rule.enabled, channel, methods: rule.methods as HttpMethod[], matchType: rule.matchType as MatchType, ...(bodyMatch ? { bodyMatch } : {}), ...(scope ? { scope } : {}), pattern, actions };
   if (!(isAllUrlsRule(parsed) && rule.methods.length === 0) && (rule.methods.length === 0 || rule.methods.includes(HttpMethod.Get) || rule.methods.includes(HttpMethod.Head))) {
-    if (actions.some((action) => action.type === RuleActionType.ModifyRequestBody)) throw new Error(t('configTransfer.getHeadCannotModifyBody', { id }));
+    // 仅当请求改写包含请求体配置时，才要求排除 GET / HEAD；仅改请求头允许作用于全部方法。
+    if (actions.some((action) => action.type === RuleActionType.ModifyRequest && action.body !== undefined)) {
+      throw new Error(t('configTransfer.getHeadCannotModifyBody', { id }));
+    }
   }
   return parsed;
 }
@@ -269,6 +285,16 @@ function parseSseEvents(t: TFunction, value: unknown, ruleId: string): SseEvent[
 function parseAction(t: TFunction, value: unknown, ruleId: string, index: number, channel: RuleExecutionChannel): RuleAction {
   /** 动作对象。 */
   const action = requireRecord(t, value, t('configTransfer.label.nthActionInRule', { ruleId, n: index + 1 }));
+  // 兼容导入 v2 / v3 中的历史 modify-request-body 动作，校验后迁移为 modify-request。
+  if (action.type === LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE) {
+    if (channel !== RuleExecutionChannel.PagePatch) {
+      throw new Error(t('configTransfer.actionChannelMismatch', { ruleId }));
+    }
+    return {
+      type: RuleActionType.ModifyRequest,
+      body: parseRequestBodyModification(t, action, ruleId),
+    };
+  }
   if (!Object.values(RuleActionType).includes(action.type as RuleActionType)) throw new Error(t('configTransfer.invalidActionType', { ruleId }));
   /** 动作类型。 */
   const type = action.type as RuleActionType;
@@ -311,11 +337,78 @@ function parseAction(t: TFunction, value: unknown, ruleId: string, index: number
     case RuleActionType.InsertScript:
       if (!Object.values(InsertScriptCodeType).includes(action.codeType as InsertScriptCodeType) || !Object.values(InsertScriptTiming).includes(action.timing as InsertScriptTiming)) throw new Error(t('configTransfer.invalidInsertScriptConfig', { ruleId }));
       return { type, codeType: action.codeType as InsertScriptCodeType, timing: action.timing as InsertScriptTiming, code: requireString(t, action.code, t('configTransfer.label.insertScriptCode')) };
-    case RuleActionType.ModifyRequestBody:
-      if (!Object.values(RequestBodySourceMode).includes(action.sourceMode as RequestBodySourceMode) || !Object.values(RequestBodyMode).includes(action.mode as RequestBodyMode) || typeof action.content !== 'string') throw new Error(t('configTransfer.invalidRequestBodyConfig', { ruleId }));
-      if (action.sourceMode === RequestBodySourceMode.Dynamic && (typeof action.functionCode !== 'string' || !action.functionCode.trim())) throw new Error(t('configTransfer.dynamicRequestBodyFunctionRequired', { ruleId }));
-      return { type, sourceMode: action.sourceMode as RequestBodySourceMode, mode: action.mode as RequestBodyMode, content: action.content, ...(typeof action.functionCode === 'string' ? { functionCode: action.functionCode } : {}) };
+    case RuleActionType.ModifyRequest: {
+      /** 已校验的页面请求头修改项列表。 */
+      const headers = action.headers === undefined ? undefined : parseRequestHeaders(t, action.headers);
+      /** 已校验的请求体改写配置。 */
+      const body = action.body === undefined
+        ? undefined
+        : parseRequestBodyModification(t, requireRecord(t, action.body, t('configTransfer.label.requestBody')), ruleId);
+      if ((!headers || headers.length === 0) && body === undefined) {
+        throw new Error(t('configTransfer.invalidModifyRequestConfig', { ruleId }));
+      }
+      return {
+        type,
+        ...(headers && headers.length > 0 ? { headers } : {}),
+        ...(body ? { body } : {}),
+      };
+    }
   }
+}
+
+/**
+ * 校验页面补丁中的请求体改写配置（同时服务于新动作与历史 modify-request-body 迁移）。
+ * @param t 当前语言下的翻译函数
+ * @param record 待校验的请求体配置对象
+ * @param ruleId 所属规则 ID
+ * @returns 已校验的请求体改写配置
+ */
+function parseRequestBodyModification(
+  t: TFunction,
+  record: UnknownRecord,
+  ruleId: string,
+): RequestBodyModification {
+  if (
+    !Object.values(RequestBodySourceMode).includes(record.sourceMode as RequestBodySourceMode) ||
+    !Object.values(RequestBodyMode).includes(record.mode as RequestBodyMode) ||
+    typeof record.content !== 'string'
+  ) {
+    throw new Error(t('configTransfer.invalidRequestBodyConfig', { ruleId }));
+  }
+  if (
+    record.sourceMode === RequestBodySourceMode.Dynamic &&
+    (typeof record.functionCode !== 'string' || !record.functionCode.trim())
+  ) {
+    throw new Error(t('configTransfer.dynamicRequestBodyFunctionRequired', { ruleId }));
+  }
+  return {
+    sourceMode: record.sourceMode as RequestBodySourceMode,
+    mode: record.mode as RequestBodyMode,
+    content: record.content,
+    ...(typeof record.functionCode === 'string' ? { functionCode: record.functionCode } : {}),
+  };
+}
+
+/**
+ * 校验页面补丁请求改写中的请求头修改项列表。
+ * @param t 当前语言下的翻译函数
+ * @param value 待校验数组
+ * @returns 已校验的请求头修改项
+ */
+function parseRequestHeaders(t: TFunction, value: unknown): RequestHeaderModification[] {
+  if (!Array.isArray(value)) throw new Error(t('configTransfer.headersMustBeArray'));
+  return value.map((item) => {
+    /** 单条请求头修改对象。 */
+    const header = requireRecord(t, item, t('configTransfer.label.headerModification'));
+    if (!Object.values(HeaderOperation).includes(header.operation as HeaderOperation)) {
+      throw new Error(t('configTransfer.invalidHeaderTargetOrOperation'));
+    }
+    return {
+      operation: header.operation as HeaderOperation,
+      header: requireString(t, header.header, t('configTransfer.label.headerName')),
+      ...(typeof header.value === 'string' ? { value: header.value } : {}),
+    };
+  });
 }
 
 /**

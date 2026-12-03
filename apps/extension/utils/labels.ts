@@ -55,7 +55,7 @@ export function getLabels(t: TFunction) {
       [RuleActionType.ModifyHeaders]: t('label.ruleActionType.modifyHeaders'),
       [RuleActionType.MockResponse]: t('label.ruleActionType.mockResponse'),
       [RuleActionType.Delay]: t('label.ruleActionType.delay'),
-      [RuleActionType.ModifyRequestBody]: t('label.ruleActionType.modifyRequestBody'),
+      [RuleActionType.ModifyRequest]: t('label.ruleActionType.modifyRequest'),
       [RuleActionType.InsertScript]: t('label.ruleActionType.insertScript'),
     } satisfies Record<RuleActionType, string>,
 

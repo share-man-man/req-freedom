@@ -14,10 +14,10 @@
 | [重定向](https://share-man-man.github.io/req-freedom/guide/features/redirect)              | DNR      | 把线上接口指向本地或测试环境，支持正则捕获组替换                            |
 | [参数注入](https://share-man-man.github.io/req-freedom/guide/features/inject-params)       | DNR      | 向命中请求的 URL 追加或覆盖查询参数                                         |
 | [Header 改写](https://share-man-man.github.io/req-freedom/guide/features/modify-headers)   | DNR      | 请求头 / 响应头的设置、追加、移除，处理鉴权与 CORS 调试                     |
-| [返回值 Mock](https://share-man-man.github.io/req-freedom/guide/features/mock)             | 页面补丁 | 返回静态响应体或 JavaScript 动态生成的响应，另支持 SSE 逐事件交付           |
-| [网络限速](https://share-man-man.github.io/req-freedom/guide/features/delay)               | 页面补丁 | 注入人为延迟与上下行带宽限制，验证 loading 态与超时处理                     |
-| [改请求体](https://share-man-man.github.io/req-freedom/guide/features/modify-request-body) | 页面补丁 | 请求发出前静态替换、JSON 深合并或动态生成请求体                             |
-| [脚本注入](https://share-man-man.github.io/req-freedom/guide/features/insert-script)       | 页面补丁 | 按页面 URL 注入自定义 JS / CSS，可选 `document_start` / `document_end` 时机 |
+| [返回 Mock](https://share-man-man.github.io/req-freedom/guide/features/mock) | 页面补丁 | 自定义状态码、响应头与响应体（静态 / JS 动态 / 基于真实响应 / SSE 事件流） |
+| [请求改写](https://share-man-man.github.io/req-freedom/guide/features/modify-request-body) | 页面补丁 | 请求发出前改写请求头（覆盖 / 追加 / 移除）与请求体（静态替换 / JSON 深合并 / 动态生成） |
+| [网络限速](https://share-man-man.github.io/req-freedom/guide/features/delay) | 页面补丁 | 注入人为延迟与上下行带宽限制，验证 loading 态与超时处理 |
+| [脚本注入](https://share-man-man.github.io/req-freedom/guide/features/insert-script) | 页面补丁 | 按页面 URL 注入自定义 JS / CSS，可选 `document_start` / `document_end` 时机 |
 
 配套能力：
 

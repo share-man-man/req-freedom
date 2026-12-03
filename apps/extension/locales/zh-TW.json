@@ -120,8 +120,10 @@
       "uploadBandwidth": "上行頻寬",
       "insertScriptCode": "注入程式碼",
       "headerModification": "Header 修改項",
-      "headerName": "Header 名稱"
-    }
+      "headerName": "Header 名稱",
+      "requestBody": "請求體改寫"
+    },
+    "invalidModifyRequestConfig": "規則「{{ruleId}}」的請求改寫至少需要設定請求頭或請求體之一。"
   },
   "ruleEditor": {
     "titleNew": "新建規則",
@@ -145,10 +147,10 @@
       "redirect": "把請求轉發到另一個地址",
       "injectParams": "向 URL 查詢串追加或覆蓋參數",
       "modifyHeaders": "增刪改請求頭或響應頭",
-      "mockResponse": "攔截請求並返回自定義響應",
+      "mockResponse": "攔截請求並自訂返回狀態碼、回應頭與回應體",
       "delay": "為請求注入延遲與頻寬限制",
-      "modifyRequestBody": "在請求傳送前改寫請求體",
-      "insertScript": "按頁面 URL 注入 JS / CSS"
+      "insertScript": "按頁面 URL 注入 JS / CSS",
+      "modifyRequest": "在請求傳送前改寫請求頭或請求體"
     },
     "actionGroup": {
       "selectionMode": {
@@ -164,7 +166,7 @@
       "pagePatch": {
         "title": "頁面內補丁",
         "hint": "僅作用於頁面指令碼發起的 fetch / XHR，可讀寫請求體與響應",
-        "note": "返回值 Mock / 限速 / 改請求體可疊加；指令碼注入需單獨使用"
+        "note": "請求改寫 / 返回 Mock / 限速可疊加；腳本注入需單獨使用"
       }
     },
     "describeAction": {
@@ -178,7 +180,8 @@
       "mockResponsePassthrough": "Mock 改寫真實回應",
       "delay": "限速：{{preset}}",
       "modifyRequestBody": "改請求體（{{sourceMode}}）",
-      "insertScript": "注入 {{codeType}}（{{timing}}）"
+      "insertScript": "注入 {{codeType}}（{{timing}}）",
+      "modifyRequestHeaders": "請求頭 {{count}} 項"
     },
     "describeEffect": {
       "none": "尚未配置任何動作",
@@ -207,7 +210,9 @@
       "dynamicMockFunctionRequired": "動態 Mock 函式不能為空",
       "requestBodyContentRequired": "請求體內容不能為空",
       "requestBodyFunctionRequired": "請求體函式不能為空",
-      "patternUrlAbsolute": "完全相等比對需填寫完整的 HTTP(S) URL，例如 https://example.com/api/users；空格請使用 URL 編碼"
+      "patternUrlAbsolute": "完全相等比對需填寫完整的 HTTP(S) URL，例如 https://example.com/api/users；空格請使用 URL 編碼",
+      "requestHeaderNameRequired": "請求頭名稱不能為空",
+      "modifyRequestEmpty": "請求改寫至少需要新增一條請求頭或開啟改寫請求體"
     },
     "matchTester": {
       "trigger": "命中測試",
@@ -275,8 +280,15 @@
       "invalidJsonHint": "響應體不是合法 JSON；若要返回其他格式，請切換上方「響應體型別」。",
       "dynamicHint": "動態程式碼可讀取 req.url、req.method、req.headers、req.query、req.body、req.json。",
       "passthroughLabel": "基於真實回應",
-      "passthroughHint": "先送出真實請求，再由函式改寫回應內容；狀態碼與回應標頭沿用真實回應。",
-      "passthroughFunctionHint": "動態程式碼可讀取 req.*，以及 res.status、res.ok、res.headers、res.body、res.json；未回傳值表示保留真實回應。"
+      "passthroughHint": "先發出真實請求，再由函式改寫回應體；狀態碼沿用真實回應，下方設定的回應頭會覆蓋或追加到真實回應頭上。",
+      "passthroughFunctionHint": "動態程式碼可讀取 req.*，以及 res.status、res.ok、res.headers、res.body、res.json；未回傳值表示保留真實回應。",
+      "responseHeadersLabel": "回應頭",
+      "responseHeadersCount": "{{count}} 項",
+      "addResponseHeader": "新增回應頭",
+      "responseHeadersHint": "留空時依回應體類型自動補充 Content-Type；明確設定 Content-Type 可覆蓋預設值。",
+      "responseHeadersPassthroughHint": "將覆蓋或追加到伺服器真實回應頭之上；留空則完全沿用真實回應頭。",
+      "responseHeadersSseHint": "Content-Type 固定為 text/event-stream; charset=utf-8；自訂回應頭僅對 fetch 用戶端可見，原生 EventSource 不可讀取。",
+      "forbiddenResponseHeaderWarning": "瀏覽器不允許透過頁面內補丁將 Set-Cookie / Set-Cookie2 寫入 Cookie 儲存空間，XHR 也會依規範屏蔽讀取。"
     },
     "delayActionEditor": {
       "preset": "網路檔位",
@@ -297,7 +309,14 @@
       "allUrls": "全部 URL",
       "allUrlsHint": "比對全部 URL，仍受下方請求方法和進階條件限制。"
     },
-    "validating": "正在驗證…"
+    "validating": "正在驗證…",
+    "modifyRequestActionEditor": {
+      "headersSectionLabel": "請求頭",
+      "bodySectionLabel": "改寫請求體",
+      "addHeader": "新增請求頭",
+      "headersHint": "僅作用於頁面 fetch / 非同步 XHR；跨來源新增自訂頭會觸發 CORS 預檢，修改 Cookie、Origin、Referer 等受保護頭請改用「網路層」。",
+      "forbiddenHeaderWarning": "瀏覽器規範禁止頁面腳本修改此請求頭，儲存後會被靜默忽略；如需修改請改用「網路層」的 Header 改寫。"
+    }
   },
   "app": {
     "dnrRejected": "此動作未被瀏覽器接受，目前不會生效：{{message}}",
@@ -564,10 +583,10 @@
       "redirect": "重定向",
       "injectParams": "參數注入",
       "modifyHeaders": "Header 改寫",
-      "mockResponse": "返回值 Mock",
+      "mockResponse": "返回 Mock",
       "delay": "網路限速",
-      "modifyRequestBody": "改請求體",
-      "insertScript": "指令碼注入"
+      "insertScript": "指令碼注入",
+      "modifyRequest": "請求改寫"
     },
     "requestBodyMode": {
       "replace": "整體替換",

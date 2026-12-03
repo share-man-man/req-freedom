@@ -120,8 +120,10 @@
       "uploadBandwidth": "업로드 대역폭",
       "insertScriptCode": "삽입 코드",
       "headerModification": "헤더 수정",
-      "headerName": "헤더 이름"
-    }
+      "headerName": "헤더 이름",
+      "requestBody": "요청 본문 수정"
+    },
+    "invalidModifyRequestConfig": "규칙 \"{{ruleId}}\"의 요청 수정에는 요청 헤더 또는 요청 본문 중 하나 이상이 필요합니다."
   },
   "ruleEditor": {
     "titleNew": "새 규칙",
@@ -145,10 +147,10 @@
       "redirect": "요청을 다른 주소로 전달",
       "injectParams": "쿼리 매개변수를 추가하거나 덮어쓰기",
       "modifyHeaders": "요청/응답 헤더 추가, 삭제 또는 수정",
-      "mockResponse": "요청을 가로채 사용자 지정 응답 반환",
+      "mockResponse": "요청을 가로채 상태 코드, 응답 헤더, 응답 본문을 사용자 지정",
       "delay": "요청에 지연 시간과 대역폭 제한 적용",
-      "modifyRequestBody": "전송 전에 요청 본문 다시 쓰기",
-      "insertScript": "페이지 URL에 따라 JS / CSS 삽입"
+      "insertScript": "페이지 URL에 따라 JS / CSS 삽입",
+      "modifyRequest": "전송 전에 요청 헤더 또는 요청 본문을 다시 쓰기"
     },
     "actionGroup": {
       "selectionMode": {
@@ -164,7 +166,7 @@
       "pagePatch": {
         "title": "페이지 패치",
         "hint": "페이지 스크립트의 fetch / XHR에만 적용되며 요청 본문과 응답을 읽고 쓸 수 있습니다",
-        "note": "응답 Mock / 네트워크 제한 / 본문 수정은 함께 사용할 수 있으며 스크립트 삽입은 단독으로 사용해야 합니다"
+        "note": "요청 수정 / 응답 목 / 속도 제한은 함께 사용 가능하며, 스크립트 삽입은 단독으로 사용합니다"
       }
     },
     "describeAction": {
@@ -178,7 +180,8 @@
       "mockResponsePassthrough": "Mock이 실제 응답을 수정",
       "delay": "네트워크 제한: {{preset}}",
       "modifyRequestBody": "본문 수정({{sourceMode}})",
-      "insertScript": "{{codeType}} 삽입({{timing}})"
+      "insertScript": "{{codeType}} 삽입({{timing}})",
+      "modifyRequestHeaders": "요청 헤더 {{count}}개"
     },
     "describeEffect": {
       "none": "아직 구성된 작업이 없습니다",
@@ -207,7 +210,9 @@
       "dynamicMockFunctionRequired": "동적 Mock 함수는 비워 둘 수 없습니다",
       "requestBodyContentRequired": "요청 본문은 비워 둘 수 없습니다",
       "requestBodyFunctionRequired": "요청 본문 함수는 비워 둘 수 없습니다",
-      "patternUrlAbsolute": "완전 일치에는 https://example.com/api/users 같은 전체 HTTP(S) URL이 필요합니다. 공백은 URL 인코딩하세요."
+      "patternUrlAbsolute": "완전 일치에는 https://example.com/api/users 같은 전체 HTTP(S) URL이 필요합니다. 공백은 URL 인코딩하세요.",
+      "requestHeaderNameRequired": "요청 헤더 이름을 입력해 주세요",
+      "modifyRequestEmpty": "요청 헤더를 하나 이상 추가하거나 요청 본문 수정을 활성화해 주세요"
     },
     "matchTester": {
       "trigger": "일치 테스트",
@@ -275,8 +280,15 @@
       "invalidJsonHint": "응답 본문이 올바른 JSON이 아닙니다. 다른 형식을 반환하려면 위의 \"본문 유형\"을 변경하세요.",
       "dynamicHint": "동적 함수에서 req.url, req.method, req.headers, req.query, req.body, req.json을 읽을 수 있습니다.",
       "passthroughLabel": "실제 응답 사용",
-      "passthroughHint": "실제 요청을 먼저 보낸 뒤 함수로 응답 본문을 수정합니다. 상태 코드와 헤더는 실제 응답을 따릅니다.",
-      "passthroughFunctionHint": "함수에서 req.* 와 res.status, res.ok, res.headers, res.body, res.json 을 사용할 수 있습니다. 값을 반환하지 않으면 실제 응답이 유지됩니다."
+      "passthroughHint": "실제 요청을 먼저 보낸 뒤 함수로 응답 본문을 수정합니다. 상태 코드는 실제 응답을 유지하며, 아래에 설정한 응답 헤더가 실제 헤더에 덮어쓰기 또는 추가됩니다.",
+      "passthroughFunctionHint": "함수에서 req.* 와 res.status, res.ok, res.headers, res.body, res.json 을 사용할 수 있습니다. 값을 반환하지 않으면 실제 응답이 유지됩니다.",
+      "responseHeadersLabel": "응답 헤더",
+      "responseHeadersCount": "{{count}}개",
+      "addResponseHeader": "응답 헤더 추가",
+      "responseHeadersHint": "비워 두면 본문 유형에 따라 Content-Type이 자동 설정되며, 명시적으로 지정하면 기본값을 덮어씁니다.",
+      "responseHeadersPassthroughHint": "서버의 실제 응답 헤더 위에 덮어쓰거나 추가합니다. 비워 두면 실제 헤더를 그대로 유지합니다.",
+      "responseHeadersSseHint": "Content-Type은 text/event-stream; charset=utf-8로 고정됩니다. 사용자 지정 헤더는 fetch에서만 읽을 수 있고 기본 EventSource에서는 노출되지 않습니다.",
+      "forbiddenResponseHeaderWarning": "페이지 패치에서는 Set-Cookie / Set-Cookie2를 브라우저 쿠키 저장소에 기록할 수 없으며 XHR에서도 규격상 숨겨집니다."
     },
     "delayActionEditor": {
       "preset": "네트워크 프리셋",
@@ -297,7 +309,14 @@
       "allUrls": "모든 URL",
       "allUrlsHint": "모든 URL과 일치하며 아래의 메서드 및 고급 조건은 계속 적용됩니다."
     },
-    "validating": "검증 중…"
+    "validating": "검증 중…",
+    "modifyRequestActionEditor": {
+      "headersSectionLabel": "요청 헤더",
+      "bodySectionLabel": "요청 본문 수정",
+      "addHeader": "요청 헤더 추가",
+      "headersHint": "페이지의 fetch / 비동기 XHR에만 적용됩니다. 교차 출처 요청에 사용자 지정 헤더를 추가하면 CORS 프리플라이트가 발생하며, Cookie·Origin·Referer 등 보호된 헤더는 네트워크 계층을 사용하세요.",
+      "forbiddenHeaderWarning": "브라우저 규격상 페이지 스크립트에서 이 요청 헤더를 수정할 수 없어 무시됩니다. 네트워크 계층의 헤더 수정을 사용하세요."
+    }
   },
   "app": {
     "dnrRejected": "브라우저가 이 동작을 거부하여 현재 적용되지 않습니다: {{message}}",
@@ -564,10 +583,10 @@
       "redirect": "리디렉션",
       "injectParams": "매개변수 삽입",
       "modifyHeaders": "헤더 수정",
-      "mockResponse": "응답 Mock",
+      "mockResponse": "응답 목",
       "delay": "네트워크 제한",
-      "modifyRequestBody": "요청 본문 수정",
-      "insertScript": "스크립트 삽입"
+      "insertScript": "스크립트 삽입",
+      "modifyRequest": "요청 수정"
     },
     "requestBodyMode": {
       "replace": "전체 교체",

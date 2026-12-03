@@ -120,8 +120,10 @@
       "uploadBandwidth": "上行带宽",
       "insertScriptCode": "注入代码",
       "headerModification": "Header 修改项",
-      "headerName": "Header 名称"
-    }
+      "headerName": "Header 名称",
+      "requestBody": "请求体改写"
+    },
+    "invalidModifyRequestConfig": "规则「{{ruleId}}」的请求改写至少需要配置请求头或请求体之一。"
   },
   "ruleEditor": {
     "titleNew": "新建规则",
@@ -145,10 +147,10 @@
       "redirect": "把请求转发到另一个地址",
       "injectParams": "向 URL 查询串追加或覆盖参数",
       "modifyHeaders": "增删改请求头或响应头",
-      "mockResponse": "拦截请求并返回自定义响应",
+      "mockResponse": "拦截请求并自定义返回状态码、响应头与响应体",
       "delay": "为请求注入延迟与带宽限制",
-      "modifyRequestBody": "在请求发送前改写请求体",
-      "insertScript": "按页面 URL 注入 JS / CSS"
+      "insertScript": "按页面 URL 注入 JS / CSS",
+      "modifyRequest": "在请求发送前改写请求头或请求体"
     },
     "actionGroup": {
       "selectionMode": {
@@ -164,7 +166,7 @@
       "pagePatch": {
         "title": "页面内补丁",
         "hint": "仅作用于页面脚本发起的 fetch / XHR，可读写请求体与响应",
-        "note": "返回值 Mock / 限速 / 改请求体可叠加；脚本注入需单独使用"
+        "note": "请求改写 / 返回 Mock / 限速可叠加；脚本注入需单独使用"
       }
     },
     "describeAction": {
@@ -178,7 +180,8 @@
       "mockResponseSse": "SSE Mock · {{count}} 条事件",
       "delay": "限速：{{preset}}",
       "modifyRequestBody": "改请求体（{{sourceMode}}）",
-      "insertScript": "注入 {{codeType}}（{{timing}}）"
+      "insertScript": "注入 {{codeType}}（{{timing}}）",
+      "modifyRequestHeaders": "请求头 {{count}} 项"
     },
     "describeEffect": {
       "none": "尚未配置任何动作",
@@ -207,7 +210,9 @@
       "dynamicMockFunctionRequired": "动态 Mock 函数不能为空",
       "requestBodyContentRequired": "请求体内容不能为空",
       "requestBodyFunctionRequired": "请求体函数不能为空",
-      "patternUrlAbsolute": "完全相等匹配需填写完整的 HTTP(S) URL，例如 https://example.com/api/users；空格请使用 URL 编码"
+      "patternUrlAbsolute": "完全相等匹配需填写完整的 HTTP(S) URL，例如 https://example.com/api/users；空格请使用 URL 编码",
+      "requestHeaderNameRequired": "请求头名称不能为空",
+      "modifyRequestEmpty": "请求改写至少需要添加一条请求头或开启改写请求体"
     },
     "matchTester": {
       "trigger": "命中测试",
@@ -249,7 +254,7 @@
       "invalidJsonHint": "响应体不是合法 JSON；若要返回其他格式，请切换上方「响应体类型」。",
       "dynamicHint": "动态代码可读取 req.url、req.method、req.headers、req.query、req.body、req.json。",
       "passthroughLabel": "基于真实响应",
-      "passthroughHint": "先发出真实请求，再由函数改写响应体；状态码与响应头沿用真实响应。",
+      "passthroughHint": "先发出真实请求，再由函数改写响应体；状态码沿用真实响应，下方配置的响应头会覆盖或追加到真实响应头上。",
       "passthroughFunctionHint": "动态代码可读取 req.*，以及 res.status、res.ok、res.headers、res.body、res.json；不返回值表示保留真实响应。",
       "deliveryLabel": "响应方式",
       "deliveryBuffered": "普通响应",
@@ -276,7 +281,14 @@
       "sseRetryMs": "重连间隔 ms",
       "sseDelayMs": "发送前延迟 ms（默认 {{defaultDelayMs}}）",
       "sseHint": "事件按顺序以 UTF-8 流式发送；data 支持多行及动态变量。原生 EventSource 与 fetch 流均可命中。",
-      "sseManualHint": "手动模式忽略每条事件的发送前延迟；规则命中后在扩展 popup 中点击“下一条”逐条发送已保存事件，发送时解析动态变量。"
+      "sseManualHint": "手动模式忽略每条事件的发送前延迟；规则命中后在扩展 popup 中点击“下一条”逐条发送已保存事件，发送时解析动态变量。",
+      "responseHeadersLabel": "响应头",
+      "responseHeadersCount": "{{count}} 项",
+      "addResponseHeader": "添加响应头",
+      "responseHeadersHint": "留空时按响应体类型自动补充 Content-Type；显式配置 Content-Type 可覆盖默认值。",
+      "responseHeadersPassthroughHint": "将覆盖或追加到服务端真实响应头之上；留空则完全沿用真实响应头。",
+      "responseHeadersSseHint": "Content-Type 固定为 text/event-stream; charset=utf-8；自定义响应头仅对 fetch 客户端可见，原生 EventSource 不可读取。",
+      "forbiddenResponseHeaderWarning": "浏览器不允许通过页面内补丁写入 Set-Cookie / Set-Cookie2 到 Cookie 存储，XHR 也会按规范屏蔽读取。"
     },
     "delayActionEditor": {
       "preset": "网络档位",
@@ -297,7 +309,14 @@
       "allUrls": "全部URL",
       "allUrlsHint": "匹配全部 URL，仍受下方请求方法和高级条件限制。"
     },
-    "validating": "正在校验…"
+    "validating": "正在校验…",
+    "modifyRequestActionEditor": {
+      "headersSectionLabel": "请求头",
+      "bodySectionLabel": "改写请求体",
+      "addHeader": "添加请求头",
+      "headersHint": "仅作用于页面 fetch / 异步 XHR；跨域新增自定义头会触发 CORS 预检，修改 Cookie、Origin、Referer 等受保护头请改用「网络层」。",
+      "forbiddenHeaderWarning": "浏览器规范禁止页面脚本修改该请求头，保存后会被静默忽略；如需修改请改用「网络层」的 Header 改写。"
+    }
   },
   "app": {
     "dnrRejected": "该动作未被浏览器接受，当前不会生效：{{message}}",
@@ -564,10 +583,10 @@
       "redirect": "重定向",
       "injectParams": "参数注入",
       "modifyHeaders": "Header 改写",
-      "mockResponse": "返回值 Mock",
+      "mockResponse": "返回 Mock",
       "delay": "网络限速",
-      "modifyRequestBody": "改请求体",
-      "insertScript": "脚本注入"
+      "insertScript": "脚本注入",
+      "modifyRequest": "请求改写"
     },
     "requestBodyMode": {
       "replace": "整体替换",

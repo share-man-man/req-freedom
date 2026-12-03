@@ -36,9 +36,11 @@ import {
   SseDebugSessionStatus,
   SseEndBehavior,
   SseSendMode,
+  isForbiddenPageResponseHeader,
   parseSseDebugSendNextCommand,
 } from '@req-freedom/shared';
 import {
+  applyRequestHeaderModifications,
   filterActionsByType,
   filterRulesByBody,
   filterRulesByChannel,
@@ -46,11 +48,14 @@ import {
   getNetworkRequestDelayMs,
   getNetworkThrottleSettings,
   getTransferDurationMs,
+  headerEntriesToRecord,
+  mergePageResponseHeaders,
   modifyRequestBody,
   resolveDynamicVariables,
   resolveDynamicVariablesInRecord,
   rulesNeedBody,
   sleep,
+  type HeaderEntry,
 } from '@req-freedom/core';
 import { createRuntimeId } from '@/utils/runtime-id';
 import {
@@ -116,8 +121,10 @@ interface XhrRequestMetadata {
   method: string;
   /** open 调用是否使用异步模式；同步 XHR 无法承载页面补丁的异步处理。 */
   isAsync: boolean;
-  /** setRequestHeader 调用设置的请求头。 */
-  headers: Record<string, string>;
+  /** 页面在 send 前通过 setRequestHeader 缓存的有序请求头列表。 */
+  headerEntries: HeaderEntry[];
+  /** 是否已经把最终请求头写入当前 XHR 实例，防止重复写入。 */
+  headersFlushed: boolean;
 }
 
 /** XHR Mock 完成后供只读属性与响应头 API 查询的响应快照。 */
@@ -903,11 +910,16 @@ export default defineContentScript({
       const explicitContentType = Object.entries(resolvedHeaders).find(
         ([name]) => name.toLowerCase() === 'content-type',
       )?.[1];
-      /** 移除不同大小写的 Content-Type，最终只保留一个规范键。 */
+      /** 过滤空白头名与受保护响应头、并移除不同大小写 Content-Type 后的其余响应头。 */
       const remainingHeaders = Object.fromEntries(
-        Object.entries(resolvedHeaders).filter(
-          ([name]) => name.toLowerCase() !== 'content-type',
-        ),
+        Object.entries(resolvedHeaders)
+          .map(([name, value]) => [name.trim(), value] as const)
+          .filter(
+            ([name]) =>
+              name !== '' &&
+              !isForbiddenPageResponseHeader(name) &&
+              name.toLowerCase() !== 'content-type',
+          ),
       );
       return {
         ...remainingHeaders,
@@ -969,18 +981,106 @@ export default defineContentScript({
       (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
 
     /**
-     * 获取 fetch 实际会使用的请求头；init.headers 会覆盖 Request 输入中同名的请求头。
-     * @param input fetch 的第一个参数
-     * @param init fetch 的可选初始化参数
+     * 将普通响应头键值表安全转为浏览器 Headers 对象，跳过受保护头与非法条目。
+     * @param record 响应头键值映射
+     * @returns 可直接传给 Response 构造器的 Headers 对象
+     */
+    const toBrowserHeaders = (record: Readonly<Record<string, string>>): Headers => {
+      /** 最终写入 Response 的浏览器 Headers 实例。 */
+      const headers = new Headers();
+      for (const [name, value] of Object.entries(record)) {
+        /** 清理首尾空白后的响应头名称。 */
+        const trimmedName = name.trim();
+        if (!trimmedName || isForbiddenPageResponseHeader(trimmedName)) {
+          continue;
+        }
+        try {
+          headers.set(trimmedName, value);
+        } catch {
+          // 忽略包含非法字符的响应头条目，避免单条配置错误导致整个 Mock 响应构造失败。
+        }
+      }
+      return headers;
+    };
+
+    /**
+     * 在「基于真实响应改写」模式下，把规则配置的响应头覆盖或追加到真实 fetch 响应头上。
+     * @param realHeaders 服务端返回的原始 Headers
+     * @param overrides 规则配置的附加响应头
      * @returns 合并后的 Headers 对象
      */
-    const getFetchHeaders = (input: RequestInfo | URL, init?: RequestInit): Headers => {
-      /** Request 输入自带的请求头。 */
-      const headers = new Headers(input instanceof Request ? input.headers : undefined);
-      if (init?.headers) {
-        /** init 中声明的请求头，会按 fetch 语义覆盖同名头。 */
-        const initHeaders = new Headers(init.headers);
-        initHeaders.forEach((value, name) => headers.set(name, value));
+    const buildPassthroughFetchHeaders = (
+      realHeaders: Headers,
+      overrides: Readonly<Record<string, string>> | undefined,
+    ): Headers => {
+      /** 克隆自真实响应的 Headers 副本。 */
+      const merged = new Headers(realHeaders);
+      if (!overrides) {
+        return merged;
+      }
+      /** 解析动态变量后的附加响应头映射。 */
+      const resolved = resolveDynamicVariablesInRecord(overrides);
+      for (const [name, value] of Object.entries(resolved)) {
+        /** 清理首尾空白后的响应头名称。 */
+        const trimmedName = name.trim();
+        if (!trimmedName || isForbiddenPageResponseHeader(trimmedName)) {
+          continue;
+        }
+        try {
+          merged.set(trimmedName, value);
+        } catch {
+          // 忽略浏览器拒绝的响应头名称或值，保持其余响应头正常生效。
+        }
+      }
+      return merged;
+    };
+
+    /**
+     * 获取 fetch 实际会使用的请求头。
+     *
+     * 遵循 Fetch 规范：当 init.headers 显式提供时整体替代 Request 输入自带的 headers，
+     * 避免改写请求头时把调用方刻意移除的 Request 原头重新带回来。
+     * @param input fetch 的第一个参数
+     * @param init fetch 的可选初始化参数
+     * @returns 当前 fetch 实际使用的 Headers 对象
+     */
+    const getFetchHeaders = (input: RequestInfo | URL, init?: RequestInit): Headers =>
+      new Headers(
+        init?.headers !== undefined
+          ? init.headers
+          : input instanceof Request
+            ? input.headers
+            : undefined,
+      );
+
+    /**
+     * 将浏览器 Headers 转换为可供核心引擎改写的有序请求头列表。
+     * @param headers 浏览器 Headers 对象
+     * @returns 有序请求头条目数组
+     */
+    const headersToEntries = (headers: Headers): HeaderEntry[] => {
+      /** 转换得到的请求头条目数组。 */
+      const entries: HeaderEntry[] = [];
+      headers.forEach((value, name) => {
+        entries.push({ name, value });
+      });
+      return entries;
+    };
+
+    /**
+     * 将改写后的有序请求头列表组装为浏览器 Headers 对象。
+     * @param entries 有序请求头列表
+     * @returns 可传给 fetch 的 Headers 实例
+     */
+    const entriesToBrowserHeaders = (entries: readonly HeaderEntry[]): Headers => {
+      /** 最终写入 fetch init 的浏览器 Headers 实例。 */
+      const headers = new Headers();
+      for (const entry of entries) {
+        try {
+          headers.append(entry.name, entry.value);
+        } catch {
+          // 忽略包含非法字符的请求头条目，不影响其余请求头正常发送。
+        }
       }
       return headers;
     };
@@ -1051,48 +1151,80 @@ export default defineContentScript({
     const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
     /**
-     * 按改请求体规则算出最终要传给原始 fetch 的初始化参数。
+     * 按请求改写计划算出最终要传给原始 fetch 的初始化参数及生效请求头。
      *
-     * 未命中改请求体规则、或方法不允许携带请求体时原样返回 init。
-     * @param modifyBodyRule 命中的改请求体动作
+     * 未命中请求头或请求体改写时原样返回 init；若命中请求头改写，先改写请求头再把最新头传给动态请求体函数。
+     * @param modifyRequestHeaders 命中的请求头修改项列表
+     * @param modifyRequestBodyRule 命中的请求体改写配置
      * @param input fetch 的第一个参数
      * @param init fetch 的可选初始化参数
      * @param url 绝对化后的请求 URL
      * @param method 本次请求实际使用的 HTTP 方法
-     * @returns 可直接传给原始 fetch 的初始化参数
+     * @returns 最终 fetch 初始化参数及可供动态函数读取的请求头快照
      */
-    const resolveFetchInit = async (
-      modifyBodyRule: PagePlan['modifyBody'],
+    const resolveFetchRequest = async (
+      modifyRequestHeaders: PagePlan['modifyRequestHeaders'],
+      modifyRequestBodyRule: PagePlan['modifyRequestBody'],
       input: RequestInfo | URL,
       init: RequestInit | undefined,
       url: string,
       method: string,
-    ): Promise<RequestInit | undefined> => {
-      if (!modifyBodyRule || method === 'GET' || method === 'HEAD') {
-        return init;
+    ): Promise<{
+      /** 最终传给原始 fetch 的初始化参数。 */
+      init: RequestInit | undefined;
+      /** 应用请求头改写后的请求头快照。 */
+      headers: Record<string, string>;
+    }> => {
+      /** 页面原本准备发送的有序请求头列表。 */
+      const baseEntries = headersToEntries(getFetchHeaders(input, init));
+      /** 是否需要对请求头执行改写。 */
+      const hasHeaderModifications =
+        modifyRequestHeaders !== undefined && modifyRequestHeaders.length > 0;
+      /** 应用请求头改写后的有序请求头列表。 */
+      const nextEntries = hasHeaderModifications
+        ? applyRequestHeaderModifications(
+            baseEntries,
+            modifyRequestHeaders,
+            resolveDynamicVariables,
+          )
+        : baseEntries;
+      /** 应用请求头改写后的请求头快照。 */
+      const effectiveHeaders = headerEntriesToRecord(nextEntries);
+      /** 是否需要对请求体执行改写。 */
+      const shouldModifyBody =
+        modifyRequestBodyRule !== undefined && method !== 'GET' && method !== 'HEAD';
+      if (!hasHeaderModifications && !shouldModifyBody) {
+        return { init, headers: effectiveHeaders };
       }
-      /** 原始请求体文本；静态 Replace 无需读取，JSON 深合并与动态模式需要。 */
-      const originalBody =
-        modifyBodyRule.sourceMode === RequestBodySourceMode.Dynamic ||
-        modifyBodyRule.mode === RequestBodyMode.MergeJson
-          ? await readFetchBodyText(input, init)
-          : '';
-      /** 按规则改写后的最终请求体文本。 */
-      const nextBody =
-        modifyBodyRule.sourceMode === RequestBodySourceMode.Dynamic
-          ? await executeDynamicRequestBody(
-              modifyBodyRule.functionCode ?? '',
-              createDynamicRequestContext(
-                url,
-                method,
-                headersToRecord(getFetchHeaders(input, init)),
+      /** 需要叠加回原始 fetch init 的变更字段。 */
+      const nextInit: RequestInit = { ...init };
+      if (hasHeaderModifications) {
+        // 即使 input 是 Request，显式传入 init.headers 也会按 Fetch 规范完整替换其请求头，保证 Remove 生效。
+        nextInit.headers = entriesToBrowserHeaders(nextEntries);
+      }
+      if (shouldModifyBody && modifyRequestBodyRule) {
+        /** 原始请求体文本；静态 Replace 无需读取，JSON 深合并与动态模式需要。 */
+        const originalBody =
+          modifyRequestBodyRule.sourceMode === RequestBodySourceMode.Dynamic ||
+          modifyRequestBodyRule.mode === RequestBodyMode.MergeJson
+            ? await readFetchBodyText(input, init)
+            : '';
+        /** 按规则改写后的最终请求体文本。 */
+        const nextBody =
+          modifyRequestBodyRule.sourceMode === RequestBodySourceMode.Dynamic
+            ? await executeDynamicRequestBody(
+                modifyRequestBodyRule.functionCode ?? '',
+                createDynamicRequestContext(url, method, effectiveHeaders, originalBody),
                 originalBody,
-              ),
-              originalBody,
-            )
-          : modifyRequestBody(modifyBodyRule.mode, resolveDynamicVariables(modifyBodyRule.content), originalBody);
-      // input 为 Request 时其 method / headers 仍被保留，init.body 仅覆盖请求体
-      return { ...init, body: nextBody };
+              )
+            : modifyRequestBody(
+                modifyRequestBodyRule.mode,
+                resolveDynamicVariables(modifyRequestBodyRule.content),
+                originalBody,
+              );
+        nextInit.body = nextBody;
+      }
+      return { init: nextInit, headers: effectiveHeaders };
     };
 
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -1110,8 +1242,13 @@ export default defineContentScript({
         : candidateRules;
       /** 本次请求的执行计划；命中记录与执行动作同源，不再事后推导。 */
       const plan = resolvePagePlan(activeRules, url, method, Date.now());
-      const { mock: mockRule, delay: delayRule, modifyBody: modifyBodyRule } = plan;
-      // 限速与改请求体计划成立即执行，可立即上报；Mock 等确认结果后再报
+      const {
+        mock: mockRule,
+        delay: delayRule,
+        modifyRequestHeaders,
+        modifyRequestBody: modifyRequestBodyRule,
+      } = plan;
+      // 限速与请求改写计划成立即执行，可立即上报；Mock 等确认结果后再报
       reportRuleHits(plan.hits);
 
       // 关键步骤：在请求实际发出前模拟网络往返延迟与上行传输时间
@@ -1124,21 +1261,31 @@ export default defineContentScript({
         await sleep(requestDelayMs);
       }
 
-      // 关键步骤：基于真实响应的 Mock 仍会发出真实请求，只把响应体交给动态函数改写
+      // 关键步骤：基于真实响应的 Mock 仍会发出真实请求，把响应体交给动态函数改写并叠加自定义响应头
       if (mockRule && isPassthroughMock(mockRule)) {
         await sleep(mockRule.delayMs ?? 0);
-        /** 请求快照需在真实请求发出前构造，否则 Request 的请求体可能已被消费而无法克隆。 */
+        /** 在真实请求发出前读取原始请求体，避免 Request 的 body 被消费后无法克隆。 */
+        const originalRequestBody = await readFetchBodyText(input, init);
+        /** 应用请求头与请求体改写后的真实 fetch 参数及生效请求头。 */
+        const resolvedRequest = await resolveFetchRequest(
+          modifyRequestHeaders,
+          modifyRequestBodyRule,
+          input,
+          init,
+          url,
+          method,
+        );
+        /** 供动态 Mock 函数读取的请求快照（携带请求改写后的最终请求头与原始/改写后请求体）。 */
         const requestContext = createDynamicRequestContext(
           url,
           method,
-          headersToRecord(getFetchHeaders(input, init)),
-          await readFetchBodyText(input, init),
+          resolvedRequest.headers,
+          typeof resolvedRequest.init?.body === 'string'
+            ? resolvedRequest.init.body
+            : originalRequestBody,
         );
-        /** 真实网络响应（请求体已按改请求体规则改写）。 */
-        const realResponse = await originalFetch(
-          input,
-          await resolveFetchInit(modifyBodyRule, input, init, url, method),
-        );
+        /** 真实网络响应（已应用请求头与请求体改写）。 */
+        const realResponse = await originalFetch(input, resolvedRequest.init);
         // 不透明响应（no-cors / opaqueredirect）读不到 body 也无法重建，原样放行
         if (realResponse.type === 'opaque' || realResponse.type === 'opaqueredirect' || realResponse.status === 0) {
           reportMockHit(plan.mockHit, RuleHitSkipReason.OpaqueResponse);
@@ -1158,10 +1305,14 @@ export default defineContentScript({
             originalResponseBody,
           ),
         );
-        /** 沿用真实响应状态码与响应头、只替换响应体的最终响应。 */
+        /** 沿用真实响应状态码、叠加自定义响应头并替换响应体的最终响应。 */
         const response = new Response(
           NULL_BODY_STATUSES.has(realResponse.status) ? null : mockBody,
-          { status: realResponse.status, statusText: realResponse.statusText, headers: realResponse.headers },
+          {
+            status: realResponse.status,
+            statusText: realResponse.statusText,
+            headers: buildPassthroughFetchHeaders(realResponse.headers, mockRule.responseHeaders),
+          },
         );
         // Response 构造器无法接收 url / redirected；显式覆盖以保持调用方可观察到的元数据不变。
         Object.defineProperties(response, {
@@ -1197,7 +1348,7 @@ export default defineContentScript({
               const response = new Response(manualStream.stream, {
                 status: mockRule.statusCode,
                 statusText: mockRule.statusText,
-                headers: buildMockResponseHeaders(mockRule),
+                headers: toBrowserHeaders(buildMockResponseHeaders(mockRule)),
               });
               return throttleResponse(response, delayRule);
             }
@@ -1212,7 +1363,7 @@ export default defineContentScript({
             const response = new Response(manualStream.stream, {
               status: mockRule.statusCode,
               statusText: mockRule.statusText,
-              headers: buildMockResponseHeaders(mockRule),
+              headers: toBrowserHeaders(buildMockResponseHeaders(mockRule)),
             });
             return throttleResponse(response, delayRule);
           }
@@ -1222,7 +1373,7 @@ export default defineContentScript({
             {
               status: mockRule.statusCode,
               statusText: mockRule.statusText,
-              headers: buildMockResponseHeaders(mockRule),
+              headers: toBrowserHeaders(buildMockResponseHeaders(mockRule)),
             },
           );
           return throttleResponse(response, delayRule);
@@ -1244,18 +1395,27 @@ export default defineContentScript({
         const response = new Response(mockBody, {
           status: mockRule.statusCode,
           statusText: mockRule.statusText,
-          headers: buildMockResponseHeaders(mockRule),
+          headers: toBrowserHeaders(buildMockResponseHeaders(mockRule)),
         });
         return throttleResponse(response, delayRule);
       }
 
-      // 关键步骤：命中改请求体规则时，在真实请求发出前改写请求体（短路 Mock 不发真实请求，故置于其后）
-      if (modifyBodyRule && method !== 'GET' && method !== 'HEAD') {
-        /** 请求体已按规则改写的最终 fetch 参数。 */
-        const response = await originalFetch(
+      // 关键步骤：命中请求改写规则时，在真实请求发出前改写请求头和/或请求体（短路 Mock 不发真实请求，故置于其后）
+      if (
+        (modifyRequestHeaders && modifyRequestHeaders.length > 0) ||
+        (modifyRequestBodyRule && method !== 'GET' && method !== 'HEAD')
+      ) {
+        /** 请求头与请求体已按规则改写的最终 fetch 参数。 */
+        const resolvedRequest = await resolveFetchRequest(
+          modifyRequestHeaders,
+          modifyRequestBodyRule,
           input,
-          await resolveFetchInit(modifyBodyRule, input, init, url, method),
+          init,
+          url,
+          method,
         );
+        /** 改写请求后拿到的真实网络响应。 */
+        const response = await originalFetch(input, resolvedRequest.init);
         return throttleResponse(response, delayRule);
       }
 
@@ -1381,39 +1541,70 @@ export default defineContentScript({
     const xhrMockResponseMap = new WeakMap<XMLHttpRequest, XhrMockResponseState>();
 
     /**
-     * 按改请求体规则算出 XHR 最终要发送的请求体。
+     * 按请求体改写规则算出 XHR 最终要发送的请求体。
      *
-     * 未命中改请求体规则、或方法不允许携带请求体时原样返回。
-     * @param modifyBodyRule 命中的改请求体动作
+     * 未命中请求体改写、或方法不允许携带请求体时原样返回。
+     * @param modifyRequestBodyRule 命中的请求体改写配置
      * @param body send 收到的原始请求体
-     * @param metadata open / setRequestHeader 阶段记录的请求元信息
+     * @param requestHeaders 应用请求头改写后的请求头快照
      * @param url 绝对化后的请求 URL
      * @param method 本次请求实际使用的 HTTP 方法
      * @returns 可直接传给原始 send 的请求体
      */
     const resolveXhrRequestBody = async (
-      modifyBodyRule: PagePlan['modifyBody'],
+      modifyRequestBodyRule: PagePlan['modifyRequestBody'],
       body: Document | XMLHttpRequestBodyInit | null | undefined,
-      metadata: XhrRequestMetadata | undefined,
+      requestHeaders: Record<string, string>,
       url: string,
       method: string,
     ): Promise<Document | XMLHttpRequestBodyInit | null | undefined> => {
-      if (!modifyBodyRule || method === 'GET' || method === 'HEAD') {
+      if (!modifyRequestBodyRule || method === 'GET' || method === 'HEAD') {
         return body;
       }
       /** 原始请求体文本；静态 Replace 无需读取，JSON 深合并与动态模式需要。 */
       const originalBody =
-        modifyBodyRule.sourceMode === RequestBodySourceMode.Dynamic ||
-        modifyBodyRule.mode === RequestBodyMode.MergeJson
+        modifyRequestBodyRule.sourceMode === RequestBodySourceMode.Dynamic ||
+        modifyRequestBodyRule.mode === RequestBodyMode.MergeJson
           ? await readXhrBodyText(body)
           : '';
-      return modifyBodyRule.sourceMode === RequestBodySourceMode.Dynamic
+      return modifyRequestBodyRule.sourceMode === RequestBodySourceMode.Dynamic
         ? executeDynamicRequestBody(
-            modifyBodyRule.functionCode ?? '',
-            createDynamicRequestContext(url, method, metadata?.headers ?? {}, originalBody),
+            modifyRequestBodyRule.functionCode ?? '',
+            createDynamicRequestContext(url, method, requestHeaders, originalBody),
             originalBody,
           )
-        : modifyRequestBody(modifyBodyRule.mode, resolveDynamicVariables(modifyBodyRule.content), originalBody);
+        : modifyRequestBody(
+            modifyRequestBodyRule.mode,
+            resolveDynamicVariables(modifyRequestBodyRule.content),
+            originalBody,
+          );
+    };
+
+    /**
+     * 将最终请求头列表统一写入目标 XHR 实例。
+     *
+     * XHR 没有删除或覆盖已设请求头的原生 API，因此页面调用 setRequestHeader 时先缓存，
+     * 等到 send 阶段完成规则匹配与请求头改写后再通过此处一次性回放。
+     * @param xhr 目标 XMLHttpRequest 实例
+     * @param metadata 当前 XHR 的请求元信息
+     * @param entries 最终要发送的有序请求头列表
+     */
+    const flushXhrHeaders = (
+      xhr: XMLHttpRequest,
+      metadata: XhrRequestMetadata | undefined,
+      entries: readonly HeaderEntry[],
+    ): void => {
+      if (!metadata || metadata.headersFlushed || xhr.readyState !== XMLHttpRequest.OPENED) {
+        return;
+      }
+      metadata.headersFlushed = true;
+      for (const entry of entries) {
+        try {
+          originalSetRequestHeader.call(xhr, entry.name, entry.value);
+        } catch {
+          // 跳过浏览器禁止改写或包含非法字符的请求头，不影响其余请求头正常发送
+        }
+      }
     };
 
     /**
@@ -1424,12 +1615,14 @@ export default defineContentScript({
      * 外层 XHR 只在动态函数返回后才被伪造成完成态，事件顺序完全可控。
      * 影子实例刻意不设置 responseType，保证 responseText 始终可读。
      * @param metadata open / setRequestHeader 阶段记录的请求元信息
+     * @param headerEntries 应用请求头改写后的有序请求头列表
      * @param requestBody 最终要发送的请求体
      * @param source 页面持有的 XHR，用于抄取 withCredentials / timeout 等发送前设置
      * @returns 真实响应快照；网络失败、超时或被中断时以 status 0 返回
      */
     const sendShadowXhr = (
       metadata: XhrRequestMetadata | undefined,
+      headerEntries: readonly HeaderEntry[],
       requestBody: Document | XMLHttpRequestBodyInit | null | undefined,
       source: XMLHttpRequest,
     ): Promise<XhrMockResponseState> =>
@@ -1461,9 +1654,9 @@ export default defineContentScript({
         // 发送前设置直接从页面实例抄取，无需劫持原型描述符即可保持凭证与超时语义一致
         shadow.withCredentials = source.withCredentials;
         shadow.timeout = source.timeout;
-        for (const [name, value] of Object.entries(metadata?.headers ?? {})) {
+        for (const entry of headerEntries) {
           try {
-            originalSetRequestHeader.call(shadow, name, value);
+            originalSetRequestHeader.call(shadow, entry.name, entry.value);
           } catch {
             // 页面可能设置了浏览器禁止改写的 Header 名，跳过该项即可，不影响其余请求头
           }
@@ -1485,7 +1678,7 @@ export default defineContentScript({
       }
       /** 规范化后的查询 Header 名。 */
       const normalizedName = name.toLowerCase();
-      if (normalizedName === 'set-cookie' || normalizedName === 'set-cookie2') {
+      if (isForbiddenPageResponseHeader(normalizedName)) {
         return null;
       }
       /** 忽略大小写命中的响应头。 */
@@ -1507,7 +1700,7 @@ export default defineContentScript({
         return '';
       }
       return Object.entries(mockResponse.headers)
-        .filter(([name]) => !['set-cookie', 'set-cookie2'].includes(name.toLowerCase()))
+        .filter(([name]) => !isForbiddenPageResponseHeader(name))
         .map(([name, value]) => `${name.toLowerCase()}: ${value}\r\n`)
         .join('');
     };
@@ -1526,7 +1719,8 @@ export default defineContentScript({
         method: method.toUpperCase(),
         // XHR 规范按 ToBoolean 处理该参数，这里保持一致，避免 0 / '' 等假值被当成异步
         isAsync: Boolean(isAsync),
-        headers: {},
+        headerEntries: [],
+        headersFlushed: false,
       });
       return originalOpen.call(this, method, url, isAsync, username, password);
     };
@@ -1538,19 +1732,21 @@ export default defineContentScript({
     ) {
       /** 当前 XHR 的请求元信息。 */
       const request = xhrRequestMap.get(this);
-      if (request) {
-        // 与 XHR 原生语义一致：重复设置同名 Header 时追加逗号分隔值。
-        request.headers[name.toLowerCase()] = request.headers[name.toLowerCase()]
-          ? `${request.headers[name.toLowerCase()]}, ${value}`
-          : value;
+      // 非 OPENED 状态或未记录上下文时透传原生方法，保留浏览器的 InvalidStateError 等异常语义
+      if (!request || this.readyState !== XMLHttpRequest.OPENED) {
+        return originalSetRequestHeader.call(this, name, value);
       }
-      return originalSetRequestHeader.call(this, name, value);
+      // 关键步骤：先缓存请求头，等 send 阶段完成规则匹配与 set/append/remove 改写后再统一回放
+      request.headerEntries.push({ name: String(name), value: String(value) });
     };
 
     XMLHttpRequest.prototype.send = function send(
       this: XMLHttpRequest,
       body?: Document | XMLHttpRequestBodyInit | null,
     ) {
+      if (this.readyState !== XMLHttpRequest.OPENED) {
+        return originalSend.call(this, body);
+      }
       /** open / setRequestHeader 阶段记录的请求上下文。 */
       const requestMetadata = xhrRequestMap.get(this);
       /** open 阶段记录的请求 URL。 */
@@ -1560,10 +1756,11 @@ export default defineContentScript({
       /** URL + 方法初筛命中的页面补丁规则。 */
       const candidateRules = withoutSseMockActions(resolveCandidateRules(url, method));
 
-      // 关键步骤：同步 XHR 必须在 send 返回前拿到响应，而页面补丁的 Mock、延迟与请求体改写全都是异步的
+      // 关键步骤：同步 XHR 必须在 send 返回前拿到响应，而页面补丁的 Mock、延迟与请求改写全都是异步的
       // （读请求体、执行用户函数、影子请求都要等微任务或事件），插进去只会让页面读到空响应。
-      // 这里一律原样放行，宁可规则不生效也不破坏页面；DNR 通道的规则不受影响，仍在网络层照常执行。
+      // 这里先原样回放页面设置的请求头再放行，宁可规则不生效也不破坏页面；DNR 通道的规则不受影响。
       if (requestMetadata && !requestMetadata.isAsync) {
+        flushXhrHeaders(this, requestMetadata, requestMetadata.headerEntries);
         if (candidateRules.length > 0) {
           console.warn(
             '[ReqFreedom] 同步 XMLHttpRequest 不支持页面补丁规则，已原样放行：',
@@ -1575,7 +1772,7 @@ export default defineContentScript({
       }
 
       /**
-       * 依据（已完成请求体二次过滤的）命中规则执行 Mock / 延迟 / 改请求体 / 真实发送。
+       * 依据（已完成请求体二次过滤的）命中规则执行 Mock / 延迟 / 请求改写 / 真实发送。
        *
        * 以箭头函数承载，`this` 仍指向当前 XHR 实例；请求体二次过滤是否发生不影响这段逻辑。
        * @param activeRules 请求体条件也已命中的规则集
@@ -1583,13 +1780,31 @@ export default defineContentScript({
       const proceed = (activeRules: Rule[]): void => {
         /** 本次请求的执行计划；命中记录与执行动作同源，不再事后推导。 */
         const plan = resolvePagePlan(activeRules, url, method, Date.now());
-        const { mock: mockRule, delay: delayRule, modifyBody: modifyBodyRule } = plan;
+        const {
+          mock: mockRule,
+          delay: delayRule,
+          modifyRequestHeaders,
+          modifyRequestBody: modifyRequestBodyRule,
+        } = plan;
         // XHR 无 no-cors 语义，影子请求失败也会照常把响应交给动态函数改写，Mock 必定应用
         reportRuleHits([...plan.hits, ...(plan.mockHit ? [plan.mockHit] : [])]);
         /** 延迟规则与 Mock 自带延迟的总时长。XHR 不暴露可替换的响应流，因此仅模拟请求前的网络延迟与上行带宽。 */
         const totalDelayMs =
           (delayRule ? getNetworkRequestDelayMs(delayRule, getRequestBodyByteLength(body)) : 0) +
           (mockRule?.delayMs ?? 0);
+        /** 页面原始设置的有序请求头列表。 */
+        const baseHeaderEntries = requestMetadata?.headerEntries ?? [];
+        /** 应用请求头改写后的最终有序请求头列表。 */
+        const finalHeaderEntries =
+          modifyRequestHeaders && modifyRequestHeaders.length > 0
+            ? applyRequestHeaderModifications(
+                baseHeaderEntries,
+                modifyRequestHeaders,
+                resolveDynamicVariables,
+              )
+            : baseHeaderEntries;
+        /** 供动态函数读取的最终请求头映射。 */
+        const finalHeaderRecord = headerEntriesToRecord(finalHeaderEntries);
 
         // 关键步骤：命中 Mock 时伪造 XHR 完成态并派发事件，短路 Mock 不发起真实请求
         if (mockRule) {
@@ -1600,10 +1815,18 @@ export default defineContentScript({
            */
           const dispatchMockResponse = (mockBody: string, realResponse?: XhrMockResponseState): void => {
             setTimeout(() => {
-              // 基于真实响应时，状态码、状态说明与响应头一律沿用真实响应，只替换响应体
+              // 基于真实响应时，状态码沿用真实响应，规则配置的响应头覆盖/追加到真实响应头之上
               /** 当前 Mock 的完整响应状态。 */
               const mockResponse: XhrMockResponseState = realResponse
-                ? { ...realResponse, body: mockBody }
+                ? {
+                    ...realResponse,
+                    headers: mergePageResponseHeaders(
+                      realResponse.headers,
+                      mockRule.responseHeaders,
+                      resolveDynamicVariables,
+                    ),
+                    body: mockBody,
+                  }
                 : {
                     url,
                     status: mockRule.statusCode,
@@ -1677,16 +1900,30 @@ export default defineContentScript({
           // 基于真实响应：由影子实例发出真实请求，拿到响应后再交给动态函数改写
           if (isPassthroughMock(mockRule)) {
             void readXhrBodyText(body).then(async (requestBody) => {
-              /** 影子实例拿到的真实响应（请求体已按改请求体规则改写）。 */
+              /** 经过请求体改写后的最终请求体。 */
+              const resolvedBody = await resolveXhrRequestBody(
+                modifyRequestBodyRule,
+                body,
+                finalHeaderRecord,
+                url,
+                method,
+              );
+              /** 影子实例拿到的真实响应（已应用请求头与请求体改写）。 */
               const realResponse = await sendShadowXhr(
                 requestMetadata,
-                await resolveXhrRequestBody(modifyBodyRule, body, requestMetadata, url, method),
+                finalHeaderEntries,
+                resolvedBody,
                 this,
               );
               /** 动态函数改写后的响应体。 */
               const mockBody = await executeDynamicMock(
                 mockRule,
-                createDynamicRequestContext(url, method, requestMetadata?.headers ?? {}, requestBody),
+                createDynamicRequestContext(
+                  url,
+                  method,
+                  finalHeaderRecord,
+                  typeof resolvedBody === 'string' ? resolvedBody : requestBody,
+                ),
                 createDynamicResponseContext(
                   realResponse.url,
                   realResponse.status,
@@ -1707,7 +1944,7 @@ export default defineContentScript({
                 createDynamicRequestContext(
                   url,
                   requestMetadata?.method ?? 'GET',
-                  requestMetadata?.headers ?? {},
+                  headerEntriesToRecord(baseHeaderEntries),
                   requestBody,
                 ),
               );
@@ -1719,33 +1956,44 @@ export default defineContentScript({
           return;
         }
 
-        /** 当前 XHR 实例引用，供异步回调内调用原始 send。 */
+        /** 当前 XHR 实例引用，供异步回调内回放请求头并调用原始 send。 */
         const xhr = this;
+        /**
+         * 写入最终请求头并调用原始 send；若等待期间实例已被中断则放弃发送。
+         * @param realBody 最终请求体
+         */
+        const sendWithHeaders = (realBody?: Document | XMLHttpRequestBodyInit | null): void => {
+          if (xhr.readyState !== XMLHttpRequest.OPENED) {
+            return;
+          }
+          flushXhrHeaders(xhr, requestMetadata, finalHeaderEntries);
+          originalSend.call(xhr, realBody);
+        };
         /**
          * 按累计延迟发出真实请求。
          * @param realBody 最终请求体
          */
         const dispatchSend = (realBody?: Document | XMLHttpRequestBodyInit | null): void => {
           if (totalDelayMs > 0) {
-            setTimeout(() => originalSend.call(xhr, realBody), totalDelayMs);
+            setTimeout(() => sendWithHeaders(realBody), totalDelayMs);
           } else {
-            originalSend.call(xhr, realBody);
+            sendWithHeaders(realBody);
           }
         };
 
-        // 关键步骤：命中改请求体规则时，算出新请求体后再按延迟发送
-        if (modifyBodyRule && method !== 'GET' && method !== 'HEAD') {
-          void resolveXhrRequestBody(modifyBodyRule, body, requestMetadata, url, method).then(dispatchSend);
+        // 关键步骤：命中请求体改写规则时，算出新请求体后再回放请求头并发送
+        if (modifyRequestBodyRule && method !== 'GET' && method !== 'HEAD') {
+          void resolveXhrRequestBody(
+            modifyRequestBodyRule,
+            body,
+            finalHeaderRecord,
+            url,
+            method,
+          ).then(dispatchSend);
           return;
         }
 
-        // 仅延迟：推迟真实 send
-        if (totalDelayMs > 0) {
-          setTimeout(() => originalSend.call(this, body), totalDelayMs);
-          return;
-        }
-
-        originalSend.call(this, body);
+        dispatchSend(body);
       };
 
       // 含请求体匹配条件时，先读取一次请求体做二次过滤再执行；否则直接沿用初筛结果

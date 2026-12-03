@@ -4,7 +4,7 @@ import { Check, CheckCircle2, ChevronDown, ClipboardPaste, FlaskConical, Refresh
 import type { ReactNode, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import type { BodyMatcher, Rule, RuleAction, RuleScope, ScopeTarget, SseEvent } from '@req-freedom/shared';
+import type { BodyMatcher, RequestBodyModification, Rule, RuleAction, RuleScope, ScopeTarget, SseEvent } from '@req-freedom/shared';
 import { isAllUrlsRule, matchUrl } from '@req-freedom/core';
 import {
   ALL_URLS_PATTERN,
@@ -52,6 +52,8 @@ import { DynamicVariableHint } from '@/components/ui/dynamic-variable-hint';
 import { InfoHint } from '@/components/ui/info-hint';
 import HeadersEditor from './HeadersEditor';
 import KeyValueEditor from './KeyValueEditor';
+import MockResponseHeadersEditor from './MockResponseHeadersEditor';
+import PageRequestHeadersEditor from './PageRequestHeadersEditor';
 import { getLabels } from '@/utils/labels';
 import { toDnrCondition } from '@/utils/dnr';
 import { matchDnrCondition } from '@/utils/dnr-match';
@@ -81,8 +83,8 @@ interface RuleEditorProps {
 
 /** DNR 通道可用的动作。 */
 const DNR_ACTIONS = [RuleActionType.Block, RuleActionType.Redirect, RuleActionType.InjectParams, RuleActionType.ModifyHeaders] as const;
-/** 页面内补丁页签可用的请求处理动作。 */
-const PAGE_PATCH_ACTIONS = [RuleActionType.MockResponse, RuleActionType.Delay, RuleActionType.ModifyRequestBody] as const;
+/** 页面内补丁页签可用的请求/返回处理动作（按请求生命周期顺序排列）。 */
+const PAGE_PATCH_ACTIONS = [RuleActionType.ModifyRequest, RuleActionType.MockResponse, RuleActionType.Delay] as const;
 /** 不能在一次请求中同时执行的 DNR 路由动作。 */
 const EXCLUSIVE_DNR_ACTIONS = [RuleActionType.Block, RuleActionType.Redirect, RuleActionType.InjectParams] as const;
 /** 页面内补丁中需单独使用的脚本注入动作。 */
@@ -117,7 +119,7 @@ function getActionDescriptions(t: TFunction): Record<RuleActionType, string> {
     [RuleActionType.ModifyHeaders]: t('ruleEditor.actionDescription.modifyHeaders'),
     [RuleActionType.MockResponse]: t('ruleEditor.actionDescription.mockResponse'),
     [RuleActionType.Delay]: t('ruleEditor.actionDescription.delay'),
-    [RuleActionType.ModifyRequestBody]: t('ruleEditor.actionDescription.modifyRequestBody'),
+    [RuleActionType.ModifyRequest]: t('ruleEditor.actionDescription.modifyRequest'),
     [RuleActionType.InsertScript]: t('ruleEditor.actionDescription.insertScript'),
   };
 }
@@ -256,7 +258,21 @@ function describeAction(t: TFunction, action: RuleAction): string {
         ? t('ruleEditor.describeAction.mockResponsePassthrough')
         : t('ruleEditor.describeAction.mockResponse', { statusCode: action.statusCode });
     case RuleActionType.Delay: return t('ruleEditor.describeAction.delay', { preset: labels.NETWORK_THROTTLE_PRESET_LABELS[action.throttlePreset] });
-    case RuleActionType.ModifyRequestBody: return t('ruleEditor.describeAction.modifyRequestBody', { sourceMode: labels.REQUEST_BODY_SOURCE_MODE_LABELS[action.sourceMode] });
+    case RuleActionType.ModifyRequest: {
+      /** 已配置的有效请求头改写条数。 */
+      const headerCount = action.headers?.filter((item) => item.header.trim()).length ?? 0;
+      /** 拼接请求头与请求体的分段描述。 */
+      const parts: string[] = [];
+      if (headerCount > 0) {
+        parts.push(t('ruleEditor.describeAction.modifyRequestHeaders', { count: headerCount }));
+      }
+      if (action.body) {
+        parts.push(t('ruleEditor.describeAction.modifyRequestBody', {
+          sourceMode: labels.REQUEST_BODY_SOURCE_MODE_LABELS[action.body.sourceMode],
+        }));
+      }
+      return parts.length > 0 ? parts.join(' · ') : t('ruleEditor.describeAction.empty');
+    }
     case RuleActionType.InsertScript: return t('ruleEditor.describeAction.insertScript', { codeType: labels.INSERT_SCRIPT_CODE_TYPE_LABELS[action.codeType], timing: labels.INSERT_SCRIPT_TIMING_LABELS[action.timing] });
   }
 }
@@ -286,21 +302,36 @@ function Field({ label, children, error, innerRef }: FieldProps) {
 }
 
 /**
- * 判断动作是否能在当前请求方法集合下执行。
- * @param type 动作类型
+ * 判断方法列表是否包含不允许携带请求体的方法（空数组表示全部方法，默认包含 GET / HEAD）。
  * @param methods 规则当前选择的 HTTP 方法
- * @returns 当前方法组合支持该动作时返回 true
+ * @returns 包含无请求体方法时返回 true
  */
-function isActionSupportedByMethods(type: RuleActionType, methods: HttpMethod[]): boolean {
-  /** 空数组表示全部方法，因此包含 GET 与 HEAD。 */
-  const hasBodylessMethod = methods.length === 0 || methods.includes(HttpMethod.Get) || methods.includes(HttpMethod.Head);
-  if (type === RuleActionType.ModifyRequestBody) {
-    return !hasBodylessMethod;
-  }
-  if (type === RuleActionType.InsertScript) {
-    return methods.length === 0 || methods.includes(HttpMethod.Get);
-  }
-  return true;
+function hasBodylessMethod(methods: readonly HttpMethod[]): boolean {
+  return methods.length === 0 || methods.includes(HttpMethod.Get) || methods.includes(HttpMethod.Head);
+}
+
+/**
+ * 判断动作列表中是否存在开启了「改写请求体」的请求改写动作。
+ * @param actions 规则动作列表
+ * @returns 需要改写请求体时返回 true
+ */
+function hasModifyRequestBody(actions: readonly RuleAction[]): boolean {
+  return actions.some(
+    (action) => action.type === RuleActionType.ModifyRequest && action.body !== undefined,
+  );
+}
+
+/**
+ * 创建请求体改写的默认草稿。
+ * @returns 预填示例的请求体改写配置
+ */
+function createDefaultRequestBody(): RequestBodyModification {
+  return {
+    sourceMode: DEFAULT_REQUEST_BODY_SOURCE_MODE,
+    mode: RequestBodyMode.MergeJson,
+    content: '{\n  "injectedBy": "req-freedom"\n}',
+    functionCode: DEFAULT_DYNAMIC_REQUEST_BODY_FUNCTION_CODE,
+  };
 }
 
 /**
@@ -318,7 +349,7 @@ function createAction(type: RuleActionType): RuleAction {
     case RuleActionType.ModifyHeaders: return { type, headers: [{ target: HeaderTarget.Request, operation: HeaderOperation.Set, header: 'X-Req-Freedom', value: '1' }] };
     case RuleActionType.MockResponse: return { type, mode: DEFAULT_MOCK_RESPONSE_MODE, delivery: DEFAULT_MOCK_RESPONSE_DELIVERY, bodyType: DEFAULT_MOCK_BODY_TYPE, statusCode: DEFAULT_MOCK_STATUS, body: '{\n  "code": 0\n}', functionCode: DEFAULT_DYNAMIC_MOCK_FUNCTION_CODE };
     case RuleActionType.Delay: return { type, throttlePreset: DEFAULT_NETWORK_THROTTLE_PRESET, ...defaultPresetSettings };
-    case RuleActionType.ModifyRequestBody: return { type, sourceMode: DEFAULT_REQUEST_BODY_SOURCE_MODE, mode: RequestBodyMode.MergeJson, content: '{\n  "injectedBy": "req-freedom"\n}', functionCode: DEFAULT_DYNAMIC_REQUEST_BODY_FUNCTION_CODE };
+    case RuleActionType.ModifyRequest: return { type, headers: [{ operation: HeaderOperation.Set, header: 'X-Req-Freedom', value: '1' }] };
     case RuleActionType.InsertScript: return { type, codeType: InsertScriptCodeType.JavaScript, timing: InsertScriptTiming.DocumentEnd, code: "console.log('injected by req-freedom');" };
   }
 }
@@ -427,9 +458,7 @@ export function validateRule(t: TFunction, rule: Rule): ValidationError | null {
   /** 输入提示与最终提交共用的匹配内容校验。 */
   const patternIssue = getPatternIssue(t, rule);
   if (patternIssue) return { field: 'pattern', message: patternIssue };
-  /** 是否有不允许 body 的方法。 */
-  const hasBodylessMethod = rule.methods.length === 0 || rule.methods.includes(HttpMethod.Get) || rule.methods.includes(HttpMethod.Head);
-  if (!(isAllUrlsRule(rule) && rule.methods.length === 0) && hasBodylessMethod && rule.actions.some((action) => action.type === RuleActionType.ModifyRequestBody)) return { field: 'methods', message: t('ruleEditor.validation.bodyMethodsRequired') };
+  if (!(isAllUrlsRule(rule) && rule.methods.length === 0) && hasBodylessMethod(rule.methods) && hasModifyRequestBody(rule.actions)) return { field: 'methods', message: t('ruleEditor.validation.bodyMethodsRequired') };
   if (rule.bodyMatch !== undefined) {
     if (!rule.bodyMatch.value.trim()) return { field: 'bodyMatch', message: t('ruleEditor.validation.bodyMatchValueRequired') };
     if (rule.bodyMatch.type === BodyMatchType.Regex) { try { new RegExp(rule.bodyMatch.value); } catch { return { field: 'bodyMatch', message: t('ruleEditor.validation.bodyMatchRegexInvalid') }; } }
@@ -459,9 +488,15 @@ export function validateRule(t: TFunction, rule: Rule): ValidationError | null {
       // 扩展页禁用 eval，无法在保存时静态执行/编译校验动态函数；以完整命名函数模板降低写错概率，运行期错误由运行时兜底
       if (action.mode === MockResponseMode.Dynamic && !action.functionCode?.trim()) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.dynamicMockFunctionRequired') };
     }
-    if (action.type === RuleActionType.ModifyRequestBody) {
-      if (action.sourceMode === RequestBodySourceMode.Static && !action.content.trim()) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.requestBodyContentRequired') };
-      if (action.sourceMode === RequestBodySourceMode.Dynamic && !action.functionCode?.trim()) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.requestBodyFunctionRequired') };
+    if (action.type === RuleActionType.ModifyRequest) {
+      /** 请求改写中的请求头列表。 */
+      const headers = action.headers ?? [];
+      if (headers.some((item) => !item.header.trim())) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.requestHeaderNameRequired') };
+      if (headers.length === 0 && action.body === undefined) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.modifyRequestEmpty') };
+      if (action.body) {
+        if (action.body.sourceMode === RequestBodySourceMode.Static && !action.body.content.trim()) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.requestBodyContentRequired') };
+        if (action.body.sourceMode === RequestBodySourceMode.Dynamic && !action.body.functionCode?.trim()) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.requestBodyFunctionRequired') };
+      }
     }
   }
   return null;
@@ -540,10 +575,26 @@ function normalizeActionDraft(action: RuleAction): RuleAction {
       return { ...action, params: normalizeRecordNames(action.params) };
     case RuleActionType.ModifyHeaders:
       return { ...action, headers: action.headers.map((header) => ({ ...header, header: header.header.trim() })) };
-    case RuleActionType.MockResponse:
-      return action.responseHeaders
-        ? { ...action, responseHeaders: normalizeRecordNames(action.responseHeaders) }
-        : action;
+    case RuleActionType.MockResponse: {
+      if (!action.responseHeaders) return action;
+      /** 清理空名称与首尾空白后的响应头表。 */
+      const normalizedHeaders = normalizeRecordNames(action.responseHeaders);
+      if (Object.keys(normalizedHeaders).length > 0) {
+        return { ...action, responseHeaders: normalizedHeaders };
+      }
+      /** 省略空响应头映射后的动作副本。 */
+      const { responseHeaders: _unused, ...rest } = action;
+      return rest;
+    }
+    case RuleActionType.ModifyRequest: {
+      /** 清理请求头名称首尾空白后的列表。 */
+      const headers = action.headers?.map((header) => ({ ...header, header: header.header.trim() }));
+      return {
+        type: action.type,
+        ...(headers && headers.length > 0 ? { headers } : {}),
+        ...(action.body ? { body: action.body } : {}),
+      };
+    }
     default:
       return action;
   }
@@ -726,10 +777,22 @@ export default function RuleEditor({
   const registerField = (key: string) => (element: HTMLElement | null): void => { fieldRefs.current[key] = element; };
   /**
    * 更新单个动作的表单值（写入单一数据源，不直接改变勾选态）。
+   *
+   * 在已勾选「请求改写」并新启用「改写请求体」时，若当前方法含 GET / HEAD 且非全部 URL，
+   * 自动把方法收敛为 POST，与旧版勾选改请求体的操作体验保持一致。
    * @param next 下一个动作
    */
   const setAction = (next: RuleAction): void => {
     setActionValues((current) => ({ ...current, [next.type]: next }));
+    if (
+      next.type === RuleActionType.ModifyRequest &&
+      next.body !== undefined &&
+      selectedActionTypes.includes(RuleActionType.ModifyRequest) &&
+      !(isAllUrlsRule(draft) && baseDraft.methods.length === 0) &&
+      hasBodylessMethod(baseDraft.methods)
+    ) {
+      setBaseDraft((current) => ({ ...current, methods: [HttpMethod.Post] }));
+    }
   };
   /**
    * 切换请求方法；方法可选集已由动作收敛，此处只做纯粹的增删。
@@ -767,14 +830,20 @@ export default function RuleEditor({
       return;
     }
     setAllUrlsSelected(false);
+    /** 当前已勾选的请求改写动作是否开启了请求体改写。 */
+    const modifyRequestAction = actionValues[RuleActionType.ModifyRequest];
+    /** 切出全部 URL 模式时是否需要把无请求体方法收敛为 POST。 */
+    const needsBodyMethods =
+      allUrlsSelected &&
+      selectedActionTypes.includes(RuleActionType.ModifyRequest) &&
+      modifyRequestAction.type === RuleActionType.ModifyRequest &&
+      modifyRequestAction.body !== undefined &&
+      hasBodylessMethod(baseDraft.methods);
     setBaseDraft({
       ...baseDraft,
       matchType: value,
       pattern: allUrlsSelected ? conditionalPattern.current ?? '' : baseDraft.pattern,
-      methods: allUrlsSelected
-        && selectedActionTypes.includes(RuleActionType.ModifyRequestBody)
-        && !isActionSupportedByMethods(RuleActionType.ModifyRequestBody, baseDraft.methods)
-        ? [HttpMethod.Post] : baseDraft.methods,
+      methods: needsBodyMethods ? [HttpMethod.Post] : baseDraft.methods,
     });
   };
 
@@ -801,8 +870,12 @@ export default function RuleEditor({
     }
     /** 去除不能与按请求匹配动作共存的脚本注入动作。 */
     const compatibleTypes = selectedActionTypes.filter((item) => item !== RuleActionType.InsertScript);
-    /** 选择改请求体时排除无请求体的方法；全部 URL 模式允许不限方法并由运行时跳过 GET / HEAD。 */
-    const methods = !(isAllUrlsRule(draft) && baseDraft.methods.length === 0) && type === RuleActionType.ModifyRequestBody && !isActionSupportedByMethods(type, baseDraft.methods)
+    /** 目标请求改写草稿是否开启了请求体改写；仅改请求头时不限制 GET / HEAD。 */
+    const targetAction = actionValues[type];
+    const enablesRequestBody =
+      targetAction.type === RuleActionType.ModifyRequest && targetAction.body !== undefined;
+    /** 勾选含请求体的请求改写时排除无请求体的方法；全部 URL 模式允许不限方法并由运行时跳过 GET / HEAD。 */
+    const methods = !(isAllUrlsRule(draft) && baseDraft.methods.length === 0) && enablesRequestBody && hasBodylessMethod(baseDraft.methods)
       ? [HttpMethod.Post]
       : baseDraft.methods;
     if (channel !== baseDraft.channel) {
@@ -1223,8 +1296,8 @@ function MethodPicker({ draft, onToggle, onSelectAll }: MethodPickerProps) {
   if (isScriptOnly) {
     return <p className="pt-2 text-sm text-muted-foreground">{t('ruleEditor.methodPicker.scriptOnlyHint')}</p>;
   }
-  /** 当前是否包含改请求体动作。 */
-  const hasRequestBody = draft.actions.some((action) => action.type === RuleActionType.ModifyRequestBody);
+  /** 当前是否开启了请求体改写；仅改请求头时不限制 GET / HEAD。 */
+  const hasRequestBody = hasModifyRequestBody(draft.actions);
   /** 依据动作收敛后的可选方法集：改请求体仅保留可携带 body 的方法。 */
   const methods: readonly HttpMethod[] = hasRequestBody ? BODY_METHODS : Object.values(HttpMethod);
   return <div>
@@ -1511,7 +1584,7 @@ function ActionEditor({ action, disabled = false, onChange, error, innerRef }: A
         {action.type === RuleActionType.ModifyHeaders && <HeadersEditor value={action.headers} onChange={(headers) => handleChange({ ...action, headers })} />}
         {action.type === RuleActionType.MockResponse && <MockActionEditor action={action} disabled={disabled} onChange={handleChange} />}
         {action.type === RuleActionType.Delay && <DelayActionEditor action={action} onChange={handleChange} />}
-        {action.type === RuleActionType.ModifyRequestBody && <RequestBodyActionEditor action={action} disabled={disabled} onChange={handleChange} />}
+        {action.type === RuleActionType.ModifyRequest && <ModifyRequestActionEditor action={action} disabled={disabled} onChange={handleChange} />}
         {action.type === RuleActionType.InsertScript && <InsertScriptActionEditor action={action} disabled={disabled} onChange={handleChange} />}
       </fieldset>
     </div>
@@ -1551,10 +1624,14 @@ function MockActionEditor({ action, disabled = false, onChange }: { action: Extr
   const invalidJsonBody = isStatic && bodyType === MockBodyType.Json && action.body.trim().length > 0 && !isValidJson(action.body);
   /** 编辑器高亮语言：动态模式为 JS；静态模式按响应体类型映射（HTML/XML/文本回退纯文本）。 */
   const editorLanguage: CodeEditorLanguage = isStatic ? MOCK_BODY_TYPE_EDITOR_LANGUAGE[bodyType] : 'javascript';
-  /** 是否已开启「基于真实响应」：此时状态码与响应头沿用真实响应，规则内的配置不再参与。 */
+  /** 是否已开启「基于真实响应」：状态码沿用真实响应，自定义响应头会叠加到真实响应头上。 */
   const isPassthrough = action.passthrough === true;
   /** 当前响应是否以 SSE 事件流方式交付。 */
   const isSse = action.delivery === MockResponseDelivery.Sse;
+  /** 已配置的自定义响应头数量。 */
+  const responseHeaderCount = Object.keys(action.responseHeaders ?? {}).length;
+  /** 响应头编辑区是否展开；已有自定义响应头时默认展开，避免隐藏配置被忽略。 */
+  const [headersOpen, setHeadersOpen] = useState(() => responseHeaderCount > 0);
   /** SSE 事件的发送方式；缺省自动发送以兼容已有规则。 */
   const sseSendMode = action.sseSendMode ?? SseSendMode.Auto;
   /** SSE 事件发送完毕后的行为。 */
@@ -1666,6 +1743,34 @@ function MockActionEditor({ action, disabled = false, onChange }: { action: Extr
       </Label>
       <Switch id="mock-passthrough" checked={isPassthrough} onCheckedChange={(checked) => onChange({ ...action, passthrough: checked ? true : undefined, functionCode: swapDefaultMockFunctionCode(action.functionCode, checked) })} />
     </div>}
+    {/* 响应头（选填）：位于状态码与响应体之间，贴合 HTTP 报文结构；未配置时默认折叠节省空间。 */}
+    <div className="rounded-md border border-border">
+      <div className="flex items-center gap-2 px-3 py-2">
+        <button
+          type="button"
+          onClick={() => setHeadersOpen((open) => !open)}
+          aria-expanded={headersOpen}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+        >
+          <ChevronDown className={`size-4 shrink-0 text-muted-foreground transition-transform ${headersOpen ? '' : '-rotate-90'}`} />
+          <span className="text-xs font-medium">{t('ruleEditor.mockActionEditor.responseHeadersLabel')}</span>
+          {responseHeaderCount > 0
+            ? <span className="text-xs text-primary">{t('ruleEditor.mockActionEditor.responseHeadersCount', { count: responseHeaderCount })}</span>
+            : <span className="text-xs text-muted-foreground">{t('ruleEditor.optional')}</span>}
+        </button>
+        {headersOpen && !disabled && <DynamicVariableHint />}
+      </div>
+      {headersOpen && (
+        <div className="border-t border-border px-3 py-3">
+          <MockResponseHeadersEditor
+            initialValue={action.responseHeaders}
+            passthrough={isPassthrough}
+            sse={isSse}
+            onChange={(responseHeaders) => onChange({ ...action, responseHeaders })}
+          />
+        </div>
+      )}
+    </div>
     {isSse
       ? <SseEventsEditor
           events={sseEvents}
@@ -1875,38 +1980,103 @@ function DelayActionEditor({ action, onChange }: { action: Extract<RuleAction, {
   </div>;
 }
 
-/** 请求体参数编辑器。 */
-function RequestBodyActionEditor({ action, disabled = false, onChange }: { action: Extract<RuleAction, { type: RuleActionType.ModifyRequestBody }>; disabled?: boolean; onChange: (action: RuleAction) => void; }) {
+/** 请求改写参数编辑器（页面补丁请求侧：请求头 + 可选请求体）。 */
+function ModifyRequestActionEditor({ action, disabled = false, onChange }: { action: Extract<RuleAction, { type: RuleActionType.ModifyRequest }>; disabled?: boolean; onChange: (action: RuleAction) => void; }) {
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
   const labels = getLabels(t);
+  /** 暂存上次编辑的请求体配置，关闭再打开「改写请求体」开关时不丢用户输入。 */
+  const cachedBodyRef = useRef<RequestBodyModification>(action.body ?? createDefaultRequestBody());
+  if (action.body) {
+    cachedBodyRef.current = action.body;
+  }
+  /** 当前是否启用了请求体改写。 */
+  const bodyEnabled = action.body !== undefined;
+  /** 开关 ID，供 Label 关联。 */
+  const bodySwitchId = useId();
+  /**
+   * 开关请求体改写；关闭时仅移除 body 字段，保留请求头与缓存的请求体草稿。
+   * @param enabled 是否启用请求体改写
+   */
+  const toggleBody = (enabled: boolean): void => {
+    if (!enabled) {
+      /** 剥离 body 后的请求改写动作副本。 */
+      const { body: _removed, ...rest } = action;
+      onChange(rest);
+      return;
+    }
+    onChange({ ...action, body: structuredClone(cachedBodyRef.current) });
+  };
+  /**
+   * 更新请求体改写配置中的字段。
+   * @param next 更新后的请求体改写配置
+   */
+  const updateBody = (next: RequestBodyModification): void => {
+    cachedBodyRef.current = next;
+    onChange({ ...action, body: next });
+  };
   /**
    * 切换请求体内容来源。
    * @param value 目标来源模式
    */
   const changeSourceMode = (value: string): void => {
+    if (!action.body) return;
     /** 切换后的内容来源模式。 */
     const sourceMode = value as RequestBodySourceMode;
     // 与 Mock 同理：functionCode 是可选字段，只带 content 的规则切到动态模式会是空白编辑器
-    onChange({
-      ...action,
+    updateBody({
+      ...action.body,
       sourceMode,
-      ...(sourceMode === RequestBodySourceMode.Dynamic && !action.functionCode?.trim()
+      ...(sourceMode === RequestBodySourceMode.Dynamic && !action.body.functionCode?.trim()
         ? { functionCode: DEFAULT_DYNAMIC_REQUEST_BODY_FUNCTION_CODE }
         : {}),
     });
   };
-  return <div className="space-y-3"><div className="grid grid-cols-2 gap-3">
-    <div className="space-y-1">
-      <Label className="text-xs text-muted-foreground" htmlFor="request-body-source-mode">{t('ruleEditor.requestBodyActionEditor.sourceModeLabel')}</Label>
-      <Select value={action.sourceMode} onValueChange={changeSourceMode}><SelectTrigger id="request-body-source-mode"><SelectValue /></SelectTrigger><SelectContent>{Object.values(RequestBodySourceMode).map((mode) => <SelectItem key={mode} value={mode}>{labels.REQUEST_BODY_SOURCE_MODE_LABELS[mode]}</SelectItem>)}</SelectContent></Select>
+  return <div className="space-y-4">
+    {/* 请求头区块：始终可用，支持 GET / HEAD 与逐请求动态变量。 */}
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-foreground">{t('ruleEditor.modifyRequestActionEditor.headersSectionLabel')}</span>
+        {!disabled && <DynamicVariableHint />}
+      </div>
+      <PageRequestHeadersEditor
+        value={action.headers ?? []}
+        onChange={(headers) => onChange({ ...action, headers: headers.length > 0 ? headers : undefined })}
+      />
     </div>
-    {/* 动态生成时整段请求体由函数返回，深合并 / 整体替换无从谈起，连标签一起收起 */}
-    {action.sourceMode === RequestBodySourceMode.Static && <div className="space-y-1">
-      <Label className="text-xs text-muted-foreground" htmlFor="request-body-mode">{t('ruleEditor.requestBodyActionEditor.modeLabel')}</Label>
-      <Select value={action.mode} onValueChange={(value) => onChange({ ...action, mode: value as RequestBodyMode })}><SelectTrigger id="request-body-mode"><SelectValue /></SelectTrigger><SelectContent>{Object.values(RequestBodyMode).map((mode) => <SelectItem key={mode} value={mode}>{labels.REQUEST_BODY_MODE_LABELS[mode]}</SelectItem>)}</SelectContent></Select>
-    </div>}
-  </div><CodeEditor language={action.sourceMode === RequestBodySourceMode.Dynamic ? 'javascript' : 'json'} disabled={disabled} value={action.sourceMode === RequestBodySourceMode.Dynamic ? action.functionCode ?? '' : action.content} onChange={(next) => onChange(action.sourceMode === RequestBodySourceMode.Dynamic ? { ...action, functionCode: next } : { ...action, content: next })} headerEnd={action.sourceMode === RequestBodySourceMode.Static ? <DynamicVariableHint /> : undefined} /><p className="text-xs text-muted-foreground">{t('ruleEditor.requestBodyActionEditor.hint')}</p></div>;
+    {/* 请求体区块：按需开启，仅 POST / PUT / PATCH / DELETE / OPTIONS 生效。 */}
+    <div className="rounded-md border border-border">
+      <div className="flex items-center justify-between gap-3 bg-muted/40 px-3 py-2">
+        <Label className="flex items-center gap-1.5 text-xs font-medium" htmlFor={bodySwitchId}>
+          {t('ruleEditor.modifyRequestActionEditor.bodySectionLabel')}
+        </Label>
+        <Switch id={bodySwitchId} checked={bodyEnabled} onCheckedChange={toggleBody} />
+      </div>
+      {action.body && (
+        <div className="space-y-3 border-t border-border p-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground" htmlFor="request-body-source-mode">{t('ruleEditor.requestBodyActionEditor.sourceModeLabel')}</Label>
+              <Select value={action.body.sourceMode} onValueChange={changeSourceMode}><SelectTrigger id="request-body-source-mode"><SelectValue /></SelectTrigger><SelectContent>{Object.values(RequestBodySourceMode).map((mode) => <SelectItem key={mode} value={mode}>{labels.REQUEST_BODY_SOURCE_MODE_LABELS[mode]}</SelectItem>)}</SelectContent></Select>
+            </div>
+            {/* 动态生成时整段请求体由函数返回，深合并 / 整体替换无从谈起，连标签一起收起 */}
+            {action.body.sourceMode === RequestBodySourceMode.Static && <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground" htmlFor="request-body-mode">{t('ruleEditor.requestBodyActionEditor.modeLabel')}</Label>
+              <Select value={action.body.mode} onValueChange={(value) => updateBody({ ...action.body!, mode: value as RequestBodyMode })}><SelectTrigger id="request-body-mode"><SelectValue /></SelectTrigger><SelectContent>{Object.values(RequestBodyMode).map((mode) => <SelectItem key={mode} value={mode}>{labels.REQUEST_BODY_MODE_LABELS[mode]}</SelectItem>)}</SelectContent></Select>
+            </div>}
+          </div>
+          <CodeEditor
+            language={action.body.sourceMode === RequestBodySourceMode.Dynamic ? 'javascript' : 'json'}
+            disabled={disabled}
+            value={action.body.sourceMode === RequestBodySourceMode.Dynamic ? action.body.functionCode ?? '' : action.body.content}
+            onChange={(next) => updateBody(action.body!.sourceMode === RequestBodySourceMode.Dynamic ? { ...action.body!, functionCode: next } : { ...action.body!, content: next })}
+            headerEnd={action.body.sourceMode === RequestBodySourceMode.Static ? <DynamicVariableHint /> : undefined}
+          />
+          <p className="text-xs text-muted-foreground">{t('ruleEditor.requestBodyActionEditor.hint')}</p>
+        </div>
+      )}
+    </div>
+  </div>;
 }
 
 /** 脚本注入参数编辑器。 */

@@ -120,8 +120,10 @@
       "uploadBandwidth": "Upload-Bandbreite",
       "insertScriptCode": "eingefügter Code",
       "headerModification": "Header-Änderung",
-      "headerName": "Headername"
-    }
+      "headerName": "Headername",
+      "requestBody": "Request-Body-Änderung"
+    },
+    "invalidModifyRequestConfig": "Die Aktion modify-request der Regel „{{ruleId}}“ erfordert mindestens einen Request-Header oder eine Body-Konfiguration."
   },
   "ruleEditor": {
     "titleNew": "Neue Regel",
@@ -145,10 +147,10 @@
       "redirect": "Anfrage an eine andere Adresse weiterleiten",
       "injectParams": "Query-Parameter ergänzen oder überschreiben",
       "modifyHeaders": "Request-/Response-Header hinzufügen, entfernen oder ändern",
-      "mockResponse": "Anfrage abfangen und eigene Antwort zurückgeben",
+      "mockResponse": "Anfrage abfangen und Statuscode, Response-Header sowie Body anpassen",
       "delay": "Latenz und Bandbreitenlimits anwenden",
-      "modifyRequestBody": "Request-Body vor dem Senden umschreiben",
-      "insertScript": "JS / CSS anhand der Seiten-URL einfügen"
+      "insertScript": "JS / CSS anhand der Seiten-URL einfügen",
+      "modifyRequest": "Request-Header oder Request-Body vor dem Senden umschreiben"
     },
     "actionGroup": {
       "selectionMode": {
@@ -164,7 +166,7 @@
       "pagePatch": {
         "title": "Seiten-Patch",
         "hint": "Gilt nur für fetch / XHR von Seitenskripten; kann Body und Response lesen und schreiben",
-        "note": "Mock / Drosselung / Body ändern sind kombinierbar; Skript einfügen nur allein"
+        "note": "Anfrage ändern / Antwort-Mock / Drosseln sind kombinierbar; Skript einfügen nur einzeln"
       }
     },
     "describeAction": {
@@ -178,7 +180,8 @@
       "mockResponsePassthrough": "Mock schreibt die echte Antwort um",
       "delay": "Drosselung: {{preset}}",
       "modifyRequestBody": "Body ändern ({{sourceMode}})",
-      "insertScript": "{{codeType}} einfügen ({{timing}})"
+      "insertScript": "{{codeType}} einfügen ({{timing}})",
+      "modifyRequestHeaders": "{{count}} Request-Header"
     },
     "describeEffect": {
       "none": "Noch keine Aktionen konfiguriert",
@@ -207,7 +210,9 @@
       "dynamicMockFunctionRequired": "Dynamische Mock-Funktion darf nicht leer sein",
       "requestBodyContentRequired": "Request-Body darf nicht leer sein",
       "requestBodyFunctionRequired": "Request-Body-Funktion darf nicht leer sein",
-      "patternUrlAbsolute": "Exakter Abgleich erfordert eine vollständige HTTP(S)-URL, z. B. https://example.com/api/users. Leerzeichen müssen URL-kodiert sein."
+      "patternUrlAbsolute": "Exakter Abgleich erfordert eine vollständige HTTP(S)-URL, z. B. https://example.com/api/users. Leerzeichen müssen URL-kodiert sein.",
+      "requestHeaderNameRequired": "Der Header-Name darf nicht leer sein",
+      "modifyRequestEmpty": "Mindestens einen Request-Header hinzufügen oder Request-Body-Änderung aktivieren"
     },
     "matchTester": {
       "trigger": "Übereinstimmung testen",
@@ -275,8 +280,15 @@
       "invalidJsonHint": "Der Response-Body ist kein gültiges JSON; für andere Formate oben den „Body-Typ“ ändern.",
       "dynamicHint": "Die dynamische Funktion kann req.url, req.method, req.headers, req.query, req.body und req.json lesen.",
       "passthroughLabel": "Echte Antwort verwenden",
-      "passthroughHint": "Sendet zuerst die echte Anfrage und schreibt deren Body in der Funktion um. Statuscode und Header stammen aus der echten Antwort.",
-      "passthroughFunctionHint": "Die Funktion erhält req.* sowie res.status, res.ok, res.headers, res.body und res.json. Kein Rückgabewert behält die echte Antwort bei."
+      "passthroughHint": "Sendet zuerst die echte Anfrage und schreibt den Body per Funktion um. Der Statuscode stammt aus der echten Antwort; konfigurierte Header überschreiben oder ergänzen die echten Header.",
+      "passthroughFunctionHint": "Die Funktion erhält req.* sowie res.status, res.ok, res.headers, res.body und res.json. Kein Rückgabewert behält die echte Antwort bei.",
+      "responseHeadersLabel": "Response-Header",
+      "responseHeadersCount": "{{count}} Eintrag/Einträge",
+      "addResponseHeader": "Response-Header hinzufügen",
+      "responseHeadersHint": "Bleibt das Feld leer, wird Content-Type aus dem Body-Typ abgeleitet; ein expliziter Content-Type überschreibt den Standard.",
+      "responseHeadersPassthroughHint": "Überschreibt oder ergänzt die echten Server-Header; leer lassen, um alle echten Header beizubehalten.",
+      "responseHeadersSseHint": "Content-Type ist fest auf text/event-stream; charset=utf-8 gesetzt. Eigene Header sind nur für fetch sichtbar, nicht für natives EventSource.",
+      "forbiddenResponseHeaderWarning": "Seiten-Patches können Set-Cookie / Set-Cookie2 nicht im Browser-Cookie-Speicher ablegen, und XHR blendet sie gemäß Spezifikation aus."
     },
     "delayActionEditor": {
       "preset": "Netzwerkprofil",
@@ -297,7 +309,14 @@
       "allUrls": "Alle URLs",
       "allUrlsHint": "Alle URLs abgleichen; die folgenden Methoden und erweiterten Bedingungen gelten weiterhin."
     },
-    "validating": "Wird geprüft…"
+    "validating": "Wird geprüft…",
+    "modifyRequestActionEditor": {
+      "headersSectionLabel": "Request-Header",
+      "bodySectionLabel": "Request-Body ändern",
+      "addHeader": "Request-Header hinzufügen",
+      "headersHint": "Gilt nur für fetch / asynchrones XHR der Seite. Eigene Cross-Origin-Header lösen einen CORS-Preflight aus; nutze für Cookie, Origin oder Referer die Netzwerkebene.",
+      "forbiddenHeaderWarning": "Browser verbieten Seitenskripten das Ändern dieses Headers und ignorieren ihn stillschweigend. Nutze stattdessen Header ändern auf der Netzwerkebene."
+    }
   },
   "app": {
     "dnrRejected": "Der Browser hat diese Aktion abgelehnt, sie ist daher nicht aktiv: {{message}}",
@@ -564,10 +583,10 @@
       "redirect": "Umleiten",
       "injectParams": "Parameter einfügen",
       "modifyHeaders": "Header ändern",
-      "mockResponse": "Antwort simulieren",
+      "mockResponse": "Antwort-Mock",
       "delay": "Drosseln",
-      "modifyRequestBody": "Request-Body ändern",
-      "insertScript": "Skript einfügen"
+      "insertScript": "Skript einfügen",
+      "modifyRequest": "Anfrage ändern"
     },
     "requestBodyMode": {
       "replace": "Vollständig ersetzen",

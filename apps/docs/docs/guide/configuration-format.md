@@ -4,17 +4,18 @@ ReqFreedom 配置文件使用带版本号的 JSON 协议。人或 AI 生成配�
 
 ## 协议资源
 
-- [最小 Mock 示例](https://github.com/share-man-man/req-freedom/raw/refs/heads/main/apps/docs/docs/public/examples/configuration-v3.mock.json)
-- [覆盖全部动作的完整示例](https://github.com/share-man-man/req-freedom/raw/refs/heads/main/apps/docs/docs/public/examples/configuration-v3.complete.json)
+- [覆盖全部动作的完整示例（v4）](https://github.com/share-man-man/req-freedom/raw/refs/heads/main/apps/docs/docs/public/examples/configuration-v4.complete.json)
+- [最小 Mock 示例（v3）](https://github.com/share-man-man/req-freedom/raw/refs/heads/main/apps/docs/docs/public/examples/configuration-v3.mock.json)
+- [v3 完整示例](https://github.com/share-man-man/req-freedom/raw/refs/heads/main/apps/docs/docs/public/examples/configuration-v3.complete.json)
 - [v2 兼容示例](https://github.com/share-man-man/req-freedom/raw/refs/heads/main/apps/docs/docs/public/examples/configuration-v2.mock.json)
 
-当前导出协议版本为 `schemaVersion: 3`。v3 增加 SSE 手动单步发送配置；导入器继续接受 v2，并把缺少发送方式的 SSE 规则迁移为自动发送。未来协议结构变化时会继续递增版本号，不会原地改变旧版本字段的语义。
+当前导出协议版本为 `schemaVersion: 4`。v4 将页面补丁的 `modify-request-body` 升级为统一的 `modify-request`（支持同时或分别改写请求头与请求体），并在「基于真实响应」Mock 下支持叠加 `responseHeaders`；导入器继续接受 v2 / v3，并自动把历史 `modify-request-body` 迁移为 `modify-request`。未来协议结构变化时会继续递增版本号，不会原地改变旧版本字段的语义。
 
 ## 顶层结构
 
 ```json
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "exportedAt": "2026-08-19T08:00:00.000Z",
   "enabled": true,
   "groups": []
@@ -23,7 +24,7 @@ ReqFreedom 配置文件使用带版本号的 JSON 协议。人或 AI 生成配�
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `schemaVersion` | 是 | 当前导出为数字 `3`；导入兼容 `2` |
+| `schemaVersion` | 是 | 当前导出为数字 `4`；导入兼容 `2`、`3` |
 | `exportedAt` | 是 | ISO 8601 日期时间 |
 | `enabled` | 是 | 全局规则开关 |
 | `groups` | 是 | 按展示和匹配顺序排列的规则分组 |
@@ -82,14 +83,14 @@ ReqFreedom 配置文件使用带版本号的 JSON 协议。人或 AI 生成配�
 | `redirect` | `dnr` | `redirectUrl` |
 | `inject-params` | `dnr` | `params` 字符串键值对象 |
 | `modify-headers` | `dnr` | `headers` 数组 |
-| `mock-response` | `page-patch` | `mode`、`statusCode`、`body` |
+| `mock-response` | `page-patch` | `mode`、`statusCode`、`body`、可选 `responseHeaders` |
 | `delay` | `page-patch` | `throttlePreset`、延迟与上下行速率 |
 | `insert-script` | `page-patch` | `codeType`、`timing`、`code` |
-| `modify-request-body` | `page-patch` | `sourceMode`、`mode`、`content` |
+| `modify-request` | `page-patch` | `headers` 与/或 `body`（至少一项） |
 
 `dnr` 规则中的 `block`、`redirect`、`inject-params` 互相排斥，一条规则最多只能包含其中一个；它们可以与 `modify-headers` 组合。
 
-`modify-request-body` 不能用于包含 `GET` 或 `HEAD` 的规则。由于空 `methods` 表示全部方法，因此该动作也不能搭配空 `methods`。
+`modify-request` 包含 `body` 时不能用于包含 `GET` 或 `HEAD` 的规则（空 `methods` 表示全部方法，除非规则为「全部 URL」）；仅配置 `headers` 时允许搭配任意方法。导入 v2 / v3 中的旧动作 `modify-request-body` 会自动迁移为仅含 `body` 的 `modify-request`。
 
 ### Header 修改
 
@@ -142,9 +143,12 @@ ReqFreedom 配置文件使用带版本号的 JSON 协议。人或 AI 生成配�
 
 `codeType` 为 `js` 或 `css`，`timing` 为 `document_start` 或 `document_end`。注入规则匹配顶层文档 URL，而不是单个子资源请求。
 
-### 请求体改写
+### 请求改写（页面补丁）
 
-`sourceMode` 为 `static` 或 `dynamic`；动态模式必须提供非空的 `functionCode`。静态模式的 `mode` 为 `replace` 或 `merge-json`，`content` 始终使用字符串保存。
+`modify-request` 中的 `headers` 与 `body` 至少配置一项：
+
+- `headers`：可选数组，每项包含 `operation`（`set` / `append` / `remove`）、`header` 与可选 `value`（`remove` 时可省略）
+- `body`：可选对象，包含 `sourceMode`（`static` 或 `dynamic`）、`mode`（`replace` 或 `merge-json`）、`content`（字符串）及动态模式必填的 `functionCode`
 
 ## 请求体条件
 

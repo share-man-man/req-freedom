@@ -120,8 +120,10 @@
       "uploadBandwidth": "скорость отправки",
       "insertScriptCode": "внедрённый код",
       "headerModification": "изменение заголовка",
-      "headerName": "имя заголовка"
-    }
+      "headerName": "имя заголовка",
+      "requestBody": "изменение тела запроса"
+    },
+    "invalidModifyRequestConfig": "Действие modify-request правила «{{ruleId}}» должно содержать хотя бы один заголовок или настройку тела запроса."
   },
   "ruleEditor": {
     "titleNew": "Новое правило",
@@ -145,10 +147,10 @@
       "redirect": "Перенаправить запрос на другой адрес",
       "injectParams": "Добавить или заменить параметры запроса",
       "modifyHeaders": "Добавить, удалить или изменить заголовки запроса/ответа",
-      "mockResponse": "Перехватить запрос и вернуть пользовательский ответ",
+      "mockResponse": "Перехватить запрос и задать статус, заголовки и тело ответа",
       "delay": "Добавить задержку и ограничение пропускной способности",
-      "modifyRequestBody": "Изменить тело запроса перед отправкой",
-      "insertScript": "Внедрить JS / CSS по URL страницы"
+      "insertScript": "Внедрить JS / CSS по URL страницы",
+      "modifyRequest": "Изменить заголовки или тело запроса перед отправкой"
     },
     "actionGroup": {
       "selectionMode": {
@@ -164,7 +166,7 @@
       "pagePatch": {
         "title": "Патч страницы",
         "hint": "Только для fetch / XHR скриптов страницы; может читать и изменять тело и ответ",
-        "note": "Mock / ограничение / изменение тела можно сочетать; внедрение скрипта используется отдельно"
+        "note": "Изменить запрос / Мок ответа / Ограничение скорости можно сочетать; вставка скрипта используется отдельно"
       }
     },
     "describeAction": {
@@ -178,7 +180,8 @@
       "mockResponsePassthrough": "Mock переписывает реальный ответ",
       "delay": "Ограничение: {{preset}}",
       "modifyRequestBody": "Изменить тело ({{sourceMode}})",
-      "insertScript": "Внедрить {{codeType}} ({{timing}})"
+      "insertScript": "Внедрить {{codeType}} ({{timing}})",
+      "modifyRequestHeaders": "Заголовки запроса: {{count}}"
     },
     "describeEffect": {
       "none": "Действия ещё не настроены",
@@ -207,7 +210,9 @@
       "dynamicMockFunctionRequired": "Динамическая функция Mock не может быть пустой",
       "requestBodyContentRequired": "Тело запроса не может быть пустым",
       "requestBodyFunctionRequired": "Функция тела запроса не может быть пустой",
-      "patternUrlAbsolute": "Для точного совпадения нужен полный HTTP(S) URL, например https://example.com/api/users. Пробелы должны быть закодированы в URL."
+      "patternUrlAbsolute": "Для точного совпадения нужен полный HTTP(S) URL, например https://example.com/api/users. Пробелы должны быть закодированы в URL.",
+      "requestHeaderNameRequired": "Имя заголовка запроса не может быть пустым",
+      "modifyRequestEmpty": "Добавьте хотя бы один заголовок запроса или включите изменение тела запроса"
     },
     "matchTester": {
       "trigger": "Проверить совпадение",
@@ -275,8 +280,15 @@
       "invalidJsonHint": "Тело ответа не является допустимым JSON; для другого формата измените «Тип тела» выше.",
       "dynamicHint": "Динамическая функция может читать req.url, req.method, req.headers, req.query, req.body и req.json.",
       "passthroughLabel": "Использовать реальный ответ",
-      "passthroughHint": "Сначала отправляет реальный запрос, затем функция переписывает тело ответа. Код статуса и заголовки берутся из реального ответа.",
-      "passthroughFunctionHint": "Функция получает req.*, а также res.status, res.ok, res.headers, res.body и res.json. Если ничего не возвращать, реальный ответ сохраняется."
+      "passthroughHint": "Сначала отправляется реальный запрос, затем функция изменяет тело ответа. Статус берётся из реального ответа, а указанные ниже заголовки перезаписывают или дополняют реальные.",
+      "passthroughFunctionHint": "Функция получает req.*, а также res.status, res.ok, res.headers, res.body и res.json. Если ничего не возвращать, реальный ответ сохраняется.",
+      "responseHeadersLabel": "Заголовки ответа",
+      "responseHeadersCount": "{{count}} шт.",
+      "addResponseHeader": "Добавить заголовок ответа",
+      "responseHeadersHint": "Если пусто, Content-Type определяется по типу тела; явный Content-Type переопределяет значение по умолчанию.",
+      "responseHeadersPassthroughHint": "Перезаписывают или дополняют реальные заголовки сервера; оставьте пустым, чтобы сохранить их без изменений.",
+      "responseHeadersSseHint": "Content-Type фиксирован как text/event-stream; charset=utf-8. Пользовательские заголовки видны только fetch, но не нативному EventSource.",
+      "forbiddenResponseHeaderWarning": "Патч страницы не может записывать Set-Cookie / Set-Cookie2 в хранилище cookie браузера, а XHR скрывает их по спецификации."
     },
     "delayActionEditor": {
       "preset": "Профиль сети",
@@ -297,7 +309,14 @@
       "allUrls": "Все URL",
       "allUrlsHint": "Совпадает с любым URL; указанные ниже методы и дополнительные условия сохраняются."
     },
-    "validating": "Проверка…"
+    "validating": "Проверка…",
+    "modifyRequestActionEditor": {
+      "headersSectionLabel": "Заголовки запроса",
+      "bodySectionLabel": "Изменить тело запроса",
+      "addHeader": "Добавить заголовок запроса",
+      "headersHint": "Работает только для fetch / асинхронного XHR страницы. Добавление пользовательских cross-origin заголовков вызывает CORS preflight; для Cookie, Origin или Referer используйте сетевой уровень.",
+      "forbiddenHeaderWarning": "Браузер запрещает скриптам страницы изменять этот заголовок и молча его проигнорирует. Используйте изменение заголовков на сетевом уровне."
+    }
   },
   "app": {
     "dnrRejected": "Браузер отклонил это действие, поэтому оно не применяется: {{message}}",
@@ -564,10 +583,10 @@
       "redirect": "Перенаправить",
       "injectParams": "Добавить параметры",
       "modifyHeaders": "Изменить заголовки",
-      "mockResponse": "Имитировать ответ",
+      "mockResponse": "Мок ответа",
       "delay": "Ограничить сеть",
-      "modifyRequestBody": "Изменить тело запроса",
-      "insertScript": "Внедрить скрипт"
+      "insertScript": "Внедрить скрипт",
+      "modifyRequest": "Изменить запрос"
     },
     "requestBodyMode": {
       "replace": "Заменить полностью",

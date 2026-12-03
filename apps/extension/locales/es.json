@@ -120,8 +120,10 @@
       "uploadBandwidth": "ancho de banda de subida",
       "insertScriptCode": "código inyectado",
       "headerModification": "modificación de encabezado",
-      "headerName": "nombre del encabezado"
-    }
+      "headerName": "nombre del encabezado",
+      "requestBody": "modificación del cuerpo de solicitud"
+    },
+    "invalidModifyRequestConfig": "La acción modify-request de la regla \"{{ruleId}}\" requiere al menos una cabecera o una configuración de cuerpo."
   },
   "ruleEditor": {
     "titleNew": "Nueva regla",
@@ -145,10 +147,10 @@
       "redirect": "Reenvía la solicitud a otra dirección",
       "injectParams": "Añade o sobrescribe parámetros de consulta",
       "modifyHeaders": "Añade, elimina o modifica encabezados de solicitud/respuesta",
-      "mockResponse": "Intercepta la solicitud y devuelve una respuesta personalizada",
+      "mockResponse": "Intercepta la solicitud y personaliza código de estado, cabeceras y cuerpo",
       "delay": "Añade latencia y límites de ancho de banda a la solicitud",
-      "modifyRequestBody": "Reescribe el cuerpo antes de enviar la solicitud",
-      "insertScript": "Inyecta JS / CSS según la URL de la página"
+      "insertScript": "Inyecta JS / CSS según la URL de la página",
+      "modifyRequest": "Reescribe cabeceras o el cuerpo de la solicitud antes de enviarla"
     },
     "actionGroup": {
       "selectionMode": {
@@ -164,7 +166,7 @@
       "pagePatch": {
         "title": "Parche de página",
         "hint": "Solo se aplica a fetch / XHR de scripts de la página; puede leer y escribir el cuerpo y la respuesta",
-        "note": "Simular respuesta / Limitar / Modificar cuerpo pueden combinarse; Inyectar script debe usarse por separado"
+        "note": "Modificar solicitud / Mock de respuesta / Limitar velocidad se pueden combinar; Insertar script se usa por separado"
       }
     },
     "describeAction": {
@@ -178,7 +180,8 @@
       "mockResponsePassthrough": "El mock reescribe la respuesta real",
       "delay": "Limitación: {{preset}}",
       "modifyRequestBody": "Modificar cuerpo ({{sourceMode}})",
-      "insertScript": "Inyectar {{codeType}} ({{timing}})"
+      "insertScript": "Inyectar {{codeType}} ({{timing}})",
+      "modifyRequestHeaders": "{{count}} cabecera(s) de solicitud"
     },
     "describeEffect": {
       "none": "Aún no hay acciones configuradas",
@@ -207,7 +210,9 @@
       "dynamicMockFunctionRequired": "La función de simulación dinámica no puede estar vacía",
       "requestBodyContentRequired": "El contenido del cuerpo no puede estar vacío",
       "requestBodyFunctionRequired": "La función de cuerpo no puede estar vacía",
-      "patternUrlAbsolute": "La coincidencia exacta requiere una URL HTTP(S) completa, como https://example.com/api/users. Codifica los espacios en la URL."
+      "patternUrlAbsolute": "La coincidencia exacta requiere una URL HTTP(S) completa, como https://example.com/api/users. Codifica los espacios en la URL.",
+      "requestHeaderNameRequired": "El nombre de la cabecera no puede estar vacío",
+      "modifyRequestEmpty": "Añade al menos una cabecera de solicitud o activa la modificación del cuerpo"
     },
     "matchTester": {
       "trigger": "Probar coincidencia",
@@ -275,8 +280,15 @@
       "invalidJsonHint": "El cuerpo no contiene JSON válido; para devolver otro formato, cambia el «Tipo de cuerpo» de arriba.",
       "dynamicHint": "La función dinámica puede leer req.url, req.method, req.headers, req.query, req.body y req.json.",
       "passthroughLabel": "Usar la respuesta real",
-      "passthroughHint": "Envía primero la petición real y reescribe su cuerpo en la función. El código de estado y las cabeceras provienen de la respuesta real.",
-      "passthroughFunctionHint": "La función recibe req.* junto con res.status, res.ok, res.headers, res.body y res.json. No devolver nada conserva la respuesta real."
+      "passthroughHint": "Envía primero la solicitud real y reescribe su cuerpo en la función. El código de estado proviene de la respuesta real y las cabeceras configuradas abajo sobrescriben o se añaden a las reales.",
+      "passthroughFunctionHint": "La función recibe req.* junto con res.status, res.ok, res.headers, res.body y res.json. No devolver nada conserva la respuesta real.",
+      "responseHeadersLabel": "Cabeceras de respuesta",
+      "responseHeadersCount": "{{count}} elemento(s)",
+      "addResponseHeader": "Añadir cabecera de respuesta",
+      "responseHeadersHint": "Si se deja vacío, Content-Type se deduce del tipo de cuerpo; un Content-Type explícito reemplaza el valor por defecto.",
+      "responseHeadersPassthroughHint": "Sobrescribe o añade cabeceras sobre la respuesta real del servidor; déjalo vacío para conservarlas intactas.",
+      "responseHeadersSseHint": "Content-Type es fijo en text/event-stream; charset=utf-8. Las cabeceras personalizadas solo son visibles para fetch, no para EventSource nativo.",
+      "forbiddenResponseHeaderWarning": "Los parches de página no pueden escribir Set-Cookie / Set-Cookie2 en el almacenamiento de cookies y XHR las oculta por especificación."
     },
     "delayActionEditor": {
       "preset": "Perfil de red",
@@ -297,7 +309,14 @@
       "allUrls": "Todas las URL",
       "allUrlsHint": "Coincide con todas las URL; se mantienen los métodos y las condiciones avanzadas de abajo."
     },
-    "validating": "Validando…"
+    "validating": "Validando…",
+    "modifyRequestActionEditor": {
+      "headersSectionLabel": "Cabeceras de solicitud",
+      "bodySectionLabel": "Modificar cuerpo de solicitud",
+      "addHeader": "Añadir cabecera de solicitud",
+      "headersHint": "Solo aplica a fetch / XHR asíncrono de la página. Añadir cabeceras personalizadas entre orígenes dispara preflight CORS; usa la capa de red para cabeceras protegidas como Cookie, Origin o Referer.",
+      "forbiddenHeaderWarning": "Los navegadores prohíben a los scripts de página modificar esta cabecera y la ignorarán. Usa Modificar cabeceras en la capa de red."
+    }
   },
   "app": {
     "dnrRejected": "El navegador rechazó esta acción, por lo que no está en vigor: {{message}}",
@@ -564,10 +583,10 @@
       "redirect": "Redirigir",
       "injectParams": "Inyectar parámetros",
       "modifyHeaders": "Modificar encabezados",
-      "mockResponse": "Simular respuesta",
+      "mockResponse": "Mock de respuesta",
       "delay": "Limitar red",
-      "modifyRequestBody": "Modificar cuerpo",
-      "insertScript": "Inyectar script"
+      "insertScript": "Inyectar script",
+      "modifyRequest": "Modificar solicitud"
     },
     "requestBodyMode": {
       "replace": "Reemplazar por completo",

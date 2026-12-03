@@ -24,5 +24,5 @@ export const ACTION_BADGE_CLASS: Record<RuleActionType, string> = {
   [RuleActionType.MockResponse]: 'bg-violet-500/15 text-[var(--accent-violet)]',
   [RuleActionType.Delay]: 'bg-orange-500/15 text-[var(--accent-orange)]',
   [RuleActionType.InsertScript]: 'bg-emerald-500/15 text-[var(--accent-emerald)]',
-  [RuleActionType.ModifyRequestBody]: 'bg-pink-500/15 text-[var(--accent-pink)]',
+  [RuleActionType.ModifyRequest]: 'bg-pink-500/15 text-[var(--accent-pink)]',
 };

@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { migrateRuleGroups } from '@req-freedom/core';
 import type {
   DnrRegistrationIssues,
   RuleGroup,
@@ -33,7 +34,7 @@ function parsePendingRuleHighlight(value: unknown): RuleHighlightRequest | null 
 }
 
 /**
- * 读取全部规则分组
+ * 读取全部规则分组，并将历史动作结构自动迁移到最新协议。
  * @returns 分组列表，未初始化时返回空数组
  */
 export async function getGroups(): Promise<RuleGroup[]> {
@@ -41,7 +42,13 @@ export async function getGroups(): Promise<RuleGroup[]> {
   const result = await browser.storage.local.get(STORAGE_KEY_GROUPS);
   /** storage 中保存的原始分组列表。 */
   const storedGroups = (result[STORAGE_KEY_GROUPS] as RuleGroup[] | undefined) ?? [];
-  return storedGroups;
+  /** 历史动作结构的幂等迁移结果。 */
+  const { groups, migrated } = migrateRuleGroups(storedGroups);
+  if (migrated) {
+    // 关键步骤：回写迁移后的最新结构，避免后续读取重复迁移；回写失败不阻断正常读取。
+    void browser.storage.local.set({ [STORAGE_KEY_GROUPS]: groups }).catch(() => undefined);
+  }
+  return groups;
 }
 
 /**
@@ -61,7 +68,9 @@ export function watchGroups(onChange: (groups: RuleGroup[]) => void): () => void
     if (area !== 'local' || !(STORAGE_KEY_GROUPS in changes)) {
       return;
     }
-    onChange((changes[STORAGE_KEY_GROUPS]?.newValue as RuleGroup[] | undefined) ?? []);
+    /** 变更后的原始规则分组。 */
+    const rawGroups = (changes[STORAGE_KEY_GROUPS]?.newValue as RuleGroup[] | undefined) ?? [];
+    onChange(migrateRuleGroups(rawGroups).groups);
   };
   browser.storage.onChanged.addListener(listener);
   return () => browser.storage.onChanged.removeListener(listener);

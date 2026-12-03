@@ -77,7 +77,7 @@ describe('保存时的空白处理', () => {
       { type: RuleActionType.InjectParams, params: { ' token ': '  value  ' } },
       { type: RuleActionType.ModifyHeaders, headers: [{ target: HeaderTarget.Request, operation: HeaderOperation.Set, header: ' X-Test ', value: '  header value  ' }] },
       { type: RuleActionType.MockResponse, mode: MockResponseMode.Dynamic, statusCode: 200, responseHeaders: { ' X-Mock ': '  mock value  ' }, body: '  body \n', functionCode: '  function mock() {}\n', sseEvents: [{ data: '  data  ', id: ' id ', event: ' event ' }] },
-      { type: RuleActionType.ModifyRequestBody, mode: RequestBodyMode.Replace, sourceMode: RequestBodySourceMode.Dynamic, content: '  content \n', functionCode: '  function body() {}\n' },
+      { type: RuleActionType.ModifyRequest, headers: [{ operation: HeaderOperation.Set, header: ' X-Page ', value: '  page value  ' }], body: { mode: RequestBodyMode.Replace, sourceMode: RequestBodySourceMode.Dynamic, content: '  content \n', functionCode: '  function body() {}\n' } },
       { type: RuleActionType.InsertScript, codeType: InsertScriptCodeType.JavaScript, timing: InsertScriptTiming.DocumentStart, code: '  console.log(1);\n' },
     ] });
     /** 用于确认归一化没有修改嵌套对象的原始副本。 */
@@ -90,7 +90,8 @@ describe('保存时的空白处理', () => {
       { ...rule.actions[1], params: { token: '  value  ' } },
       { ...rule.actions[2], headers: [{ target: HeaderTarget.Request, operation: HeaderOperation.Set, header: 'X-Test', value: '  header value  ' }] },
       { ...rule.actions[3], responseHeaders: { 'X-Mock': '  mock value  ' } },
-      rule.actions[4], rule.actions[5],
+      { ...rule.actions[4], headers: [{ operation: HeaderOperation.Set, header: 'X-Page', value: '  page value  ' }] },
+      rule.actions[5],
     ]);
     expect(rule).toEqual(original);
   });
@@ -150,9 +151,9 @@ describe('全部 URL', () => {
     expect(parseConfigurationExport(translate, JSON.stringify(exported)).groups[0].rules[0]).toEqual(rule);
   });
 
-  it('全部 URL 改请求体能保存和导入导出，受限规则继续拒绝 GET / HEAD', () => {
+  it('全部 URL 请求改写能保存和导入导出，仅改请求体时受限规则继续拒绝 GET / HEAD，仅改请求头允许 GET', () => {
     /** 全部 URL 请求体改写规则。 */
-    const rule = normalizeRuleDraft(draft({ scope: { type: RuleScopeType.Tab, targets: [{ id: 7, label: 'test tab' }] }, actions: [{ type: RuleActionType.ModifyRequestBody, sourceMode: RequestBodySourceMode.Static, mode: RequestBodyMode.Replace, content: '  body  ' }] }));
+    const rule = normalizeRuleDraft(draft({ scope: { type: RuleScopeType.Tab, targets: [{ id: 7, label: 'test tab' }] }, actions: [{ type: RuleActionType.ModifyRequest, body: { sourceMode: RequestBodySourceMode.Static, mode: RequestBodyMode.Replace, content: '  body  ' } }] }));
     expect(validateRule(translate, rule)).toBeNull();
     /** 使用现有版本格式导出的配置。 */
     const exported = createConfigurationExport([{ id: 'group', name: 'group', enabled: true, updatedAt: '2026-10-28T00:00:00Z', rules: [rule] }], true);
@@ -161,6 +162,19 @@ describe('全部 URL', () => {
     expect(validateRule(translate, { ...rule, methods: [HttpMethod.Get] })?.field).toBe('methods');
     exported.groups[0].rules[0].pattern = '/api';
     expect(() => parseConfigurationExport(translate, JSON.stringify(exported))).toThrow('configTransfer.getHeadCannotModifyBody');
+
+    /** 仅改请求头的规则允许配合 GET 方法保存。 */
+    const headerOnlyRule = normalizeRuleDraft(draft({
+      matchType: MatchType.Contains,
+      pattern: '/api/items',
+      methods: [HttpMethod.Get],
+      actions: [{ type: RuleActionType.ModifyRequest, headers: [{ operation: HeaderOperation.Set, header: 'X-Debug', value: '1' }] }],
+    }));
+    expect(validateRule(translate, headerOnlyRule)).toBeNull();
+    /** 既无请求头又无请求体的请求改写应被校验拦截。 */
+    expect(validateRule(translate, draft({ actions: [{ type: RuleActionType.ModifyRequest }] }))?.message).toBe('ruleEditor.validation.modifyRequestEmpty');
+    /** 请求头名称为空时应被校验拦截。 */
+    expect(validateRule(translate, draft({ actions: [{ type: RuleActionType.ModifyRequest, headers: [{ operation: HeaderOperation.Set, header: '  ', value: '1' }] }] }))?.message).toBe('ruleEditor.validation.requestHeaderNameRequired');
   });
 });
 
@@ -313,13 +327,13 @@ describe('动作工作台范式化状态与统一交互结构', () => {
     const mockId = extractActionControlId(selectedHtml, RuleActionType.MockResponse);
     /** 网络限速多选框 id。 */
     const delayId = extractActionControlId(selectedHtml, RuleActionType.Delay);
-    /** 改请求体多选框 id。 */
-    const requestBodyId = extractActionControlId(selectedHtml, RuleActionType.ModifyRequestBody);
+    /** 请求改写多选框 id。 */
+    const modifyRequestId = extractActionControlId(selectedHtml, RuleActionType.ModifyRequest);
     /** 脚本注入单选框 id。 */
     const insertScriptId = extractActionControlId(selectedHtml, RuleActionType.InsertScript);
 
     // 关键步骤：单选与多选统一取消 <label for="..."> 联动，改由按钮切换查看项并保留 aria-labelledby。
-    for (const controlId of [mockId, delayId, requestBodyId, insertScriptId]) {
+    for (const controlId of [mockId, delayId, modifyRequestId, insertScriptId]) {
       expect(selectedHtml).not.toContain(`for="${controlId}"`);
       expect(selectedHtml).toContain(`aria-labelledby="${controlId}-label"`);
       expect(selectedHtml).toContain(`<button type="button" id="${controlId}-label"`);
@@ -371,5 +385,46 @@ describe('动作工作台范式化状态与统一交互结构', () => {
     expect(cachedMockPreviewHtml).toContain('<fieldset disabled="" inert=""');
     expect(cachedMockPreviewHtml).toContain('value="503"');
     expect(cachedMockPreviewHtml).toContain('cursor-not-allowed opacity-50');
+  });
+
+  it('返回 Mock 展示响应头编辑区，请求改写展示请求头区与受保护头警告', () => {
+    /** 同时含请求改写（带受保护请求头）和返回 Mock（带自定义响应头）的表单值表。 */
+    const actionValues = createActionValues([
+      {
+        type: RuleActionType.ModifyRequest,
+        headers: [
+          { operation: HeaderOperation.Set, header: 'X-Custom', value: '1' },
+          { operation: HeaderOperation.Set, header: 'Cookie', value: 'sid=1' },
+        ],
+      },
+      {
+        type: RuleActionType.MockResponse,
+        mode: MockResponseMode.Static,
+        statusCode: 200,
+        responseHeaders: { 'X-Mock-Header': 'ok' },
+        body: '{}',
+      },
+    ]);
+    /** 聚焦到请求改写时的静态 HTML。 */
+    const requestHtml = renderActionWorkbenchMarkup(
+      [RuleActionType.ModifyRequest],
+      actionValues,
+      RuleExecutionChannel.PagePatch,
+      RuleActionType.ModifyRequest,
+    );
+    expect(requestHtml).toContain('ruleEditor.modifyRequestActionEditor.headersSectionLabel');
+    expect(requestHtml).toContain('ruleEditor.modifyRequestActionEditor.bodySectionLabel');
+    expect(requestHtml).toContain('value="X-Custom"');
+    expect(requestHtml).toContain('ruleEditor.modifyRequestActionEditor.forbiddenHeaderWarning');
+
+    /** 聚焦到返回 Mock（已有响应头默认展开）时的静态 HTML。 */
+    const mockHtml = renderActionWorkbenchMarkup(
+      [RuleActionType.MockResponse],
+      actionValues,
+      RuleExecutionChannel.PagePatch,
+      RuleActionType.MockResponse,
+    );
+    expect(mockHtml).toContain('ruleEditor.mockActionEditor.responseHeadersLabel');
+    expect(mockHtml).toContain('value="X-Mock-Header"');
   });
 });

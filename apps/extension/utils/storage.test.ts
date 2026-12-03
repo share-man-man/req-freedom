@@ -1,23 +1,43 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RuleHitSummary } from '@req-freedom/shared';
+import type { RuleGroup, RuleHitSummary } from '@req-freedom/shared';
 import {
+  HttpMethod,
+  LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE,
+  MatchType,
+  RequestBodyMode,
+  RequestBodySourceMode,
   RuleActionType,
+  RuleExecutionChannel,
   RuleHitOutcome,
+  STORAGE_KEY_GROUPS,
   STORAGE_KEY_PENDING_RULE_HIGHLIGHT,
   STORAGE_KEY_RULE_HITS,
 } from '@req-freedom/shared';
 
-/** 由 mock 与用例共享的 storage.onChanged 假实现状态。 */
+/** 由 mock 与用例共享的 storage 假实现状态。 */
 const storage = vi.hoisted(() => ({
   /** 已注册的变更监听器。 */
   listeners: [] as ((changes: Record<string, { newValue?: unknown }>, area: string) => void)[],
   /** 被移除的 session storage 键。 */
   removedKeys: [] as string[],
+  /** local storage 内存快照。 */
+  localData: {} as Record<string, unknown>,
+  /** local storage set 调用记录。 */
+  localWrites: [] as Record<string, unknown>[],
 }));
 
 vi.mock('wxt/browser', () => ({
   browser: {
     storage: {
+      local: {
+        get: async (key: string): Promise<Record<string, unknown>> => ({
+          [key]: storage.localData[key],
+        }),
+        set: async (items: Record<string, unknown>): Promise<void> => {
+          Object.assign(storage.localData, items);
+          storage.localWrites.push(items);
+        },
+      },
       session: {
         remove: async (key: string): Promise<void> => {
           storage.removedKeys.push(key);
@@ -42,7 +62,7 @@ vi.mock('wxt/browser', () => ({
     },
   },
 }));
-import { watchPendingRuleHighlight, watchTabHitSummary } from './storage';
+import { getGroups, watchGroups, watchPendingRuleHighlight, watchTabHitSummary } from './storage';
 
 /**
  * 模拟一次 storage 变更派发。
@@ -78,6 +98,54 @@ const HIT = {
 beforeEach(() => {
   storage.listeners.length = 0;
   storage.removedKeys.length = 0;
+  storage.localData = {};
+  storage.localWrites.length = 0;
+});
+
+describe('getGroups 与 watchGroups 历史动作迁移', () => {
+  it('读取与订阅时自动将 modify-request-body 迁移为 modify-request 并回写 local storage', async () => {
+    /** 模拟旧版本持久化在 local storage 中的分组数据。 */
+    const legacyGroups = [{
+      id: 'g1',
+      name: '默认分组',
+      enabled: true,
+      updatedAt: '2026-08-01T00:00:00.000Z',
+      rules: [{
+        id: 'r1',
+        name: '旧规则',
+        enabled: true,
+        channel: RuleExecutionChannel.PagePatch,
+        methods: [HttpMethod.Post],
+        matchType: MatchType.Contains,
+        pattern: '/api',
+        actions: [{
+          type: LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE,
+          sourceMode: RequestBodySourceMode.Static,
+          mode: RequestBodyMode.Replace,
+          content: '{"ok":true}',
+        }],
+      }],
+    }];
+    storage.localData[STORAGE_KEY_GROUPS] = legacyGroups;
+
+    /** 读取并自动迁移后的分组。 */
+    const migrated = await getGroups();
+    expect(migrated[0].rules[0].actions[0]).toEqual({
+      type: RuleActionType.ModifyRequest,
+      body: {
+        sourceMode: RequestBodySourceMode.Static,
+        mode: RequestBodyMode.Replace,
+        content: '{"ok":true}',
+      },
+    });
+    expect(storage.localWrites).toHaveLength(1);
+
+    /** 通过 watchGroups 收到旧结构时也同步归一化为最新协议。 */
+    const watched: RuleGroup[][] = [];
+    watchGroups((groups) => watched.push(groups));
+    emit({ [STORAGE_KEY_GROUPS]: { newValue: legacyGroups } }, 'local');
+    expect(watched[0][0].rules[0].actions[0]).toEqual(migrated[0].rules[0].actions[0]);
+  });
 });
 
 describe('watchPendingRuleHighlight', () => {

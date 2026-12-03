@@ -35,7 +35,7 @@ export enum RuleActionType {
   MockResponse = 'mock-response',
   Delay = 'delay',
   InsertScript = 'insert-script',
-  ModifyRequestBody = 'modify-request-body',
+  ModifyRequest = 'modify-request',
 }
 
 /**
