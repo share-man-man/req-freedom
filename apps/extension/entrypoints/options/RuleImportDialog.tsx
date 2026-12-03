@@ -10,17 +10,13 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Rule } from '@req-freedom/shared';
-import { RuleActionType } from '@req-freedom/shared';
+import { RuleActionType, RuleImportWarningCode } from '@req-freedom/shared';
 import {
   createRuleFromCurl,
   parseCurlRequest,
   parseHarRules,
-  RULE_IMPORT_WARNING,
 } from '@req-freedom/core';
-import type {
-  RuleImportCandidate,
-  RuleImportWarningCode,
-} from '@req-freedom/core';
+import type { RuleImportCandidate } from '@req-freedom/core';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -359,7 +355,7 @@ export function HarImportDialog({ groups, onCancel, onCommit }: HarImportDialogP
       /** 重复请求默认不选，防止同一 URL + 方法产生互相覆盖的规则。 */
       const nextItems = candidates.map((candidate) => ({
         candidate,
-        selected: !candidate.warnings.includes(RULE_IMPORT_WARNING.DuplicateRequest),
+        selected: !candidate.warnings.includes(RuleImportWarningCode.DuplicateRequest),
         rule: candidate.rule,
         error: null,
       }));

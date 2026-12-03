@@ -1,5 +1,5 @@
 import type { DnrRegistrationIssues, Rule, RuleActionType } from '@req-freedom/shared';
-import { DNR_RULE_ID_OFFSET } from '@req-freedom/shared';
+import { DNR_RULE_ID_OFFSET, LOG_PREFIX } from '@req-freedom/shared';
 import { toDnrRules, type CompiledDnrRule } from './dnr';
 
 /** 由业务规则转换出的、非空的 DNR 规则。 */
@@ -129,12 +129,12 @@ export async function commitDnr(
     await update({ removeRuleIds, addRules });
     return { registeredActionsByRuleId: toRegisteredActions(entries), issues: {} };
   } catch (error) {
-    console.error(`[req-freedom] 整批同步 ${label} DNR 规则失败，降级为逐条注册以隔离非法规则：`, error);
+    console.error(`${LOG_PREFIX} 整批同步 ${label} DNR 规则失败，降级为逐条注册以隔离非法规则：`, error);
     // 先整批清除旧规则（仅移除、不新增，通常不会失败）
     try {
       await update({ removeRuleIds });
     } catch (removeError) {
-      console.error(`[req-freedom] 清除旧 ${label} DNR 规则失败：`, removeError);
+      console.error(`${LOG_PREFIX} 清除旧 ${label} DNR 规则失败：`, removeError);
     }
     /** 逐条注册成功的配对，用于回填快照。 */
     const succeeded: DnrEntry[] = [];
@@ -146,7 +146,7 @@ export async function commitDnr(
         await update({ addRules: [entry.dnrRule] });
         succeeded.push(entry);
       } catch (addError) {
-        console.warn(`[req-freedom] 规则「${entry.rule.name}」非法，已跳过（其余规则不受影响）：`, addError);
+        console.warn(`${LOG_PREFIX} 规则「${entry.rule.name}」非法，已跳过（其余规则不受影响）：`, addError);
         addIssue(issues, entry.rule.id, entry.actionType, String(addError));
       }
     }

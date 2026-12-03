@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { LOG_PREFIX } from '@req-freedom/shared';
 
 /**
  * 有规则生效时徽标显示的标记文本；徽标只表达状态，不表达数量。
@@ -24,7 +25,7 @@ let globallyEnabled = true;
  */
 export function initActionIcon(): void {
   void browser.action.setBadgeBackgroundColor({ color: ACTIVE_BADGE_COLOR }).catch((error) => {
-    console.error('[req-freedom] 设置徽标颜色失败：', error);
+    console.error(`${LOG_PREFIX} 设置徽标颜色失败：`, error);
   });
 }
 
@@ -46,7 +47,7 @@ export async function setActionIconEnabled(enabled: boolean): Promise<void> {
       }),
     ]);
   } catch (error) {
-    console.error('[req-freedom] 设置全局徽标状态失败：', error);
+    console.error(`${LOG_PREFIX} 设置全局徽标状态失败：`, error);
   }
 }
 

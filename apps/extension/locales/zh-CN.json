@@ -436,11 +436,7 @@
     },
     "warnings": {
       "sensitive-query": "URL 可能包含 token 或签名，保存前请确认。",
-      "request-headers-ignored": "请求头不会转换成规则动作。",
-      "binary-body-skipped": "已跳过二进制响应体。",
-      "body-too-large": "响应体过大，无法导入。",
-      "duplicate-request": "存在相同 URL 和方法的条目，本条默认不选中。",
-      "unsupported-entry": "暂不支持该 HAR 条目。"
+      "duplicate-request": "存在相同 URL 和方法的条目，本条默认不选中。"
     },
     "errors": {
       "curl-empty": "请先粘贴 cURL 命令。",

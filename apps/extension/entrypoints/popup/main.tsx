@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
 import { browser } from 'wxt/browser';
+import { LOG_PREFIX } from '@req-freedom/shared';
 import { initI18nFromStoredLocale } from '@/utils/i18n';
 import { initThemeFromStoredValue } from '@/utils/theme';
 import { loadPopupPreferences } from '@/utils/popup-bootstrap';
@@ -34,7 +35,7 @@ loadingStatus?.setAttribute(
  * @param error 启动失败原因
  */
 function renderStartupError(error: unknown): void {
-  console.error('[req-freedom] Failed to start popup:', error);
+  console.error(`${LOG_PREFIX} Failed to start popup:`, error);
   root.render(
     <React.StrictMode>
       <div className="flex min-h-24 flex-col items-center justify-center gap-2 px-4 text-center">
@@ -63,7 +64,7 @@ async function bootstrapPopup(): Promise<void> {
   const preferences = await loadPopupPreferences();
   if (preferences.error !== undefined) {
     console.error(
-      '[req-freedom] Failed to load popup preferences; using defaults:',
+      `${LOG_PREFIX} Failed to load popup preferences; using defaults:`,
       preferences.error,
     );
   }

@@ -7,8 +7,9 @@ import type {
   RuleHitLog,
   RuleHitSummary,
 } from '@req-freedom/shared';
-import { getRuleHitsMirrorKey, summarizeHits, type TabHitLog } from './rule-hit';
+import { createTabHitLog, getRuleHitsMirrorKey, summarizeHits, type TabHitLog } from './rule-hit';
 import {
+  isPlainRecord,
   STORAGE_KEY_DNR_ISSUES,
   STORAGE_KEY_ENABLED,
   STORAGE_KEY_GROUPS,
@@ -22,15 +23,13 @@ import {
  * @returns 合法请求；格式不符时返回 null
  */
 function parsePendingRuleHighlight(value: unknown): RuleHighlightRequest | null {
-  if (typeof value !== 'object' || value === null) {
+  if (!isPlainRecord(value)) {
     return null;
   }
-  /** 便于逐字段校验的原始记录。 */
-  const request = value as Record<string, unknown>;
-  if (typeof request.ruleId !== 'string' || typeof request.requestId !== 'string') {
+  if (typeof value.ruleId !== 'string' || typeof value.requestId !== 'string') {
     return null;
   }
-  return { ruleId: request.ruleId, requestId: request.requestId };
+  return { ruleId: value.ruleId, requestId: value.requestId };
 }
 
 /**
@@ -237,7 +236,7 @@ export function watchTabHitLog(
   tabId: number,
   onChange: (log: RuleHitLog) => void,
 ): () => void {
-  return watchTabHitMirror(tabId, (log) => onChange(log ?? { hits: [], truncated: false }));
+  return watchTabHitMirror(tabId, (log) => onChange(log ?? createTabHitLog()));
 }
 
 /**

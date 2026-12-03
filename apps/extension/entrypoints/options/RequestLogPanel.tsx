@@ -3,8 +3,9 @@ import { browser } from 'wxt/browser';
 import { ChevronLeft, CircleSlash, ListFilter, RotateCcw, ScrollText, Target, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { RuleGroup, RuleHit, RuleHitLog, RuleHitTabSummary } from '@req-freedom/shared';
-import { LoadStatus, RuleActionType, RuleHitOutcome } from '@req-freedom/shared';
+import { FILTER_ALL, LoadStatus, RuleActionType, RuleHitOutcome } from '@req-freedom/shared';
 import { getLabels } from '@/utils/labels';
+import { createTabHitLog } from '@/utils/rule-hit';
 import { clearTabHits, fetchHitLog, fetchHitTabSummaries } from '@/utils/rule-hit-client';
 import {
   countHitsByRule,
@@ -13,6 +14,7 @@ import {
   groupHitsByLocalDate,
 } from '@/utils/rule-hit-view';
 import type { HitLogFilter } from '@/utils/rule-hit-view';
+import { queryAllTabs } from '@/utils/scope';
 import { watchHitTabsChanged, watchTabHitLog } from '@/utils/storage';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,13 +27,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { ACTION_BADGE_CLASS } from './rule-badges';
-
-/**
- * 下拉筛选中代表「不过滤」的取值。
- *
- * Radix Select 不接受空字符串作为选项值，因此用一个显式哨兵值表达「全部」。
- */
-const FILTER_ALL = 'all';
 
 /**
  * 日志表格「表头」与「数据行」共用的网格列模板，保证列对齐。
@@ -106,7 +101,7 @@ export default function RequestLogPanel({
   /** 当前查看的标签页；null 表示尚未选中。 */
   const [selectedTabId, setSelectedTabId] = useState<number | null>(null);
   /** 当前标签页的完整命中日志。 */
-  const [log, setLog] = useState<RuleHitLog>({ hits: [], truncated: false });
+  const [log, setLog] = useState<RuleHitLog>(createTabHitLog);
   /** 视图筛选条件。 */
   const [filter, setFilter] = useState<HitLogFilter>(EMPTY_HIT_LOG_FILTER);
   /** 数据加载状态，用于区分「没有命中」与「读不到数据」。 */
@@ -123,7 +118,7 @@ export default function RequestLogPanel({
   const loadTabs = useCallback(async (): Promise<void> => {
     try {
       /** background 内存中仍保有日志的标签页与当前打开的标签页。 */
-      const [summaries, tabs] = await Promise.all([fetchHitTabSummaries(), browser.tabs.query({})]);
+      const [summaries, tabs] = await Promise.all([fetchHitTabSummaries(), queryAllTabs()]);
       if (!summaries) {
         setStatus(LoadStatus.Error);
         return;
@@ -205,7 +200,7 @@ export default function RequestLogPanel({
     if (selectedTabId === null) {
       return undefined;
     }
-    setLog({ hits: [], truncated: false });
+    setLog(createTabHitLog());
     void loadLog(selectedTabId);
     return watchTabHitLog(selectedTabId, setLog);
   }, [loadLog, selectedTabId]);
@@ -224,7 +219,7 @@ export default function RequestLogPanel({
     }
     try {
       await clearTabHits(selectedTabId);
-      setLog({ hits: [], truncated: false });
+      setLog(createTabHitLog());
       await loadTabs();
     } catch {
       setStatus(LoadStatus.Error);

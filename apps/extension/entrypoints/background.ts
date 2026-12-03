@@ -1,7 +1,16 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
-import type { DnrRegistrationIssues, Rule, RuleHit, ScopeContext } from '@req-freedom/shared';
+import type {
+  DnrRegistrationIssues,
+  Rule,
+  RuleHit,
+  RuntimeMessage,
+  ScopeContext,
+} from '@req-freedom/shared';
 import {
+  DNR_SESSION_RESYNC_DEBOUNCE_MS,
+  isPlainRecord,
+  LOG_PREFIX,
   RUNTIME_MSG_CLEAR_RULE_HITS,
   RUNTIME_MSG_GET_RULE_HIT_LOG,
   RUNTIME_MSG_GET_RULE_HIT_SUMMARY,
@@ -63,7 +72,7 @@ async function initializeDevelopmentConfiguration(): Promise<void> {
   /** 本次是否因 fixture 变化而写入配置。 */
   const imported = await importRequestLabConfiguration();
   if (imported) {
-    console.info('[req-freedom] 已自动导入 Request Lab 开发配置。');
+    console.info(`${LOG_PREFIX} 已自动导入 Request Lab 开发配置。`);
   }
 }
 
@@ -131,7 +140,7 @@ async function publishDnrIssues(issues: DnrRegistrationIssues): Promise<void> {
   try {
     await browser.storage.session.set({ [STORAGE_KEY_DNR_ISSUES]: issues });
   } catch (error) {
-    console.error('[req-freedom] 写入 DNR 注册失败记录失败：', error);
+    console.error(`${LOG_PREFIX} 写入 DNR 注册失败记录失败：`, error);
   }
 }
 
@@ -198,7 +207,7 @@ function syncDnrRuleSets(): Promise<void> {
     /** 提交成功返回的结果；整个规则集提交失败时它一条都没注册上，快照里也就不该有它们。 */
     const settled = results.flatMap((result): DnrCommitResult[] => {
       if (result.status === 'rejected') {
-        console.error('[req-freedom] 同步 DNR 规则集失败：', result.reason);
+        console.error(`${LOG_PREFIX} 同步 DNR 规则集失败：`, result.reason);
         return [];
       }
       return [result.value];
@@ -230,9 +239,9 @@ function scheduleResync(): void {
   sessionResyncTimer = setTimeout(() => {
     sessionResyncTimer = undefined;
     void syncDnrRuleSets().catch((error) => {
-      console.error('[req-freedom] 重算 DNR 规则集失败：', error);
+      console.error(`${LOG_PREFIX} 重算 DNR 规则集失败：`, error);
     });
-  }, 100);
+  }, DNR_SESSION_RESYNC_DEBOUNCE_MS);
 }
 
 /**
@@ -248,7 +257,9 @@ async function pushScopeContext(tabId: number): Promise<void> {
     const tab = await browser.tabs.get(tabId);
     /** 推送给桥接脚本的最新作用域上下文。 */
     const context: ScopeContext = { tabId: tab.id, windowId: tab.windowId, groupId: tab.groupId };
-    await browser.tabs.sendMessage(tabId, { type: RUNTIME_MSG_SCOPE_CONTEXT_CHANGED, context });
+    /** 符合共享协议的作用域变更推送消息。 */
+    const message: RuntimeMessage = { type: RUNTIME_MSG_SCOPE_CONTEXT_CHANGED, context };
+    await browser.tabs.sendMessage(tabId, message);
   } catch {
     // 标签可能已关闭，或页面没有内容脚本（如 chrome:// 页面），忽略即可
   }
@@ -259,7 +270,7 @@ export default defineBackground(() => {
 
   if (import.meta.env.DEV) {
     void initializeDevelopmentConfiguration().catch((error) => {
-      console.error('[req-freedom] 自动导入 Request Lab 开发配置失败：', error);
+      console.error(`${LOG_PREFIX} 自动导入 Request Lab 开发配置失败：`, error);
     });
   }
 
@@ -267,7 +278,7 @@ export default defineBackground(() => {
   void restoreHits()
     .then(() => syncActionIcons())
     .catch((error) => {
-      console.error('[req-freedom] 恢复工具栏徽标状态失败：', error);
+      console.error(`${LOG_PREFIX} 恢复工具栏徽标状态失败：`, error);
     });
 
   // 观测式 webRequest 是本扩展唯一可用的 DNR 命中推送信号：onRuleMatchedDebug 仅未打包可用，
@@ -281,7 +292,7 @@ export default defineBackground(() => {
   });
 
   void syncDnrRuleSets().catch((error) => {
-    console.error('[req-freedom] 初始化 DNR 规则集失败：', error);
+    console.error(`${LOG_PREFIX} 初始化 DNR 规则集失败：`, error);
   });
 
   // 规则或全局开关变化时重新同步，并连带刷新观测快照与监听注册状态
@@ -291,56 +302,59 @@ export default defineBackground(() => {
     }
     if (STORAGE_KEY_GROUPS in changes || STORAGE_KEY_ENABLED in changes) {
       void syncDnrRuleSets().catch((error) => {
-        console.error('[req-freedom] 配置变化后同步 DNR 规则集失败：', error);
+        console.error(`${LOG_PREFIX} 配置变化后同步 DNR 规则集失败：`, error);
       });
     }
     if (STORAGE_KEY_ENABLED in changes) {
       void syncActionIcons().catch((error) => {
-        console.error('[req-freedom] 全局开关变化后刷新徽标失败：', error);
+        console.error(`${LOG_PREFIX} 全局开关变化后刷新徽标失败：`, error);
       });
     }
   });
 
   browser.runtime.onMessage.addListener((message, sender) => {
-    /** 当前消息的类型标识。 */
-    const messageType = (message as { type?: string } | undefined)?.type;
+    if (!isPlainRecord(message) || typeof message.type !== 'string') {
+      return undefined;
+    }
+    /** 按协议类型字段收窄后的运行时消息。 */
+    const typedMessage = message as unknown as RuntimeMessage;
 
-    if (messageType === RUNTIME_MSG_RULE_HIT) {
+    if (typedMessage.type === RUNTIME_MSG_RULE_HIT) {
       /** 只接受由标签页内容脚本发出的命中上报。 */
       const tabId = sender.tab?.id;
       if (tabId === undefined) {
         return undefined;
       }
-      applyRuleHits(tabId, parseHits((message as { hits?: unknown }).hits, Date.now()));
+      applyRuleHits(tabId, parseHits(typedMessage.hits, Date.now()));
       return undefined;
     }
 
-    if (messageType === RUNTIME_MSG_LIST_RULE_HIT_TABS) {
+    if (typedMessage.type === RUNTIME_MSG_LIST_RULE_HIT_TABS) {
       return Promise.resolve(listHitTabs());
     }
 
     if (
-      messageType === RUNTIME_MSG_GET_RULE_HIT_SUMMARY ||
-      messageType === RUNTIME_MSG_GET_RULE_HIT_LOG ||
-      messageType === RUNTIME_MSG_CLEAR_RULE_HITS
+      typedMessage.type === RUNTIME_MSG_GET_RULE_HIT_SUMMARY ||
+      typedMessage.type === RUNTIME_MSG_GET_RULE_HIT_LOG ||
+      typedMessage.type === RUNTIME_MSG_CLEAR_RULE_HITS
     ) {
       /** 调用方显式传入的目标标签页 ID。 */
-      const requestedTabId = Number((message as { tabId?: unknown }).tabId);
+      const requestedTabId = Number(typedMessage.tabId);
       if (!Number.isInteger(requestedTabId) || requestedTabId < 0) {
         return undefined;
       }
-      if (messageType === RUNTIME_MSG_CLEAR_RULE_HITS) {
+      if (typedMessage.type === RUNTIME_MSG_CLEAR_RULE_HITS) {
         clearHits(requestedTabId);
         void setActionIconState(requestedTabId, false);
       }
       // 请求日志视图要逐条展示命中，摘要给不出请求 URL 与时间，因此单独返回完整日志
-      if (messageType === RUNTIME_MSG_GET_RULE_HIT_LOG) {
+      if (typedMessage.type === RUNTIME_MSG_GET_RULE_HIT_LOG) {
         return Promise.resolve(getHitLog(requestedTabId));
       }
       return Promise.resolve(getHitSummary(requestedTabId));
     }
 
-    if (messageType === RUNTIME_MSG_GET_SCOPE_CONTEXT) {
+    if (typedMessage.type === RUNTIME_MSG_GET_SCOPE_CONTEXT) {
       /** 从消息发送方标签解析出的作用域上下文。 */
       const context: ScopeContext = {
         tabId: sender.tab?.id,

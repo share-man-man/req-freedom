@@ -3,6 +3,7 @@ import type {
   DelayAction,
   InsertScriptAction,
   MockResponseAction,
+  PagePortMessage,
   Rule,
   RuleHit,
   SseDebugCommandResult,
@@ -10,14 +11,21 @@ import type {
   SseEvent,
 } from '@req-freedom/shared';
 import {
+  CACHE_CONTROL_NO_CACHE,
   DEFAULT_MOCK_BODY_TYPE,
   DEFAULT_MOCK_CONTENT_TYPE,
+  HTTP_HEADER_CACHE_CONTROL,
+  HTTP_HEADER_CONTENT_LENGTH,
+  HTTP_HEADER_CONTENT_TYPE,
+  HttpMethod,
   InsertScriptCodeType,
   InsertScriptTiming,
+  LOG_PREFIX,
   MAX_SSE_DEBUG_SESSIONS_PER_PAGE,
   MOCK_BODY_TYPE_CONTENT_TYPES,
   MockResponseDelivery,
   MockResponseMode,
+  NULL_BODY_STATUSES,
   PAGE_MESSAGE_CHANNEL_REQUEST_SOURCE,
   PAGE_PORT_MSG_RULE_HITS,
   PAGE_PORT_MSG_RULES,
@@ -30,6 +38,7 @@ import {
   RuleActionType,
   RuleExecutionChannel,
   RuleHitSkipReason,
+  SSE_CONTENT_TYPE,
   SseDebugClient,
   SseDebugCommandFailureReason,
   SseDebugSendKind,
@@ -37,6 +46,7 @@ import {
   SseEndBehavior,
   SseSendMode,
   isForbiddenPageResponseHeader,
+  isPlainRecord,
   parseSseDebugSendNextCommand,
 } from '@req-freedom/shared';
 import {
@@ -72,7 +82,6 @@ import {
   createMockEventSource,
   createSseReadableStream,
   getSseEventCount,
-  SSE_CONTENT_TYPE,
 } from '@/utils/sse';
 
 /** 动态 Mock 与动态改请求体函数可读取的请求快照。 */
@@ -188,7 +197,9 @@ export default defineContentScript({
       if (hits.length === 0) {
         return;
       }
-      bridgePort.postMessage({ type: PAGE_PORT_MSG_RULE_HITS, hits });
+      /** 通过私有端口上报给 bridge 的命中消息。 */
+      const hitMessage: PagePortMessage = { type: PAGE_PORT_MSG_RULE_HITS, hits };
+      bridgePort.postMessage(hitMessage);
     };
 
     /**
@@ -218,10 +229,12 @@ export default defineContentScript({
       session: ManualSseRuntimeSession,
       opened = false,
     ): void => {
-      bridgePort.postMessage({
+      /** 通过私有端口同步给 bridge 的手动 SSE 会话消息。 */
+      const sessionMessage: PagePortMessage = {
         type: opened ? PAGE_PORT_MSG_SSE_SESSION_OPENED : PAGE_PORT_MSG_SSE_SESSION_UPDATED,
         session: session.snapshot,
-      });
+      };
+      bridgePort.postMessage(sessionMessage);
     };
 
     /**
@@ -478,20 +491,31 @@ export default defineContentScript({
       if (typeof commandId !== 'string') {
         return;
       }
-      bridgePort.postMessage({ type: PAGE_PORT_MSG_SSE_COMMAND_RESULT, commandId, result });
+      /** 回传给 bridge 的单步 SSE 命令执行结果消息。 */
+      const resultMessage: PagePortMessage = {
+        type: PAGE_PORT_MSG_SSE_COMMAND_RESULT,
+        commandId,
+        result,
+      };
+      bridgePort.postMessage(resultMessage);
     };
 
     // 私有端口只接受 bridge 推送的规则更新与手动 SSE 命令，宿主页无法伪造后续消息。
     bridgePort.onmessage = (event: MessageEvent) => {
+      if (!isPlainRecord(event.data)) {
+        return;
+      }
+      /** 私有端口消息载荷。 */
+      const payload = event.data;
       /** 私有端口消息类型。 */
-      const messageType = event.data?.type;
+      const messageType = payload.type;
       if (messageType === PAGE_PORT_MSG_SSE_SEND_NEXT) {
-        reportSseCommandResult(event.data.commandId, handleSseSendNext(event.data));
+        reportSseCommandResult(payload.commandId, handleSseSendNext(payload));
         return;
       }
       if (messageType === PAGE_PORT_MSG_RULES) {
-        state.enabled = Boolean(event.data.enabled);
-        state.rules = Array.isArray(event.data.rules) ? (event.data.rules as Rule[]) : [];
+        state.enabled = Boolean(payload.enabled);
+        state.rules = Array.isArray(payload.rules) ? (payload.rules as Rule[]) : [];
         closeInvalidSseSessions();
         // 规则到达后按需注入命中当前页面的脚本 / 样式
         applyInsertScripts();
@@ -555,7 +579,7 @@ export default defineContentScript({
       }
       /** 命中当前页面 URL 的全部规则 */
       const matched = filterRulesByChannel(
-        findMatchedRules(window.location.href, 'GET', state.rules),
+        findMatchedRules(window.location.href, HttpMethod.Get, state.rules),
         RuleExecutionChannel.PagePatch,
       );
       for (const action of filterActionsByType(matched, RuleActionType.InsertScript)) {
@@ -579,7 +603,7 @@ export default defineContentScript({
           reportRuleHits([
             createAppliedHit(ownerRule.id, action.type, {
               url: window.location.href,
-              method: 'GET',
+              method: HttpMethod.Get,
               at: Date.now(),
             }),
           ]);
@@ -661,7 +685,7 @@ export default defineContentScript({
       }
       if (input instanceof Request) {
         /** 请求头中声明的请求体大小。 */
-        const contentLength = Number(input.headers.get('content-length'));
+        const contentLength = Number(input.headers.get(HTTP_HEADER_CONTENT_LENGTH));
         return Number.isFinite(contentLength) && contentLength > 0 ? contentLength : 0;
       }
       return 0;
@@ -814,7 +838,7 @@ export default defineContentScript({
       } catch (error) {
         /** 便于开发者在页面控制台定位函数执行错误。 */
         const message = error instanceof Error ? error.message : String(error);
-        console.error('[ReqFreedom] 动态 Mock 函数执行失败：', error);
+        console.error(`${LOG_PREFIX} 动态 Mock 函数执行失败：`, error);
         if (response) {
           return response.body;
         }
@@ -908,7 +932,7 @@ export default defineContentScript({
         : {};
       /** 显式配置的 Content-Type，忽略 Header 名大小写。 */
       const explicitContentType = Object.entries(resolvedHeaders).find(
-        ([name]) => name.toLowerCase() === 'content-type',
+        ([name]) => name.toLowerCase() === HTTP_HEADER_CONTENT_TYPE,
       )?.[1];
       /** 过滤空白头名与受保护响应头、并移除不同大小写 Content-Type 后的其余响应头。 */
       const remainingHeaders = Object.fromEntries(
@@ -918,14 +942,16 @@ export default defineContentScript({
             ([name]) =>
               name !== '' &&
               !isForbiddenPageResponseHeader(name) &&
-              name.toLowerCase() !== 'content-type',
+              name.toLowerCase() !== HTTP_HEADER_CONTENT_TYPE,
           ),
       );
       return {
         ...remainingHeaders,
         ...(rule.delivery === MockResponseDelivery.Sse &&
-        !Object.keys(remainingHeaders).some((name) => name.toLowerCase() === 'cache-control')
-          ? { 'Cache-Control': 'no-cache' }
+        !Object.keys(remainingHeaders).some(
+          (name) => name.toLowerCase() === HTTP_HEADER_CACHE_CONTROL,
+        )
+          ? { 'Cache-Control': CACHE_CONTROL_NO_CACHE }
           : {}),
         'Content-Type':
           rule.delivery === MockResponseDelivery.Sse
@@ -966,7 +992,7 @@ export default defineContentScript({
         const serialized = JSON.stringify(result);
         return serialized ?? originalBody;
       } catch (error) {
-        console.error('[ReqFreedom] 动态改请求体函数执行失败：', error);
+        console.error(`${LOG_PREFIX} 动态改请求体函数执行失败：`, error);
         return originalBody;
       }
     };
@@ -978,7 +1004,7 @@ export default defineContentScript({
      * @returns 大写 HTTP 方法
      */
     const getFetchMethod = (input: RequestInfo | URL, init?: RequestInit): string =>
-      (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+      (init?.method ?? (input instanceof Request ? input.method : HttpMethod.Get)).toUpperCase();
 
     /**
      * 将普通响应头键值表安全转为浏览器 Headers 对象，跳过受保护头与非法条目。
@@ -1147,9 +1173,6 @@ export default defineContentScript({
     /** 页面原始 fetch，补丁未命中时回落使用 */
     const originalFetch = window.fetch.bind(window);
 
-    /** 不允许携带响应体的状态码，重建 Response 时必须传 null。 */
-    const NULL_BODY_STATUSES = new Set([204, 205, 304]);
-
     /**
      * 按请求改写计划算出最终要传给原始 fetch 的初始化参数及生效请求头。
      *
@@ -1192,7 +1215,7 @@ export default defineContentScript({
       const effectiveHeaders = headerEntriesToRecord(nextEntries);
       /** 是否需要对请求体执行改写。 */
       const shouldModifyBody =
-        modifyRequestBodyRule !== undefined && method !== 'GET' && method !== 'HEAD';
+        modifyRequestBodyRule !== undefined && method !== HttpMethod.Get && method !== HttpMethod.Head;
       if (!hasHeaderModifications && !shouldModifyBody) {
         return { init, headers: effectiveHeaders };
       }
@@ -1403,7 +1426,7 @@ export default defineContentScript({
       // 关键步骤：命中请求改写规则时，在真实请求发出前改写请求头和/或请求体（短路 Mock 不发真实请求，故置于其后）
       if (
         (modifyRequestHeaders && modifyRequestHeaders.length > 0) ||
-        (modifyRequestBodyRule && method !== 'GET' && method !== 'HEAD')
+        (modifyRequestBodyRule && method !== HttpMethod.Get && method !== HttpMethod.Head)
       ) {
         /** 请求头与请求体已按规则改写的最终 fetch 参数。 */
         const resolvedRequest = await resolveFetchRequest(
@@ -1438,13 +1461,13 @@ export default defineContentScript({
         /** EventSource 的可选初始化参数。 */
         const eventSourceInit = args[1] as EventSourceInit | undefined;
         /** GET 请求初筛命中的页面补丁规则。 */
-        const candidateRules = resolveCandidateRules(url, 'GET');
+        const candidateRules = resolveCandidateRules(url, HttpMethod.Get);
         /** EventSource 没有请求体，带请求体条件的规则只可能按空文本匹配。 */
         const activeRules = rulesNeedBody(candidateRules)
           ? filterRulesByBody(candidateRules, '')
           : candidateRules;
         /** 复用页面补丁计划，确保动作优先级与 fetch / XHR 一致。 */
-        const plan = resolvePagePlan(activeRules, url, 'GET', Date.now());
+        const plan = resolvePagePlan(activeRules, url, HttpMethod.Get, Date.now());
         /** 本次计划命中的 Mock 动作。 */
         const mockRule = plan.mock;
         if (!mockRule || mockRule.delivery !== MockResponseDelivery.Sse) {
@@ -1558,7 +1581,7 @@ export default defineContentScript({
       url: string,
       method: string,
     ): Promise<Document | XMLHttpRequestBodyInit | null | undefined> => {
-      if (!modifyRequestBodyRule || method === 'GET' || method === 'HEAD') {
+      if (!modifyRequestBodyRule || method === HttpMethod.Get || method === HttpMethod.Head) {
         return body;
       }
       /** 原始请求体文本；静态 Replace 无需读取，JSON 深合并与动态模式需要。 */
@@ -1650,7 +1673,7 @@ export default defineContentScript({
         shadow.addEventListener('error', settle);
         shadow.addEventListener('abort', settle);
         shadow.addEventListener('timeout', settle);
-        originalOpen.call(shadow, metadata?.method ?? 'GET', metadata?.url ?? '', true);
+        originalOpen.call(shadow, metadata?.method ?? HttpMethod.Get, metadata?.url ?? '', true);
         // 发送前设置直接从页面实例抄取，无需劫持原型描述符即可保持凭证与超时语义一致
         shadow.withCredentials = source.withCredentials;
         shadow.timeout = source.timeout;
@@ -1752,7 +1775,7 @@ export default defineContentScript({
       /** open 阶段记录的请求 URL。 */
       const url = requestMetadata?.url ?? '';
       /** open 阶段记录的请求方法。 */
-      const method = requestMetadata?.method ?? 'GET';
+      const method = requestMetadata?.method ?? HttpMethod.Get;
       /** URL + 方法初筛命中的页面补丁规则。 */
       const candidateRules = withoutSseMockActions(resolveCandidateRules(url, method));
 
@@ -1763,7 +1786,7 @@ export default defineContentScript({
         flushXhrHeaders(this, requestMetadata, requestMetadata.headerEntries);
         if (candidateRules.length > 0) {
           console.warn(
-            '[ReqFreedom] 同步 XMLHttpRequest 不支持页面补丁规则，已原样放行：',
+            `${LOG_PREFIX} 同步 XMLHttpRequest 不支持页面补丁规则，已原样放行：`,
             url,
           );
           reportRuleHits(resolveSyncXhrSkippedHits(candidateRules, url, method, Date.now()));
@@ -1869,7 +1892,7 @@ export default defineContentScript({
                 // 规则构造的响应头用规范大小写，真实响应头一律小写，因此按忽略大小写查找
                 response = new Blob([mockBody], {
                   type: Object.entries(mockResponse.headers).find(
-                    ([headerName]) => headerName.toLowerCase() === 'content-type',
+                    ([headerName]) => headerName.toLowerCase() === HTTP_HEADER_CONTENT_TYPE,
                   )?.[1] ?? '',
                 });
               } else if (this.responseType === 'arraybuffer') {
@@ -1943,7 +1966,7 @@ export default defineContentScript({
                 mockRule,
                 createDynamicRequestContext(
                   url,
-                  requestMetadata?.method ?? 'GET',
+                  requestMetadata?.method ?? HttpMethod.Get,
                   headerEntriesToRecord(baseHeaderEntries),
                   requestBody,
                 ),
@@ -1982,7 +2005,7 @@ export default defineContentScript({
         };
 
         // 关键步骤：命中请求体改写规则时，算出新请求体后再回放请求头并发送
-        if (modifyRequestBodyRule && method !== 'GET' && method !== 'HEAD') {
+        if (modifyRequestBodyRule && method !== HttpMethod.Get && method !== HttpMethod.Head) {
           void resolveXhrRequestBody(
             modifyRequestBodyRule,
             body,

@@ -1,11 +1,14 @@
 import { browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import type {
+  PagePortMessage,
+  RuntimeMessage,
   ScopeContext,
   SseDebugCommandResult,
   SseDebugSession,
 } from '@req-freedom/shared';
 import {
+  isPlainRecord,
   PAGE_MESSAGE_CHANNEL_REQUEST_SOURCE,
   PAGE_PORT_MSG_RULE_HITS,
   PAGE_PORT_MSG_RULES,
@@ -77,7 +80,9 @@ export default defineContentScript({
       if (hits.length === 0) {
         return;
       }
-      void browser.runtime.sendMessage({ type: RUNTIME_MSG_RULE_HIT, hits }).catch(() => undefined);
+      /** 转交给 background 的命中上报消息。 */
+      const hitMessage: RuntimeMessage = { type: RUNTIME_MSG_RULE_HIT, hits };
+      void browser.runtime.sendMessage(hitMessage).catch(() => undefined);
     };
 
     /**
@@ -111,9 +116,11 @@ export default defineContentScript({
       } else {
         sseSessions.set(session.id, session);
       }
-      void browser.runtime.sendMessage({
+      /** 通知 popup 刷新手动 SSE 会话快照的消息。 */
+      const sessionChangedMessage: RuntimeMessage = {
         type: RUNTIME_MSG_SSE_SESSION_CHANGED,
-      }).catch(() => undefined);
+      };
+      void browser.runtime.sendMessage(sessionChangedMessage).catch(() => undefined);
     };
 
     /**
@@ -133,7 +140,7 @@ export default defineContentScript({
      * @returns MAIN world 的命令结果；端口不可用或超时时返回 unavailable
      */
     const forwardSseCommand = (message: unknown): Promise<SseDebugCommandResult> => {
-      if (!pagePort || typeof message !== 'object' || message === null || Array.isArray(message)) {
+      if (!pagePort || !isPlainRecord(message)) {
         return Promise.resolve({
           ok: false,
           reason: SseDebugCommandFailureReason.Unavailable,
@@ -149,11 +156,13 @@ export default defineContentScript({
         }, SSE_DEBUG_COMMAND_TIMEOUT_MS);
         pendingSseCommands.set(commandId, { resolve, timeoutId });
         try {
-          pagePort?.postMessage({
-            ...(message as Record<string, unknown>),
+          /** 透传给 MAIN world 校验与执行的单步 SSE 命令消息。 */
+          const portMessage = {
+            ...message,
             type: PAGE_PORT_MSG_SSE_SEND_NEXT,
             commandId,
-          });
+          } as PagePortMessage;
+          pagePort?.postMessage(portMessage);
         } catch {
           clearTimeout(timeoutId);
           pendingSseCommands.delete(commandId);
@@ -179,7 +188,9 @@ export default defineContentScript({
           .filter((rule) => rule.channel === RuleExecutionChannel.PagePatch)
           .map((rule) => rule.id),
       );
-      pagePort?.postMessage({ type: PAGE_PORT_MSG_RULES, enabled, rules });
+      /** 下发给 MAIN world 的生效规则消息。 */
+      const rulesMessage: PagePortMessage = { type: PAGE_PORT_MSG_RULES, enabled, rules };
+      pagePort?.postMessage(rulesMessage);
     };
 
     /**
@@ -187,10 +198,12 @@ export default defineContentScript({
      */
     const refreshScopeContext = async (): Promise<void> => {
       try {
-        /** background 依据 sender.tab 返回的作用域上下文。 */
-        const context = (await browser.runtime.sendMessage({
+        /** 向 background 查询当前标签页作用域上下文的消息。 */
+        const scopeRequest: RuntimeMessage = {
           type: RUNTIME_MSG_GET_SCOPE_CONTEXT,
-        })) as ScopeContext | undefined;
+        };
+        /** background 依据 sender.tab 返回的作用域上下文。 */
+        const context = (await browser.runtime.sendMessage(scopeRequest)) as ScopeContext | undefined;
         if (context) {
           scopeContext = context;
         }
@@ -204,7 +217,8 @@ export default defineContentScript({
       if (
         pagePort !== undefined ||
         event.source !== window ||
-        event.data?.source !== PAGE_MESSAGE_CHANNEL_REQUEST_SOURCE
+        !isPlainRecord(event.data) ||
+        event.data.source !== PAGE_MESSAGE_CHANNEL_REQUEST_SOURCE
       ) {
         return;
       }
@@ -215,10 +229,15 @@ export default defineContentScript({
       }
       pagePort = candidatePort;
       pagePort.onmessage = (portEvent: MessageEvent) => {
+        if (!isPlainRecord(portEvent.data)) {
+          return;
+        }
+        /** MAIN world 私有端口消息载荷。 */
+        const payload = portEvent.data;
         /** MAIN world 私有端口消息的类型。 */
-        const messageType = portEvent.data?.type;
+        const messageType = payload.type;
         if (messageType === PAGE_PORT_MSG_RULE_HITS) {
-          forwardRuleHits(portEvent.data.hits);
+          forwardRuleHits(payload.hits);
           return;
         }
         if (
@@ -226,14 +245,14 @@ export default defineContentScript({
           messageType === PAGE_PORT_MSG_SSE_SESSION_UPDATED
         ) {
           forwardSseSession(
-            portEvent.data.session,
+            payload.session,
             messageType === PAGE_PORT_MSG_SSE_SESSION_OPENED,
           );
           return;
         }
         if (messageType === PAGE_PORT_MSG_SSE_COMMAND_RESULT) {
           /** MAIN world 回传的命令关联 ID。 */
-          const commandId = portEvent.data.commandId;
+          const commandId = payload.commandId;
           if (typeof commandId !== 'string') {
             return;
           }
@@ -245,7 +264,7 @@ export default defineContentScript({
           clearTimeout(pending.timeoutId);
           pendingSseCommands.delete(commandId);
           /** 共享协议净化后的 MAIN world 命令结果。 */
-          const result = parseSseDebugCommandResult(portEvent.data.result);
+          const result = parseSseDebugCommandResult(payload.result);
           pending.resolve(result ?? {
             ok: false,
             reason: SseDebugCommandFailureReason.Unavailable,
@@ -260,19 +279,20 @@ export default defineContentScript({
     void refreshScopeContext().then(pushRulesToPage);
 
     // 标签归组或跨窗口移动后刷新作用域过滤。
-    browser.runtime.onMessage.addListener((message) => {
-      /** 携带最新作用域上下文的消息。 */
-      const scopeMessage = message as { type?: string; context?: ScopeContext } | undefined;
-      if (scopeMessage?.type === RUNTIME_MSG_SCOPE_CONTEXT_CHANGED && scopeMessage.context) {
-        scopeContext = scopeMessage.context;
+    browser.runtime.onMessage.addListener((message: unknown) => {
+      if (!isPlainRecord(message)) {
+        return undefined;
+      }
+      if (message.type === RUNTIME_MSG_SCOPE_CONTEXT_CHANGED && isPlainRecord(message.context)) {
+        scopeContext = message.context as ScopeContext;
         void pushRulesToPage();
         return undefined;
       }
-      if (scopeMessage?.type === RUNTIME_MSG_LIST_SSE_SESSIONS) {
+      if (message.type === RUNTIME_MSG_LIST_SSE_SESSIONS) {
         // runtime.onMessage 只把 Promise 或 sendResponse 视为响应；普通数组返回值会被忽略。
         return Promise.resolve([...sseSessions.values()]);
       }
-      if (scopeMessage?.type === RUNTIME_MSG_SSE_SEND_NEXT) {
+      if (message.type === RUNTIME_MSG_SSE_SEND_NEXT) {
         return forwardSseCommand(message);
       }
       return undefined;

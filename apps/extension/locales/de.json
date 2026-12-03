@@ -436,11 +436,7 @@
     },
     "warnings": {
       "sensitive-query": "The URL may contain a token or signature; review it before saving.",
-      "request-headers-ignored": "Request headers are not converted into rule actions.",
-      "binary-body-skipped": "Binary response body was skipped.",
-      "body-too-large": "Response body is too large to import.",
-      "duplicate-request": "Another entry has the same URL and method; this one is unselected by default.",
-      "unsupported-entry": "This HAR entry is not supported."
+      "duplicate-request": "Another entry has the same URL and method; this one is unselected by default."
     },
     "errors": {
       "curl-empty": "Paste a cURL command first.",

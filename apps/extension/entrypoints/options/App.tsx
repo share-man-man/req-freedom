@@ -23,7 +23,14 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { RULE_HIGHLIGHT_QUERY_PARAM, RuleExecutionChannel } from '@req-freedom/shared';
+import {
+  FILTER_ALL,
+  OptionsView,
+  RULE_HIGHLIGHT_QUERY_PARAM,
+  RuleExecutionChannel,
+  RuleImportTab,
+  RuleStatusFilter,
+} from '@req-freedom/shared';
 import type {
   DnrRegistrationIssue,
   DnrRegistrationIssues,
@@ -77,13 +84,10 @@ import {
 } from './RuleImportDialog';
 import TemplateLibrary from './TemplateLibrary';
 import {
-  OPTIONS_VIEW,
-  RULE_STATUS_FILTER,
   ManagementStatistics,
   OptionsPageHeader,
   RuleManagementToolbar,
 } from './ManagementDashboard';
-import type { OptionsView, RuleStatusFilter } from './ManagementDashboard';
 
 /**
  * 规则「表头」与「数据行」共用的网格列模板，保证列对齐。
@@ -881,7 +885,7 @@ export default function App() {
   /** 模板库对话框的目标分组 ID：非 null 即打开，选用模板后规则落到该分组（可为默认分组占位）。 */
   const [templateTargetGroupId, setTemplateTargetGroupId] = useState<string | null>(null);
   /** 当前导入弹窗展示的导入方式；null 表示关闭。 */
-  const [ruleImportDialog, setRuleImportDialog] = useState<'config' | 'curl' | 'har' | null>(null);
+  const [ruleImportDialog, setRuleImportDialog] = useState<RuleImportTab | null>(null);
   /** cURL 导入的目标分组；从头部「导入规则」进入时为 null，表示沿用首个分组。 */
   const [curlTargetGroupId, setCurlTargetGroupId] = useState<string | null>(null);
   /** 当前正在拖拽的分组 ID，用于渲染外层分组 DragOverlay 预览 */
@@ -893,15 +897,15 @@ export default function App() {
   /** 搜索分组名、规则名与匹配内容的关键词。 */
   const [searchQuery, setSearchQuery] = useState('');
   /** 分组启用状态筛选。 */
-  const [statusFilter, setStatusFilter] = useState<RuleStatusFilter>(RULE_STATUS_FILTER.All);
+  const [statusFilter, setStatusFilter] = useState<RuleStatusFilter>(RuleStatusFilter.All);
   /** 规则执行通道筛选。 */
-  const [channelFilter, setChannelFilter] = useState<RuleExecutionChannel | 'all'>('all');
+  const [channelFilter, setChannelFilter] = useState<RuleExecutionChannel | typeof FILTER_ALL>(FILTER_ALL);
   /** popup 跳转后需要滚动定位并临时高亮的规则 ID。 */
   const [highlightedRuleId, setHighlightedRuleId] = useState<string | null>(() =>
     new URLSearchParams(window.location.search).get(RULE_HIGHLIGHT_QUERY_PARAM),
   );
   /** 当前展示的主视图；请求日志从顶栏「更多」菜单进入。 */
-  const [view, setView] = useState<OptionsView>(OPTIONS_VIEW.Rules);
+  const [view, setView] = useState<OptionsView>(OptionsView.Rules);
 
   /** 各规则的 DNR 注册失败记录，用于在规则行上标出不会生效的动作。 */
   const [dnrIssues, setDnrIssues] = useState<DnrRegistrationIssues>({});
@@ -912,7 +916,7 @@ export default function App() {
   useEffect(() => {
     /** 将外部定位请求切回规则视图并交给既有的展开、滚动和高亮流程。 */
     const highlightRule = (ruleId: string): void => {
-      setView(OPTIONS_VIEW.Rules);
+      setView(OptionsView.Rules);
       setHighlightedRuleId(ruleId);
     };
     /** 先订阅再读取，避免页面挂载期间遗漏刚写入的定位请求。 */
@@ -1005,8 +1009,8 @@ export default function App() {
     }
 
     setSearchQuery('');
-    setStatusFilter(RULE_STATUS_FILTER.All);
-    setChannelFilter('all');
+    setStatusFilter(RuleStatusFilter.All);
+    setChannelFilter(FILTER_ALL);
     setCollapsedGroupIds((previousGroupIds) => {
       /** 确保目标规则所在分组处于展开状态。 */
       const nextGroupIds = new Set(previousGroupIds);
@@ -1084,7 +1088,7 @@ export default function App() {
    * @param ruleId 要定位的业务规则 ID
    */
   const handleJumpToRule = (ruleId: string): void => {
-    setView(OPTIONS_VIEW.Rules);
+    setView(OptionsView.Rules);
     setHighlightedRuleId(ruleId);
   };
 
@@ -1132,7 +1136,7 @@ export default function App() {
    */
   const handleOpenCurlImport = (groupId: string | null): void => {
     setCurlTargetGroupId(groupId);
-    setRuleImportDialog('curl');
+    setRuleImportDialog(RuleImportTab.Curl);
   };
 
   /**
@@ -1585,9 +1589,9 @@ export default function App() {
     const filteredGroups = groups.reduce<RuleGroup[]>((result, group) => {
       /** 当前分组是否匹配启用状态筛选。 */
       const matchesStatus =
-        statusFilter === RULE_STATUS_FILTER.All ||
-        (statusFilter === RULE_STATUS_FILTER.Enabled && group.enabled) ||
-        (statusFilter === RULE_STATUS_FILTER.Disabled && !group.enabled);
+        statusFilter === RuleStatusFilter.All ||
+        (statusFilter === RuleStatusFilter.Enabled && group.enabled) ||
+        (statusFilter === RuleStatusFilter.Disabled && !group.enabled);
       if (!matchesStatus) {
         return result;
       }
@@ -1597,7 +1601,7 @@ export default function App() {
       /** 当前视图中需要展示的组内规则。 */
       const matchingRules = group.rules.filter((rule) => {
         /** 规则通道是否命中筛选条件。 */
-        const matchesChannel = channelFilter === 'all' || rule.channel === channelFilter;
+        const matchesChannel = channelFilter === FILTER_ALL || rule.channel === channelFilter;
         /** 搜索词是否命中规则名称或匹配内容。 */
         const matchesRuleSearch =
           matchesGroupName ||
@@ -1609,7 +1613,7 @@ export default function App() {
       /** 空分组在无搜索、无类型筛选时保留；有筛选时仅展示含命中规则的分组。 */
       const shouldShowGroup =
         matchingRules.length > 0 ||
-        (group.rules.length === 0 && !normalizedSearchQuery && channelFilter === 'all');
+        (group.rules.length === 0 && !normalizedSearchQuery && channelFilter === FILTER_ALL);
       if (shouldShowGroup) {
         result.push({ ...group, rules: matchingRules });
       }
@@ -1632,7 +1636,7 @@ export default function App() {
   /** ReqFreedom Tab 自动回填的当前本地配置；仅在配置导入弹窗打开时惰性序列化，避免日常渲染重复编码整份配置。 */
   const configImportInitialContent = useMemo(
     () =>
-      ruleImportDialog === 'config' && groups.length > 0
+      ruleImportDialog === RuleImportTab.Config && groups.length > 0
         ? JSON.stringify(createConfigurationExport(groups, globalEnabled), null, 2)
         : '',
     [globalEnabled, groups, ruleImportDialog],
@@ -1651,16 +1655,16 @@ export default function App() {
         onRedo={() => void handleRedo()}
         onImport={() => {
           setCurlTargetGroupId(null);
-          setRuleImportDialog('config');
+          setRuleImportDialog(RuleImportTab.Config);
         }}
         onExport={() => void handleExport()}
       />
 
       <main className="mx-auto max-w-[1440px] space-y-5 px-6 py-6">
-        {view === OPTIONS_VIEW.Logs ? (
+        {view === OptionsView.Logs ? (
           <RequestLogPanel
             groups={groups}
-            onBack={() => setView(OPTIONS_VIEW.Rules)}
+            onBack={() => setView(OptionsView.Rules)}
             onJumpToRule={handleJumpToRule}
           />
         ) : (
@@ -1672,7 +1676,7 @@ export default function App() {
               ruleCount={totalRuleCount}
               enabledRuleCount={enabledRuleCount}
               hitRecordCount={hitRecordCount}
-              onOpenRequestLog={() => setView(OPTIONS_VIEW.Logs)}
+              onOpenRequestLog={() => setView(OptionsView.Logs)}
             />
             <RuleManagementToolbar
               searchQuery={searchQuery}
@@ -1817,9 +1821,9 @@ export default function App() {
           <DialogHeader className="flex-col items-stretch gap-4 pr-10">
             <DialogTitle>{t('dashboard.header.import')}</DialogTitle>
             <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1" role="tablist">
-              {(['config', 'har', 'curl'] as const).map((method) => {
+              {[RuleImportTab.Config, RuleImportTab.Har, RuleImportTab.Curl].map((method) => {
                 /** 从分组的添加规则菜单进入时，只允许使用带目标分组的 cURL 导入。 */
-                const disabled = curlTargetGroupId !== null && method !== 'curl';
+                const disabled = curlTargetGroupId !== null && method !== RuleImportTab.Curl;
                 return (
                   <button
                     key={method}
@@ -1840,20 +1844,20 @@ export default function App() {
               })}
             </div>
           </DialogHeader>
-          {ruleImportDialog === 'config' && (
+          {ruleImportDialog === RuleImportTab.Config && (
             <ConfigImportDialog
               initialContent={configImportInitialContent}
               onCancel={() => setRuleImportDialog(null)}
               onImport={handleImport}
             />
           )}
-          {ruleImportDialog === 'curl' && (
+          {ruleImportDialog === RuleImportTab.Curl && (
             <CurlImportDialog
               onCancel={() => setRuleImportDialog(null)}
               onContinue={handleContinueCurlImport}
             />
           )}
-          {ruleImportDialog === 'har' && (
+          {ruleImportDialog === RuleImportTab.Har && (
             <HarImportDialog
               groups={groupOptions}
               onCancel={() => setRuleImportDialog(null)}

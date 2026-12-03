@@ -1,5 +1,6 @@
 import type {
   BodyMatchType,
+  DynamicVariableName,
   HeaderOperation,
   HeaderTarget,
   HttpMethod,
@@ -14,20 +15,37 @@ import type {
   RequestBodySourceMode,
   RuleActionType,
   RuleExecutionChannel,
-  RuleHitOutcome,
-  RuleHitSkipReason,
   RuleScopeType,
-  SseDebugClient,
-  SseDebugCommandFailureReason,
-  SseDebugSendKind,
-  SseDebugSessionStatus,
   SseEndBehavior,
   SseSendMode,
-} from './enums';
+} from '../enums/rule';
 
 /**
- * 所有规则的公共字段
+ * 单个内置动态变量的展示元数据，供编辑器列出与插入占位符。
+ *
+ * label / description 为语言无关的展示文案，由使用方（UI 层）按 i18n key 翻译，
+ * key 固定为 `dynamicVariable.<name>.label` / `dynamicVariable.<name>.description`。
  */
+export interface DynamicVariableMeta {
+  /** 变量名 */
+  name: DynamicVariableName;
+  /** 可直接复制使用的占位符示例（带参数变量含默认参数） */
+  placeholder: string;
+  /** 一个示例输出值，帮助用户预期结果（数值 / 时间戳等，语言无关，无需翻译） */
+  example: string;
+}
+
+/** 单个网络档位的传输参数。 */
+export interface NetworkThrottleSettings {
+  /** 往返延迟（毫秒） */
+  latencyMs: number;
+  /** 下行带宽（千比特/秒） */
+  downloadKbps: number;
+  /** 上行带宽（千比特/秒） */
+  uploadKbps: number;
+}
+
+/** 所有规则的公共字段。 */
 interface BaseRule {
   /** 规则唯一 ID */
   id: string;
@@ -53,9 +71,7 @@ interface RedirectAction {
   redirectUrl: string;
 }
 
-/**
- * 参数注入规则：向 URL 查询串中添加/覆盖参数
- */
+/** 参数注入规则：向 URL 查询串中添加/覆盖参数。 */
 interface InjectParamsAction {
   /** 动作类型。 */
   type: RuleActionType.InjectParams;
@@ -63,9 +79,7 @@ interface InjectParamsAction {
   params: Record<string, string>;
 }
 
-/**
- * 单条 Header 修改项
- */
+/** 单条 Header 修改项。 */
 export interface HeaderModification {
   /** 作用于请求头还是响应头 */
   target: HeaderTarget;
@@ -77,9 +91,7 @@ export interface HeaderModification {
   value?: string;
 }
 
-/**
- * Header 改写规则
- */
+/** Header 改写规则。 */
 interface ModifyHeadersAction {
   /** 动作类型。 */
   type: RuleActionType.ModifyHeaders;
@@ -101,9 +113,7 @@ export interface SseEvent {
   delayMs?: number;
 }
 
-/**
- * 返回值 Mock 规则
- */
+/** 返回值 Mock 规则。 */
 export interface MockResponseAction {
   /** 动作类型。 */
   type: RuleActionType.MockResponse;
@@ -142,62 +152,7 @@ export interface MockResponseAction {
   delayMs?: number;
 }
 
-/** 当前页面中可查询和控制的一次手动 SSE Mock 连接。 */
-export interface SseDebugSession {
-  /** MAIN world 创建的会话 ID。 */
-  id: string;
-  /** 命中的业务规则 ID。 */
-  ruleId: string;
-  /** 请求的绝对 URL。 */
-  url: string;
-  /** 发起请求的客户端类型。 */
-  client: SseDebugClient;
-  /** 下一条预设事件的数组下标；保持连接后的自定义发送不会继续递增。 */
-  nextEventIndex: number;
-  /** 当前已知的事件总数。 */
-  eventCount: number;
-  /** 当前运行状态。 */
-  status: SseDebugSessionStatus;
-  /** 建立连接的时间戳。 */
-  connectedAt: number;
-}
-
-/** UI 请求手动发送下一条 SSE 事件时携带的当前事件快照。 */
-export interface SseDebugSendNextCommand {
-  /** 目标会话 ID。 */
-  sessionId: string;
-  /** 发送规则预设事件，或在保持连接后发送临时自定义事件。 */
-  kind: SseDebugSendKind;
-  /** UI 当前看到的预设事件游标；自定义事件发送时等于预设事件总数。 */
-  eventIndex: number;
-  /** 当前预设或自定义事件；字段可能包含 popup 中的本次临时修改。 */
-  event: SseEvent;
-  /** 当前连接确认的预设事件总数；自定义事件不会增加该值。 */
-  eventCount: number;
-  /** 当前已保存配置的流结束行为。 */
-  endBehavior: SseEndBehavior;
-}
-
-/** MAIN world 对单步命令的处理结果。 */
-export type SseDebugCommandResult =
-  | {
-      /** 命令已执行。 */
-      ok: true;
-      /** 执行后的页面会话快照。 */
-      session: SseDebugSession;
-    }
-  | {
-      /** 命令未执行。 */
-      ok: false;
-      /** 命令失败原因。 */
-      reason: SseDebugCommandFailureReason;
-      /** 会话存在时返回最新快照，供陈旧 UI 立即校准。 */
-      session?: SseDebugSession;
-    };
-
-/**
- * 延迟模拟规则
- */
+/** 延迟模拟规则。 */
 export interface DelayAction {
   /** 动作类型。 */
   type: RuleActionType.Delay;
@@ -228,9 +183,7 @@ export interface InsertScriptAction {
   code: string;
 }
 
-/**
- * 页面补丁请求改写中的单条请求头修改项
- */
+/** 页面补丁请求改写中的单条请求头修改项。 */
 export interface RequestHeaderModification {
   /** 操作类型（设置 / 追加 / 移除） */
   operation: HeaderOperation;
@@ -240,9 +193,7 @@ export interface RequestHeaderModification {
   value?: string;
 }
 
-/**
- * 页面补丁请求改写中的请求体配置
- */
+/** 页面补丁请求改写中的请求体配置。 */
 export interface RequestBodyModification {
   /** 内容来源：静态文本 / 动态 JavaScript 函数 */
   sourceMode: RequestBodySourceMode;
@@ -371,117 +322,6 @@ export interface RuleGroup {
   updatedAt: string;
   /** 组内规则列表（数组顺序即展示与匹配顺序） */
   rules: Rule[];
-}
-
-/** 命中记录的公共字段。 */
-interface BaseRuleHit {
-  /** 业务规则 ID。 */
-  ruleId: string;
-  /** 命中的动作类型。 */
-  action: RuleActionType;
-  /** 触发命中的请求 URL。 */
-  url: string;
-  /** 触发命中的请求方法。 */
-  method: string;
-  /** 记录时间。 */
-  at: number;
-}
-
-/** 动作已实际执行的命中记录。 */
-interface AppliedRuleHit extends BaseRuleHit {
-  /** 执行结果。 */
-  outcome: RuleHitOutcome.Applied;
-}
-
-/** 规则匹配上了、但本次请求无法应用的命中记录。 */
-interface SkippedRuleHit extends BaseRuleHit {
-  /** 执行结果。 */
-  outcome: RuleHitOutcome.Skipped;
-  /** 无法应用的原因；跳过必然有原因，因此这里不是可选字段。 */
-  reason: RuleHitSkipReason;
-}
-
-/**
- * 一次规则动作的记录，DNR 与页面补丁两条通道共用。
- *
- * 命中日志是唯一的原始数据；界面上的各种投影都由它派生，不单独维护计数器。
- *
- * 刻意用判别联合而不是「outcome 字段 + 可选 reason」：后者允许写出「已执行却带着跳过原因」
- * 这类自相矛盾的记录，前者在类型上就排除了。
- */
-export type RuleHit = AppliedRuleHit | SkippedRuleHit;
-
-/**
- * 单个标签页的完整命中日志。
- *
- * 命中日志是唯一的原始数据：徽标、popup 摘要与请求日志视图都是它的投影。
- * 结构同时用于 background 的内存权威存储、storage.session 镜像与跨上下文消息。
- */
-export interface RuleHitLog {
-  /** 按记录顺序保存的命中。 */
-  hits: RuleHit[];
-  /** 是否已因超出上限丢弃过最早的记录。 */
-  truncated: boolean;
-}
-
-/**
- * 一个仍保有命中日志的标签页概览，供请求日志视图的标签页选择器展示。
- *
- * 只给出数量与活跃时间，标签页标题 / URL 由调用方自行向浏览器查询——它们随时会变，
- * 存在命中日志里只会过期。
- */
-export interface RuleHitTabSummary {
-  /** 标签页 ID。 */
-  tabId: number;
-  /** 该标签页当前保留的命中条数。 */
-  total: number;
-  /** 最后一条命中的时间；用于按活跃度排序。 */
-  lastHitAt: number;
-}
-
-/** popup 通过 storage.session 交给 options 页的一次性规则定位请求。 */
-export interface RuleHighlightRequest {
-  /** 要定位的业务规则 ID。 */
-  ruleId: string;
-  /** 每次请求的唯一标识，确保连续定位同一规则也能产生 storage 变更。 */
-  requestId: string;
-}
-
-/**
- * 一条规则在 DNR 注册阶段被浏览器拒绝的记录。
- *
- * DNR 规则由浏览器校验，非法规则会被拒绝且**不会生效**。而命中统计是用同一份业务规则
- * 重新判定出来的「预测」，若不知道哪些规则实际没注册成功，就会把它们照常算作命中——
- * 规则明明没生效、界面却显示它命中了，会把排查引向错误方向。
- */
-export interface DnrRegistrationIssue {
-  /** 注册失败的动作类型；一条规则的多个动作各自独立注册，可能只有部分失败。 */
-  actions: RuleActionType[];
-  /** 浏览器返回的原始错误信息，用于定位具体哪里不合法。 */
-  message: string;
-}
-
-/** 按业务规则 ID 索引的 DNR 注册失败记录。 */
-export type DnrRegistrationIssues = Record<string, DnrRegistrationIssue>;
-
-/**
- * 当前标签页的命中摘要，供 popup 展示命中规则数与逐规则标记。
- *
- * 只给出去重后的规则 ID：popup 关心的是「哪些规则生效了」，而不是各触发了多少次；
- * 次数信息仍完整保留在命中日志里，留给后续的请求日志视图。
- */
-export interface RuleHitSummary {
-  /** 本页实际生效过的业务规则 ID，已按规则去重，保持首次命中顺序。 */
-  ruleIds: string[];
-  /**
-   * 本页匹配上、但一次都没能应用的规则及其原因。
-   *
-   * 同一规则若也有实际生效的记录则不出现在这里——「生效过」是更重要的事实，
-   * 界面上一条规则只有一个状态位，不需要同时表达两种结果。
-   */
-  skippedRuleIds: Record<string, RuleHitSkipReason>;
-  /** 日志是否因超出上限而丢弃过最早的记录。 */
-  truncated: boolean;
 }
 
 /**

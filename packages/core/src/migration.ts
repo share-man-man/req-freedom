@@ -1,5 +1,6 @@
 import {
   DEFAULT_REQUEST_BODY_SOURCE_MODE,
+  isPlainRecord,
   LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE,
   RequestBodyMode,
   RequestBodySourceMode,
@@ -31,13 +32,13 @@ function migrateLegacyRuleAction(rawAction: unknown): {
   /** 是否由历史结构迁移而来。 */
   migrated: boolean;
 } {
-  if (typeof rawAction !== 'object' || rawAction === null || Array.isArray(rawAction)) {
+  if (!isPlainRecord(rawAction)) {
     return { action: rawAction as RuleAction, migrated: false };
   }
   /** 便于字段检查的原始动作记录。 */
-  const record = rawAction as Record<string, unknown>;
+  const record = rawAction;
   if (record.type !== LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE) {
-    return { action: rawAction as RuleAction, migrated: false };
+    return { action: rawAction as unknown as RuleAction, migrated: false };
   }
   /** 历史动作中的请求体内容来源，异常值回退到默认来源。 */
   const sourceMode = Object.values(RequestBodySourceMode).includes(

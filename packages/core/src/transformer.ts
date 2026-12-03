@@ -3,6 +3,7 @@ import {
   RequestBodyMode,
   isForbiddenPageRequestHeader,
   isForbiddenPageResponseHeader,
+  isPlainRecord,
   type RequestHeaderModification,
 } from '@req-freedom/shared';
 
@@ -15,15 +16,6 @@ export interface HeaderEntry {
 }
 
 /**
- * 判断值是否为可深合并的普通对象（排除数组与 null）
- * @param value 待判断的值
- * @returns 是普通对象时返回 true
- */
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/**
  * 深合并两个 JSON 值：对象递归合并，数组与基本类型由补丁整体覆盖。
  * @param base 原始值
  * @param patch 补丁值
@@ -31,7 +23,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  */
 function deepMergeJson(base: unknown, patch: unknown): unknown {
   // 任一侧不是普通对象时无从逐键合并，直接以补丁覆盖
-  if (!isPlainObject(base) || !isPlainObject(patch)) {
+  if (!isPlainRecord(base) || !isPlainRecord(patch)) {
     return patch;
   }
   /** 合并结果：先浅拷贝原对象，再逐键写入补丁。 */

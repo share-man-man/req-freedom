@@ -436,11 +436,7 @@
     },
     "warnings": {
       "sensitive-query": "URL 可能包含 token 或簽名，儲存前請確認。",
-      "request-headers-ignored": "請求標頭不會轉換成規則動作。",
-      "binary-body-skipped": "已略過二進位回應內容。",
-      "body-too-large": "回應內容過大，無法匯入。",
-      "duplicate-request": "存在相同 URL 和方法的項目，本項預設不選取。",
-      "unsupported-entry": "暫不支援此 HAR 項目。"
+      "duplicate-request": "存在相同 URL 和方法的項目，本項預設不選取。"
     },
     "errors": {
       "curl-empty": "請先貼上 cURL 命令。",

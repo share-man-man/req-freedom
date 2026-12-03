@@ -1,8 +1,8 @@
 import { browser } from 'wxt/browser';
 import type { RuleHit } from '@req-freedom/shared';
-import { RuleHitOutcome } from '@req-freedom/shared';
 import { findMatchedRules, isRuleScoped } from '@req-freedom/core';
 import { getActiveDnrRules, type ActiveDnrRuleSnapshot } from './active-rules-cache';
+import { createAppliedHit } from './rule-hit';
 
 /** 逐请求匹配所需的最小请求信息，便于把匹配逻辑与浏览器类型解耦。 */
 export interface ObservedRequest {
@@ -48,15 +48,10 @@ export function toRuleHits(
     }
     return rule.actions
       .filter((action) => registeredActions.has(action.type))
-      .map((action) => ({
-        ruleId: rule.id,
-        action: action.type,
-        url: request.url,
-        method: request.method,
-        at,
-        // DNR 在网络层执行，扩展侧无从观察结果；预测出的命中一律按已执行记录
-        outcome: RuleHitOutcome.Applied,
-      }));
+      // DNR 在网络层执行，扩展侧无从观察结果；预测出的命中一律按已执行记录
+      .map((action) =>
+        createAppliedHit(rule.id, action.type, { url: request.url, method: request.method, at }),
+      );
   });
 }
 

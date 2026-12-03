@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import {
   CONFIGURATION_HISTORY_LOCK_NAME,
+  isPlainRecord,
   MAX_CONFIGURATION_HISTORY_BYTES,
   MAX_CONFIGURATION_HISTORY_ENTRIES,
   STORAGE_KEY_CONFIGURATION_HISTORY,
@@ -232,18 +233,16 @@ function keepCurrentEntryOnly(history: ConfigurationHistory): ConfigurationHisto
  * @returns 是否为可使用的配置历史
  */
 function isConfigurationHistory(value: unknown): value is ConfigurationHistory {
-  if (typeof value !== 'object' || value === null) {
+  if (!isPlainRecord(value)) {
     return false;
   }
-  /** 便于校验顶层字段的原始记录。 */
-  const history = value as Record<string, unknown>;
-  if (!Array.isArray(history.entries) || typeof history.cursor !== 'number') {
+  if (!Array.isArray(value.entries) || typeof value.cursor !== 'number') {
     return false;
   }
   return (
-    Number.isInteger(history.cursor) &&
-    history.cursor >= 0 &&
-    history.cursor < history.entries.length
+    Number.isInteger(value.cursor) &&
+    value.cursor >= 0 &&
+    value.cursor < value.entries.length
   );
 }
 

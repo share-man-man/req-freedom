@@ -1,16 +1,17 @@
+import { SseEndBehavior } from '../enums/rule';
 import {
   SseDebugClient,
   SseDebugCommandFailureReason,
   SseDebugSendKind,
   SseDebugSessionStatus,
-  SseEndBehavior,
-} from './enums';
+} from '../enums/sse-debug';
+import { isPlainRecord } from '../helpers/guards';
+import type { SseEvent } from '../types/rule';
 import type {
   SseDebugCommandResult,
-  SseDebugSession,
   SseDebugSendNextCommand,
-  SseEvent,
-} from './types';
+  SseDebugSession,
+} from '../types/sse-debug';
 
 /** 可接受的手动 SSE 客户端类型。 */
 const SSE_DEBUG_CLIENTS = new Set<string>(Object.values(SseDebugClient));
@@ -22,21 +23,12 @@ const SSE_DEBUG_COMMAND_FAILURE_REASONS = new Set<string>(
 );
 
 /**
- * 判断未知值是否为普通对象。
- * @param value 待判断值
- * @returns 是否可安全按键读取
- */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/**
  * 把跨持久化或跨上下文收到的未知值净化为 SSE 事件。
  * @param value 未知事件值
  * @returns 合法事件副本；字段不合法时返回 undefined
  */
 export function parseSseEvent(value: unknown): SseEvent | undefined {
-  if (!isRecord(value) || typeof value.data !== 'string') {
+  if (!isPlainRecord(value) || typeof value.data !== 'string') {
     return undefined;
   }
   if (value.event !== undefined && typeof value.event !== 'string') {
@@ -70,7 +62,7 @@ export function parseSseEvent(value: unknown): SseEvent | undefined {
  * @returns 净化后的会话；字段不合法时返回 undefined
  */
 export function parseSseDebugSession(value: unknown): SseDebugSession | undefined {
-  if (!isRecord(value)) {
+  if (!isPlainRecord(value)) {
     return undefined;
   }
   if (
@@ -111,7 +103,7 @@ export function parseSseDebugSession(value: unknown): SseDebugSession | undefine
 export function parseSseDebugSendNextCommand(
   value: unknown,
 ): SseDebugSendNextCommand | undefined {
-  if (!isRecord(value)) {
+  if (!isPlainRecord(value)) {
     return undefined;
   }
   /** 命令携带的 SSE 事件。 */
@@ -148,7 +140,7 @@ export function parseSseDebugSendNextCommand(
 export function parseSseDebugCommandResult(
   value: unknown,
 ): SseDebugCommandResult | undefined {
-  if (!isRecord(value)) {
+  if (!isPlainRecord(value)) {
     return undefined;
   }
   /** 命令结果携带的可选会话。 */

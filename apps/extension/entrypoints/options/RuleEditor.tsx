@@ -8,18 +8,25 @@ import type { BodyMatcher, RequestBodyModification, Rule, RuleAction, RuleScope,
 import { isAllUrlsRule, matchUrl } from '@req-freedom/core';
 import {
   ALL_URLS_PATTERN,
+  BODY_HTTP_METHODS,
   BodyMatchType,
   DEFAULT_DYNAMIC_MOCK_FUNCTION_CODE,
   DEFAULT_DYNAMIC_REQUEST_BODY_FUNCTION_CODE,
   DEFAULT_MOCK_BODY_TYPE,
+  DEFAULT_MOCK_JSON_BODY,
   DEFAULT_MOCK_RESPONSE_DELIVERY,
   DEFAULT_MOCK_RESPONSE_MODE,
   DEFAULT_MOCK_STATUS,
   DEFAULT_NETWORK_THROTTLE_PRESET,
   DEFAULT_PASSTHROUGH_MOCK_FUNCTION_CODE,
+  DEFAULT_REDIRECT_URL,
   DEFAULT_REQUEST_BODY_SOURCE_MODE,
+  DNR_ACTION_TYPES,
+  EXCLUSIVE_DNR_ACTION_TYPES,
   HeaderOperation,
   HeaderTarget,
+  HTTP_STATUS_MAX,
+  HTTP_STATUS_MIN,
   HttpMethod,
   InsertScriptCodeType,
   InsertScriptTiming,
@@ -32,11 +39,13 @@ import {
   NETWORK_SPEED_DISPLAY_UNIT,
   NETWORK_THROTTLE_PRESET_SETTINGS,
   NetworkThrottlePreset,
+  PAGE_PATCH_ACTION_TYPES,
   RequestBodyMode,
   RequestBodySourceMode,
   RuleActionType,
   RuleExecutionChannel,
   RuleScopeType,
+  SCRIPT_ACTION_TYPES,
   SseEndBehavior,
   SseSendMode,
 } from '@req-freedom/shared';
@@ -57,6 +66,7 @@ import PageRequestHeadersEditor from './PageRequestHeadersEditor';
 import { getLabels } from '@/utils/labels';
 import { toDnrCondition } from '@/utils/dnr';
 import { matchDnrCondition } from '@/utils/dnr-match';
+import { queryAllTabs } from '@/utils/scope';
 import { parseSseEventStream } from '@/utils/sse';
 
 /** 供所属分组下拉选择的分组简要信息。 */
@@ -81,18 +91,8 @@ interface RuleEditorProps {
   externalError?: ValidationError | null;
 }
 
-/** DNR 通道可用的动作。 */
-const DNR_ACTIONS = [RuleActionType.Block, RuleActionType.Redirect, RuleActionType.InjectParams, RuleActionType.ModifyHeaders] as const;
-/** 页面内补丁页签可用的请求/返回处理动作（按请求生命周期顺序排列）。 */
-const PAGE_PATCH_ACTIONS = [RuleActionType.ModifyRequest, RuleActionType.MockResponse, RuleActionType.Delay] as const;
-/** 不能在一次请求中同时执行的 DNR 路由动作。 */
-const EXCLUSIVE_DNR_ACTIONS = [RuleActionType.Block, RuleActionType.Redirect, RuleActionType.InjectParams] as const;
-/** 页面内补丁中需单独使用的脚本注入动作。 */
-const SCRIPT_ACTIONS = [RuleActionType.InsertScript] as const;
 /** 页面内补丁页签的全部动作。 */
-const PAGE_ACTIONS = [...PAGE_PATCH_ACTIONS, ...SCRIPT_ACTIONS] as const;
-/** 可携带请求体的 HTTP 方法（改请求体动作专用）。 */
-const BODY_METHODS = [HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete, HttpMethod.Options] as const;
+const PAGE_ACTIONS = [...PAGE_PATCH_ACTION_TYPES, ...SCRIPT_ACTION_TYPES] as const;
 /** 请求体条件下拉里「不启用」选项的哨兵值（不与任何 BodyMatchType 冲突）。 */
 const BODY_MATCH_OFF = 'off';
 
@@ -155,9 +155,9 @@ function getActionGroups(t: TFunction): ReadonlyArray<{
       channel: RuleExecutionChannel.Dnr,
       title: t('ruleEditor.actionGroup.dnr.title'),
       hint: t('ruleEditor.actionGroup.dnr.hint'),
-      types: DNR_ACTIONS,
+      types: DNR_ACTION_TYPES,
       selectionGroups: [
-        { title: t('ruleEditor.actionGroup.selectionMode.exclusive'), types: EXCLUSIVE_DNR_ACTIONS, control: 'radio' },
+        { title: t('ruleEditor.actionGroup.selectionMode.exclusive'), types: EXCLUSIVE_DNR_ACTION_TYPES, control: 'radio' },
         { title: t('ruleEditor.actionGroup.selectionMode.combinable'), types: [RuleActionType.ModifyHeaders], control: 'checkbox' },
       ],
       note: t('ruleEditor.actionGroup.dnr.note'),
@@ -168,8 +168,8 @@ function getActionGroups(t: TFunction): ReadonlyArray<{
       hint: t('ruleEditor.actionGroup.pagePatch.hint'),
       types: PAGE_ACTIONS,
       selectionGroups: [
-        { title: t('ruleEditor.actionGroup.selectionMode.combinable'), types: PAGE_PATCH_ACTIONS, control: 'checkbox' },
-        { title: t('ruleEditor.actionGroup.selectionMode.standalone'), types: SCRIPT_ACTIONS, control: 'radio' },
+        { title: t('ruleEditor.actionGroup.selectionMode.combinable'), types: PAGE_PATCH_ACTION_TYPES, control: 'checkbox' },
+        { title: t('ruleEditor.actionGroup.selectionMode.standalone'), types: SCRIPT_ACTION_TYPES, control: 'radio' },
       ],
       note: t('ruleEditor.actionGroup.pagePatch.note'),
     },
@@ -182,7 +182,7 @@ function getActionGroups(t: TFunction): ReadonlyArray<{
  * @returns 动作所属的工作台页签
  */
 function getActionGroupId(type: RuleActionType): RuleExecutionChannel {
-  return DNR_ACTIONS.includes(type as (typeof DNR_ACTIONS)[number])
+  return DNR_ACTION_TYPES.includes(type as (typeof DNR_ACTION_TYPES)[number])
     ? RuleExecutionChannel.Dnr
     : RuleExecutionChannel.PagePatch;
 }
@@ -344,10 +344,10 @@ function createAction(type: RuleActionType): RuleAction {
   const defaultPresetSettings = NETWORK_THROTTLE_PRESET_SETTINGS[DEFAULT_NETWORK_THROTTLE_PRESET];
   switch (type) {
     case RuleActionType.Block: return { type };
-    case RuleActionType.Redirect: return { type, redirectUrl: 'https://example.com/target' };
+    case RuleActionType.Redirect: return { type, redirectUrl: DEFAULT_REDIRECT_URL };
     case RuleActionType.InjectParams: return { type, params: { debug: '1' } };
     case RuleActionType.ModifyHeaders: return { type, headers: [{ target: HeaderTarget.Request, operation: HeaderOperation.Set, header: 'X-Req-Freedom', value: '1' }] };
-    case RuleActionType.MockResponse: return { type, mode: DEFAULT_MOCK_RESPONSE_MODE, delivery: DEFAULT_MOCK_RESPONSE_DELIVERY, bodyType: DEFAULT_MOCK_BODY_TYPE, statusCode: DEFAULT_MOCK_STATUS, body: '{\n  "code": 0\n}', functionCode: DEFAULT_DYNAMIC_MOCK_FUNCTION_CODE };
+    case RuleActionType.MockResponse: return { type, mode: DEFAULT_MOCK_RESPONSE_MODE, delivery: DEFAULT_MOCK_RESPONSE_DELIVERY, bodyType: DEFAULT_MOCK_BODY_TYPE, statusCode: DEFAULT_MOCK_STATUS, body: DEFAULT_MOCK_JSON_BODY, functionCode: DEFAULT_DYNAMIC_MOCK_FUNCTION_CODE };
     case RuleActionType.Delay: return { type, throttlePreset: DEFAULT_NETWORK_THROTTLE_PRESET, ...defaultPresetSettings };
     case RuleActionType.ModifyRequest: return { type, headers: [{ operation: HeaderOperation.Set, header: 'X-Req-Freedom', value: '1' }] };
     case RuleActionType.InsertScript: return { type, codeType: InsertScriptCodeType.JavaScript, timing: InsertScriptTiming.DocumentEnd, code: "console.log('injected by req-freedom');" };
@@ -473,7 +473,7 @@ export function validateRule(t: TFunction, rule: Rule): ValidationError | null {
     return { field: 'scope', message: t('ruleEditor.validation.scopeTargetRequired', { scopeNoun: t(scopeNounKey) }) };
   }
   /** 当前选择的 DNR 路由动作数量。 */
-  const exclusiveDnrCount = rule.actions.filter((action) => EXCLUSIVE_DNR_ACTIONS.includes(action.type as (typeof EXCLUSIVE_DNR_ACTIONS)[number])).length;
+  const exclusiveDnrCount = rule.actions.filter((action) => EXCLUSIVE_DNR_ACTION_TYPES.includes(action.type as (typeof EXCLUSIVE_DNR_ACTION_TYPES)[number])).length;
   if (exclusiveDnrCount > 1) return { field: 'actions', message: t('ruleEditor.validation.exclusiveDnrActions') };
   for (const action of rule.actions) {
     if (action.type === RuleActionType.Redirect) {
@@ -483,7 +483,7 @@ export function validateRule(t: TFunction, rule: Rule): ValidationError | null {
     }
     if (action.type === RuleActionType.InsertScript && !action.code.trim()) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.insertScriptCodeRequired') };
     if (action.type === RuleActionType.MockResponse) {
-      if (action.statusCode < 100 || action.statusCode > 599) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.mockStatusCodeRange') };
+      if (action.statusCode < HTTP_STATUS_MIN || action.statusCode > HTTP_STATUS_MAX) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.mockStatusCodeRange') };
       if (action.delivery === MockResponseDelivery.Sse && (!action.sseEvents || action.sseEvents.length === 0)) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.sseEventsRequired') };
       // 扩展页禁用 eval，无法在保存时静态执行/编译校验动态函数；以完整命名函数模板降低写错概率，运行期错误由运行时兜底
       if (action.mode === MockResponseMode.Dynamic && !action.functionCode?.trim()) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.dynamicMockFunctionRequired') };
@@ -884,8 +884,8 @@ export default function RuleEditor({
       return;
     }
     /** 新的勾选动作类型集合。 */
-    const nextTypes = EXCLUSIVE_DNR_ACTIONS.includes(type as (typeof EXCLUSIVE_DNR_ACTIONS)[number])
-      ? [...compatibleTypes.filter((item) => !EXCLUSIVE_DNR_ACTIONS.includes(item as (typeof EXCLUSIVE_DNR_ACTIONS)[number])), type]
+    const nextTypes = EXCLUSIVE_DNR_ACTION_TYPES.includes(type as (typeof EXCLUSIVE_DNR_ACTION_TYPES)[number])
+      ? [...compatibleTypes.filter((item) => !EXCLUSIVE_DNR_ACTION_TYPES.includes(item as (typeof EXCLUSIVE_DNR_ACTION_TYPES)[number])), type]
       : [...compatibleTypes, type];
     setBaseDraft({ ...baseDraft, methods });
     setSelectedActionTypes(nextTypes);
@@ -1308,7 +1308,7 @@ function MethodPicker({ draft, onToggle, onSelectAll }: MethodPickerProps) {
   /** 当前是否开启了请求体改写；仅改请求头时不限制 GET / HEAD。 */
   const hasRequestBody = hasModifyRequestBody(draft.actions);
   /** 依据动作收敛后的可选方法集：改请求体仅保留可携带 body 的方法。 */
-  const methods: readonly HttpMethod[] = hasRequestBody ? BODY_METHODS : Object.values(HttpMethod);
+  const methods: readonly HttpMethod[] = hasRequestBody ? BODY_HTTP_METHODS : Object.values(HttpMethod);
   return <div>
     <div className="flex flex-wrap gap-2">
       {(!hasRequestBody || isAllUrlsRule(draft)) && <Button size="sm" variant={draft.methods.length === 0 ? 'default' : 'outline'} onClick={onSelectAll}>{t('ruleEditor.methodPicker.all')}</Button>}
@@ -1370,7 +1370,7 @@ interface ScopeOption {
 async function loadScopeOptions(t: TFunction, type: RuleScopeType): Promise<ScopeOption[]> {
   if (type === RuleScopeType.Tab) {
     /** 当前全部标签页。 */
-    const tabs = await browser.tabs.query({});
+    const tabs = await queryAllTabs();
     return tabs
       .filter((tab): tab is typeof tab & { id: number } => tab.id !== undefined)
       .map((tab) => ({ id: tab.id, label: tab.title?.trim() || tab.url || t('ruleEditor.scopeEditor.unnamedTab', { id: tab.id }), hint: tab.url }));
@@ -1698,7 +1698,7 @@ function MockActionEditor({ action, disabled = false, onChange }: { action: Extr
         ...action,
         delivery,
         mode: MockResponseMode.Static,
-        statusCode: 200,
+        statusCode: DEFAULT_MOCK_STATUS,
         passthrough: undefined,
         sseSendMode: action.sseSendMode ?? SseSendMode.Auto,
         sseEndBehavior: action.sseEndBehavior ?? SseEndBehavior.Close,

@@ -17,11 +17,17 @@ import {
   BodyMatchType,
   CONFIG_EXPORT_FILE_NAME_PREFIX,
   CONFIG_EXPORT_SCHEMA_VERSION,
+  DEFAULT_MOCK_STATUS,
+  DNR_ACTION_TYPES,
+  EXCLUSIVE_DNR_ACTION_TYPES,
+  HTTP_STATUS_MAX,
+  HTTP_STATUS_MIN,
   HeaderOperation,
   HeaderTarget,
   HttpMethod,
   InsertScriptCodeType,
   InsertScriptTiming,
+  isPlainRecord,
   LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE,
   MatchType,
   MockBodyType,
@@ -101,8 +107,8 @@ export function parseConfigurationExport(t: TFunction, content: string): Configu
  * @returns 已确认是普通对象的值
  */
 function requireRecord(t: TFunction, value: unknown, label: string): UnknownRecord {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(t('configTransfer.mustBeObject', { label }));
-  return value as UnknownRecord;
+  if (!isPlainRecord(value)) throw new Error(t('configTransfer.mustBeObject', { label }));
+  return value;
 }
 
 /**
@@ -195,7 +201,9 @@ function parseRule(t: TFunction, value: unknown, groupId: string, index: number,
   /** 已校验动作。 */
   const actions = rule.actions.map((action, actionIndex) => parseAction(t, action, id, actionIndex, channel));
   /** 不能同时执行的 DNR 路由动作数量。 */
-  const exclusiveActionCount = actions.filter((action) => [RuleActionType.Block, RuleActionType.Redirect, RuleActionType.InjectParams].includes(action.type)).length;
+  const exclusiveActionCount = actions.filter((action) =>
+    (EXCLUSIVE_DNR_ACTION_TYPES as readonly RuleActionType[]).includes(action.type),
+  ).length;
   if (exclusiveActionCount > 1) throw new Error(t('configTransfer.exclusiveActionsConflict', { id }));
   /** 完成类型校验后的规则；全部 URL 且不限方法时，运行时会跳过 GET / HEAD 的请求体改写。 */
   const parsed: Rule = { id, name: requireString(t, rule.name, t('configTransfer.label.ruleName', { id })), enabled: rule.enabled, channel, methods: rule.methods as HttpMethod[], matchType: rule.matchType as MatchType, ...(bodyMatch ? { bodyMatch } : {}), ...(scope ? { scope } : {}), pattern, actions };
@@ -299,7 +307,7 @@ function parseAction(t: TFunction, value: unknown, ruleId: string, index: number
   /** 动作类型。 */
   const type = action.type as RuleActionType;
   /** 是否是 DNR 动作。 */
-  const isDnrAction = [RuleActionType.Block, RuleActionType.Redirect, RuleActionType.InjectParams, RuleActionType.ModifyHeaders].includes(type);
+  const isDnrAction = (DNR_ACTION_TYPES as readonly RuleActionType[]).includes(type);
   if ((isDnrAction && channel !== RuleExecutionChannel.Dnr) || (!isDnrAction && channel !== RuleExecutionChannel.PagePatch)) throw new Error(t('configTransfer.actionChannelMismatch', { ruleId }));
   switch (type) {
     case RuleActionType.Block: return { type };
@@ -307,7 +315,15 @@ function parseAction(t: TFunction, value: unknown, ruleId: string, index: number
     case RuleActionType.InjectParams: return { type, params: parseStringRecord(t, action.params, t('configTransfer.label.params')) };
     case RuleActionType.ModifyHeaders: return { type, headers: parseHeaders(t, action.headers) };
     case RuleActionType.MockResponse:
-      if (!Object.values(MockResponseMode).includes(action.mode as MockResponseMode) || typeof action.statusCode !== 'number' || action.statusCode < 100 || action.statusCode > 599 || typeof action.body !== 'string') throw new Error(t('configTransfer.invalidMockConfig', { ruleId }));
+      if (
+        !Object.values(MockResponseMode).includes(action.mode as MockResponseMode) ||
+        typeof action.statusCode !== 'number' ||
+        action.statusCode < HTTP_STATUS_MIN ||
+        action.statusCode > HTTP_STATUS_MAX ||
+        typeof action.body !== 'string'
+      ) {
+        throw new Error(t('configTransfer.invalidMockConfig', { ruleId }));
+      }
       if (action.delivery !== undefined && !Object.values(MockResponseDelivery).includes(action.delivery as MockResponseDelivery)) throw new Error(t('configTransfer.invalidMockConfig', { ruleId }));
       /** Mock 的响应交付方式，缺省为历史的一次性交付。 */
       const delivery = (action.delivery as MockResponseDelivery | undefined) ?? MockResponseDelivery.Buffered;
@@ -320,7 +336,7 @@ function parseAction(t: TFunction, value: unknown, ruleId: string, index: number
         ? parseSseEvents(t, action.sseEvents, ruleId)
         : undefined;
       if (delivery === MockResponseDelivery.Sse) {
-        if (action.mode !== MockResponseMode.Static || action.passthrough === true || action.statusCode !== 200) throw new Error(t('configTransfer.invalidMockConfig', { ruleId }));
+        if (action.mode !== MockResponseMode.Static || action.passthrough === true || action.statusCode !== DEFAULT_MOCK_STATUS) throw new Error(t('configTransfer.invalidMockConfig', { ruleId }));
         if (action.sseEndBehavior !== undefined && !Object.values(SseEndBehavior).includes(action.sseEndBehavior as SseEndBehavior)) throw new Error(t('configTransfer.invalidMockConfig', { ruleId }));
         if (action.sseSendMode !== undefined && !Object.values(SseSendMode).includes(action.sseSendMode as SseSendMode)) throw new Error(t('configTransfer.invalidMockConfig', { ruleId }));
         /** 导入规则使用的 SSE 发送方式；旧配置缺省为自动发送。 */

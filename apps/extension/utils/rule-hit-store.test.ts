@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RuleHit } from '@req-freedom/shared';
 import {
+  MAX_TRACKED_TABS,
   RuleActionType,
   RuleHitOutcome,
   RuleHitSkipReason,
   STORAGE_KEY_RULE_HITS,
 } from '@req-freedom/shared';
-import { MAX_TRACKED_TABS } from './rule-hit';
 
 /**
  * 由 mock 与用例共享的 storage.session 假实现。

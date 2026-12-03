@@ -1,6 +1,11 @@
 import { browser } from 'wxt/browser';
-import type { SseDebugSendNextCommand, SseDebugSession } from '@req-freedom/shared';
+import type {
+  RuntimeMessage,
+  SseDebugSendNextCommand,
+  SseDebugSession,
+} from '@req-freedom/shared';
 import {
+  isPlainRecord,
   RUNTIME_MSG_LIST_SSE_SESSIONS,
   RUNTIME_MSG_SSE_SEND_NEXT,
   RUNTIME_MSG_SSE_SESSION_CHANGED,
@@ -14,10 +19,10 @@ import {
  * @returns 当前页面中的运行时会话
  */
 export async function listSseDebugSessions(tabId: number): Promise<SseDebugSession[]> {
+  /** 符合共享协议的会话列表查询消息。 */
+  const message: RuntimeMessage = { type: RUNTIME_MSG_LIST_SSE_SESSIONS };
   /** 当前标签页 bridge 返回的未知会话快照。 */
-  const sessions = await browser.tabs.sendMessage(tabId, {
-    type: RUNTIME_MSG_LIST_SSE_SESSIONS,
-  }, { frameId: 0 }) as unknown;
+  const sessions = await browser.tabs.sendMessage(tabId, message, { frameId: 0 }) as unknown;
   if (!Array.isArray(sessions)) {
     throw new Error('SSE debug session list unavailable');
   }
@@ -41,11 +46,10 @@ export async function sendNextSseDebugSession(
   tabId: number,
   input: SseDebugSendNextCommand,
 ): Promise<SseDebugSession> {
+  /** 符合共享协议的单步发送命令消息。 */
+  const message: RuntimeMessage = { type: RUNTIME_MSG_SSE_SEND_NEXT, ...input };
   /** 当前标签页 bridge 对控制命令的未知确认结果。 */
-  const rawResult = await browser.tabs.sendMessage(tabId, {
-    type: RUNTIME_MSG_SSE_SEND_NEXT,
-    ...input,
-  }, { frameId: 0 }) as unknown;
+  const rawResult = await browser.tabs.sendMessage(tabId, message, { frameId: 0 }) as unknown;
   /** 共享协议净化后的命令结果。 */
   const result = parseSseDebugCommandResult(rawResult);
   if (!result?.ok) {
@@ -65,9 +69,7 @@ export async function sendNextSseDebugSession(
 export function subscribeSseDebugSessions(listener: () => void): () => void {
   /** runtime 消息监听器。 */
   const handleMessage = (message: unknown): undefined => {
-    /** 消息的可选类型字段。 */
-    const messageType = (message as { type?: unknown } | undefined)?.type;
-    if (messageType === RUNTIME_MSG_SSE_SESSION_CHANGED) {
+    if (isPlainRecord(message) && message.type === RUNTIME_MSG_SSE_SESSION_CHANGED) {
       listener();
     }
     return undefined;

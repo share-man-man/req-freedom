@@ -1,35 +1,17 @@
 import type { RuleHit, RuleHitLog, RuleHitSummary } from '@req-freedom/shared';
 import {
+  isPlainRecord,
   LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE,
+  MAX_HITS_PER_MESSAGE,
+  MAX_METHOD_LENGTH,
+  MAX_RULE_HITS_PER_TAB,
+  MAX_RULE_ID_LENGTH,
+  MAX_URL_LENGTH,
   RuleActionType,
   RuleHitOutcome,
   RuleHitSkipReason,
   STORAGE_KEY_RULE_HITS,
 } from '@req-freedom/shared';
-
-/** 单个标签页最多保留的命中条数，超出后丢弃最早的记录。 */
-const MAX_RULE_HITS_PER_TAB = 1000;
-
-/**
- * 同时保留命中日志的标签页上限，超出后丢弃最久未更新的标签页。
- *
- * 单标签页的条数上限约束不了标签页数量，而 storage.session 的配额（约 10MB）是全局的：
- * 长时间开着大量标签页调试时镜像会逼近配额，写入失败只能静默降级。按经验的单标签页体量
- * 估算，这个上限对应数 MB 量级的镜像，留有充裕余量。
- */
-export const MAX_TRACKED_TABS = 30;
-
-/** 单条跨上下文消息最多接受的命中条数。 */
-const MAX_HITS_PER_MESSAGE = 100;
-
-/** 命中记录中业务规则 ID 的最大长度。 */
-const MAX_RULE_ID_LENGTH = 256;
-
-/** 命中记录中请求 URL 的最大长度。 */
-const MAX_URL_LENGTH = 2048;
-
-/** 命中记录中请求方法的最大长度。 */
-const MAX_METHOD_LENGTH = 16;
 
 /** 合法的业务动作类型集合，用于校验未受信任的上报。 */
 const VALID_ACTION_TYPES = new Set<string>(Object.values(RuleActionType));
@@ -197,11 +179,11 @@ export function parseHits(value: unknown, at: number): RuleHit[] {
     return [];
   }
   return value.slice(0, MAX_HITS_PER_MESSAGE).flatMap((item): RuleHit[] => {
-    if (typeof item !== 'object' || item === null) {
+    if (!isPlainRecord(item)) {
       return [];
     }
     /** 待校验的命中字段；上报的 `at` 不参与校验，记录时间以接收方为准。 */
-    const { ruleId, action, url, method, outcome, reason } = item as Record<string, unknown>;
+    const { ruleId, action, url, method, outcome, reason } = item;
     /** 兼容版本切换期间残留的旧动作标识，统一归一为最新枚举值。 */
     const normalizedAction =
       action === LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE ? RuleActionType.ModifyRequest : action;

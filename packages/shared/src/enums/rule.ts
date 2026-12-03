@@ -6,26 +6,6 @@ export enum RuleExecutionChannel {
   PagePatch = 'page-patch',
 }
 
-/** 扩展界面可持久化的明暗主题。 */
-export enum ThemeMode {
-  /** 跟随操作系统的颜色方案。 */
-  System = 'system',
-  /** 固定使用浅色主题。 */
-  Light = 'light',
-  /** 固定使用深色主题。 */
-  Dark = 'dark',
-}
-
-/** 通用异步数据加载状态。 */
-export enum LoadStatus {
-  /** 正在读取数据。 */
-  Loading = 'loading',
-  /** 数据已经成功读取。 */
-  Ready = 'ready',
-  /** 数据读取失败。 */
-  Error = 'error',
-}
-
 /** 通道内可组合的动作类型；仅用于统一规则模型与执行分发。 */
 export enum RuleActionType {
   Block = 'block',
@@ -68,9 +48,7 @@ export enum HttpMethod {
   Options = 'OPTIONS',
 }
 
-/**
- * Mock 响应生成方式
- */
+/** Mock 响应生成方式。 */
 export enum MockResponseMode {
   /** 直接返回配置中的静态响应体文本 */
   Static = 'static',
@@ -104,46 +82,6 @@ export enum SseSendMode {
   Manual = 'manual',
 }
 
-/** 手动 SSE 调试连接的客户端类型。 */
-export enum SseDebugClient {
-  /** 由 fetch ReadableStream 消费的连接。 */
-  Fetch = 'fetch',
-  /** 由 EventSource 消费的连接。 */
-  EventSource = 'event-source',
-}
-
-/** 手动 SSE 调试连接的运行状态。 */
-export enum SseDebugSessionStatus {
-  /** 响应已建立，正在等待用户发送下一条事件。 */
-  Connected = 'connected',
-  /** 全部事件已发送，响应流已正常结束。 */
-  Completed = 'completed',
-  /** 全部预设事件已发送，响应流仍保持打开并可接收自定义事件。 */
-  KeptOpen = 'kept-open',
-  /** 用户、客户端或页面生命周期已结束连接。 */
-  Closed = 'closed',
-}
-
-/** popup 发给手动 SSE 连接的事件来源。 */
-export enum SseDebugSendKind {
-  /** 按规则中预设事件的游标发送。 */
-  Preset = 'preset',
-  /** 预设事件发完并保持连接后，发送临时自定义事件。 */
-  Custom = 'custom',
-}
-
-/** 手动 SSE 命令未执行的原因。 */
-export enum SseDebugCommandFailureReason {
-  /** 找不到指定的运行时会话。 */
-  NotFound = 'not-found',
-  /** UI 携带的事件游标已经落后于运行时状态。 */
-  StaleEventIndex = 'stale-event-index',
-  /** 命令携带的事件或结束配置不合法。 */
-  InvalidCommand = 'invalid-command',
-  /** 目标页面、私有端口或会话当前不可用。 */
-  Unavailable = 'unavailable',
-}
-
 /**
  * 静态 Mock 响应体的内容类型
  *
@@ -164,9 +102,7 @@ export enum MockBodyType {
   Css = 'css',
 }
 
-/**
- * 请求体改写模式
- */
+/** 请求体改写模式。 */
 export enum RequestBodyMode {
   /** 用静态内容整体替换原请求体 */
   Replace = 'replace',
@@ -174,9 +110,7 @@ export enum RequestBodyMode {
   MergeJson = 'merge-json',
 }
 
-/**
- * 请求体内容来源
- */
+/** 请求体内容来源。 */
 export enum RequestBodySourceMode {
   /** 使用静态文本按 RequestBodyMode 规则改写 */
   Static = 'static',
@@ -184,9 +118,7 @@ export enum RequestBodySourceMode {
   Dynamic = 'dynamic',
 }
 
-/**
- * 网络限速预设
- */
+/** 网络限速预设。 */
 export enum NetworkThrottlePreset {
   /** Chrome DevTools 常用的 Fast 3G 档位 */
   Fast3G = 'fast-3g',
@@ -196,9 +128,7 @@ export enum NetworkThrottlePreset {
   Custom = 'custom',
 }
 
-/**
- * 注入代码的类型（决定以 <script> 还是 <style> 注入）
- */
+/** 注入代码的类型（决定以 <script> 还是 <style> 注入）。 */
 export enum InsertScriptCodeType {
   /** JavaScript 代码，注入后在页面上下文执行 */
   JavaScript = 'js',
@@ -206,9 +136,7 @@ export enum InsertScriptCodeType {
   Css = 'css',
 }
 
-/**
- * 注入时机（对齐内容脚本 run_at 语义）
- */
+/** 注入时机（对齐内容脚本 run_at 语义）。 */
 export enum InsertScriptTiming {
   /** 文档开始解析时注入，早于页面自身脚本 */
   DocumentStart = 'document_start',
@@ -216,9 +144,7 @@ export enum InsertScriptTiming {
   DocumentEnd = 'document_end',
 }
 
-/**
- * URL 匹配方式
- */
+/** URL 匹配方式。 */
 export enum MatchType {
   /** 包含子串 */
   Contains = 'contains',
@@ -271,9 +197,7 @@ export enum DynamicVariableName {
   RandomString = 'randomString',
 }
 
-/**
- * Header 改写的作用目标
- */
+/** Header 改写的作用目标。 */
 export enum HeaderTarget {
   /** 请求头 */
   Request = 'request',
@@ -281,9 +205,7 @@ export enum HeaderTarget {
   Response = 'response',
 }
 
-/**
- * Header 改写操作
- */
+/** Header 改写操作。 */
 export enum HeaderOperation {
   /** 设置（覆盖） */
   Set = 'set',
@@ -291,30 +213,4 @@ export enum HeaderOperation {
   Append = 'append',
   /** 移除 */
   Remove = 'remove',
-}
-
-/**
- * 一条命中记录的执行结果
- *
- * 规则匹配上了不等于动作真的发生了：浏览器的某些限制要到执行时才暴露（不透明响应读不到
- * 响应体、同步 XHR 无法承载异步处理），此时页面补丁通道一律原样放行。把这类记录与真正
- * 执行过的记录区分开，界面才能回答「规则明明匹配了，为什么没生效」。
- */
-export enum RuleHitOutcome {
-  /** 动作已实际执行 */
-  Applied = 'applied',
-  /** 规则匹配上了，但本次请求无法应用，已原样放行 */
-  Skipped = 'skipped',
-}
-
-/**
- * 动作被跳过的原因
- *
- * 都是浏览器限制导致的 fail-open，不是规则本身有问题；逐项对应界面上的一句解释。
- */
-export enum RuleHitSkipReason {
-  /** 不透明响应（no-cors / opaqueredirect）读不到响应体，无法在其之上改写 */
-  OpaqueResponse = 'opaque-response',
-  /** 同步 XHR 要求 send 返回时响应已就绪，容不下页面补丁的异步处理 */
-  SyncXhr = 'sync-xhr',
 }

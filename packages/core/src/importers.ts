@@ -1,12 +1,22 @@
 import type { Rule } from '@req-freedom/shared';
 import {
   BodyMatchType,
+  DEFAULT_MOCK_BODY_TYPE,
+  DEFAULT_MOCK_JSON_BODY,
+  DEFAULT_MOCK_RESPONSE_MODE,
+  DEFAULT_MOCK_STATUS,
+  DEFAULT_REDIRECT_URL,
+  HTTP_STATUS_MAX,
+  HTTP_STATUS_MIN,
   HttpMethod,
+  isForbiddenPageResponseHeader,
+  isPlainRecord,
   MatchType,
   MockBodyType,
-  MockResponseMode,
   RuleActionType,
   RuleExecutionChannel,
+  RuleImportErrorCode,
+  RuleImportWarningCode,
 } from '@req-freedom/shared';
 
 /** 单次导入允许处理的 HAR 最大条目数，避免超大文件阻塞扩展页。 */
@@ -14,20 +24,6 @@ const HAR_IMPORT_MAX_ENTRIES = 1000;
 
 /** 单条静态响应允许导入的最大文本字节数。 */
 const HAR_IMPORT_MAX_BODY_BYTES = 1024 * 1024;
-
-/** 导入过程可展示的稳定警告代码。 */
-export const RULE_IMPORT_WARNING = {
-  SensitiveQuery: 'sensitive-query',
-  RequestHeadersIgnored: 'request-headers-ignored',
-  BinaryBodySkipped: 'binary-body-skipped',
-  BodyTooLarge: 'body-too-large',
-  DuplicateRequest: 'duplicate-request',
-  UnsupportedEntry: 'unsupported-entry',
-} as const;
-
-/** 导入警告代码类型。 */
-export type RuleImportWarningCode =
-  (typeof RULE_IMPORT_WARNING)[keyof typeof RULE_IMPORT_WARNING];
 
 /** cURL 解析出的平台无关请求快照。 */
 export interface ImportedHttpRequest {
@@ -60,18 +56,6 @@ export interface RuleImportCandidate {
 /** cURL 转换的目标动作。 */
 export type CurlRuleTarget = RuleActionType.MockResponse | RuleActionType.Redirect;
 
-/** HAR 的普通对象形态。 */
-type UnknownRecord = Record<string, unknown>;
-
-/**
- * 判断未知值是否为普通对象。
- * @param value 待判断值
- * @returns 普通对象判断结果
- */
-function isRecord(value: unknown): value is UnknownRecord {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /**
  * 将 shell 风格的 cURL 文本切分为参数，不执行任何命令或变量展开。
  * @param input 用户粘贴的 cURL 文本
@@ -81,7 +65,7 @@ function tokenizeCurl(input: string): string[] {
   /** 去掉反斜杠换行后的命令文本。 */
   const command = input.replace(/\\\r?\n/g, ' ').trim();
   if (!command) {
-    throw new Error('curl-empty');
+    throw new Error(RuleImportErrorCode.CurlEmpty);
   }
   /** 参数列表。 */
   const tokens: string[] = [];
@@ -129,14 +113,14 @@ function tokenizeCurl(input: string): string[] {
       continue;
     }
     if ('|;&><`'.includes(character) || character === '$') {
-      throw new Error('curl-shell-syntax-unsupported');
+      throw new Error(RuleImportErrorCode.CurlShellSyntaxUnsupported);
     }
     current += character;
     started = true;
   }
 
   if (escaped || quote) {
-    throw new Error('curl-quote-unclosed');
+    throw new Error(RuleImportErrorCode.CurlQuoteUnclosed);
   }
   if (started) {
     tokens.push(current);
@@ -155,7 +139,7 @@ function parseHttpMethod(value: string): HttpMethod {
   /** 受支持的方法枚举。 */
   const method = Object.values(HttpMethod).find((item) => item === normalized);
   if (!method) {
-    throw new Error('http-method-unsupported');
+    throw new Error(RuleImportErrorCode.HttpMethodUnsupported);
   }
   return method;
 }
@@ -169,7 +153,7 @@ export function parseCurlRequest(input: string): ImportedHttpRequest {
   /** 切分后的参数。 */
   const tokens = tokenizeCurl(input);
   if (tokens[0] !== 'curl') {
-    throw new Error('curl-command-required');
+    throw new Error(RuleImportErrorCode.CurlCommandRequired);
   }
   /** 请求头映射。 */
   const headers: Record<string, string> = {};
@@ -191,7 +175,7 @@ export function parseCurlRequest(input: string): ImportedHttpRequest {
     /** 当前选项后的参数。 */
     const value = tokens[index + 1];
     if (value === undefined) {
-      throw new Error('curl-option-value-required');
+      throw new Error(RuleImportErrorCode.CurlOptionValueRequired);
     }
     return value;
   };
@@ -237,7 +221,7 @@ export function parseCurlRequest(input: string): ImportedHttpRequest {
       /** data 选项值。 */
       const value = requireNext(index);
       if (value.startsWith('@')) {
-        throw new Error('curl-file-input-unsupported');
+        throw new Error(RuleImportErrorCode.CurlFileInputUnsupported);
       }
       dataParts.push(value);
       index += 1;
@@ -253,7 +237,7 @@ export function parseCurlRequest(input: string): ImportedHttpRequest {
       continue;
     }
     if (token === '--config' || token === '-K') {
-      throw new Error('curl-config-unsupported');
+      throw new Error(RuleImportErrorCode.CurlConfigUnsupported);
     }
     if (token.startsWith('-')) {
       continue;
@@ -262,17 +246,17 @@ export function parseCurlRequest(input: string): ImportedHttpRequest {
   }
 
   if (!rawUrl) {
-    throw new Error('curl-url-required');
+    throw new Error(RuleImportErrorCode.CurlUrlRequired);
   }
   /** 解析后的绝对 URL。 */
   let url: URL;
   try {
     url = new URL(rawUrl);
   } catch {
-    throw new Error('curl-url-invalid');
+    throw new Error(RuleImportErrorCode.CurlUrlInvalid);
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error('curl-url-invalid');
+    throw new Error(RuleImportErrorCode.CurlUrlInvalid);
   }
   url.hash = '';
   if (useGet && dataParts.length > 0) {
@@ -301,7 +285,7 @@ export function parseCurlRequest(input: string): ImportedHttpRequest {
 export function createRuleFromCurl(
   request: ImportedHttpRequest,
   target: CurlRuleTarget,
-  redirectUrl = 'https://example.com/target',
+  redirectUrl = DEFAULT_REDIRECT_URL,
 ): Rule {
   /** URL 路径，用于生成可读名称。 */
   const url = new URL(request.url);
@@ -311,7 +295,7 @@ export function createRuleFromCurl(
     try {
       /** JSON 请求体。 */
       const parsed = JSON.parse(request.body) as unknown;
-      if (isRecord(parsed) && typeof parsed.operationName === 'string') {
+      if (isPlainRecord(parsed) && typeof parsed.operationName === 'string') {
         operationName = parsed.operationName;
       }
     } catch {
@@ -324,10 +308,10 @@ export function createRuleFromCurl(
       ? [{ type: RuleActionType.Redirect, redirectUrl }]
       : [{
           type: RuleActionType.MockResponse,
-          mode: MockResponseMode.Static,
-          bodyType: MockBodyType.Json,
-          statusCode: 200,
-          body: '{\n  \"code\": 0\n}',
+          mode: DEFAULT_MOCK_RESPONSE_MODE,
+          bodyType: DEFAULT_MOCK_BODY_TYPE,
+          statusCode: DEFAULT_MOCK_STATUS,
+          body: DEFAULT_MOCK_JSON_BODY,
         }];
   return {
     id: crypto.randomUUID(),
@@ -359,7 +343,7 @@ function parseHarHeaders(value: unknown): Record<string, string> {
   /** Header 映射。 */
   const headers: Record<string, string> = {};
   for (const item of value) {
-    if (!isRecord(item) || typeof item.name !== 'string' || typeof item.value !== 'string') {
+    if (!isPlainRecord(item) || typeof item.name !== 'string' || typeof item.value !== 'string') {
       continue;
     }
     /** 统一后的 Header 名。 */
@@ -414,14 +398,12 @@ function filterMockResponseHeaders(headers: Record<string, string>): Record<stri
     'connection',
     'content-encoding',
     'content-length',
-    'set-cookie',
-    'set-cookie2',
     'transfer-encoding',
   ]);
   /** 安全响应头。 */
   const result: Record<string, string> = {};
   for (const [name, value] of Object.entries(headers)) {
-    if (!blocked.has(name.toLowerCase())) {
+    if (!blocked.has(name.toLowerCase()) && !isForbiddenPageResponseHeader(name)) {
       result[name] = value;
     }
   }
@@ -439,10 +421,10 @@ export function parseHarRules(content: string): RuleImportCandidate[] {
   try {
     parsed = JSON.parse(content) as unknown;
   } catch {
-    throw new Error('har-json-invalid');
+    throw new Error(RuleImportErrorCode.HarJsonInvalid);
   }
-  if (!isRecord(parsed) || !isRecord(parsed.log) || !Array.isArray(parsed.log.entries)) {
-    throw new Error('har-structure-invalid');
+  if (!isPlainRecord(parsed) || !isPlainRecord(parsed.log) || !Array.isArray(parsed.log.entries)) {
+    throw new Error(RuleImportErrorCode.HarStructureInvalid);
   }
   /** 受最大数量限制的 HAR 条目。 */
   const entries = parsed.log.entries.slice(0, HAR_IMPORT_MAX_ENTRIES);
@@ -452,7 +434,7 @@ export function parseHarRules(content: string): RuleImportCandidate[] {
   const candidates: RuleImportCandidate[] = [];
 
   entries.forEach((entryValue, sourceIndex) => {
-    if (!isRecord(entryValue) || !isRecord(entryValue.request) || !isRecord(entryValue.response)) {
+    if (!isPlainRecord(entryValue) || !isPlainRecord(entryValue.request) || !isPlainRecord(entryValue.response)) {
       return;
     }
     /** 请求对象。 */
@@ -471,7 +453,7 @@ export function parseHarRules(content: string): RuleImportCandidate[] {
       return;
     }
     /** 响应内容对象。 */
-    const responseContent = isRecord(response.content) ? response.content : undefined;
+    const responseContent = isPlainRecord(response.content) ? response.content : undefined;
     if (!responseContent || typeof responseContent.text !== 'string') {
       return;
     }
@@ -519,14 +501,14 @@ export function parseHarRules(content: string): RuleImportCandidate[] {
       return;
     }
     /** HAR 请求体对象。 */
-    const postData = isRecord(request.postData) ? request.postData : undefined;
+    const postData = isPlainRecord(request.postData) ? request.postData : undefined;
     /** 可选 GraphQL operationName。 */
     let operationName: string | undefined;
     if (postData && typeof postData.text === 'string') {
       try {
         /** HAR 中的 JSON 请求体。 */
         const requestBody = JSON.parse(postData.text) as unknown;
-        if (isRecord(requestBody) && typeof requestBody.operationName === 'string') {
+        if (isPlainRecord(requestBody) && typeof requestBody.operationName === 'string') {
           operationName = requestBody.operationName;
         }
       } catch {
@@ -538,17 +520,19 @@ export function parseHarRules(content: string): RuleImportCandidate[] {
     /** 当前候选警告。 */
     const warnings: RuleImportWarningCode[] = [];
     if (fingerprints.has(fingerprint)) {
-      warnings.push(RULE_IMPORT_WARNING.DuplicateRequest);
+      warnings.push(RuleImportWarningCode.DuplicateRequest);
     }
     fingerprints.add(fingerprint);
     if (/[?&](?:access_token|api[_-]?key|token|signature|auth)=/i.test(requestUrl.search)) {
-      warnings.push(RULE_IMPORT_WARNING.SensitiveQuery);
+      warnings.push(RuleImportWarningCode.SensitiveQuery);
     }
     /** HAR 响应状态码。 */
     const statusCode =
-      typeof response.status === 'number' && response.status >= 100 && response.status <= 599
+      typeof response.status === 'number' &&
+      response.status >= HTTP_STATUS_MIN &&
+      response.status <= HTTP_STATUS_MAX
         ? response.status
-        : 200;
+        : DEFAULT_MOCK_STATUS;
     /** HAR 响应头。 */
     const responseHeaders = filterMockResponseHeaders(parseHarHeaders(response.headers));
     /** 用于生成规则名的路径。 */
@@ -556,7 +540,7 @@ export function parseHarRules(content: string): RuleImportCandidate[] {
     /** Mock 动作。 */
     const action: Rule['actions'][number] = {
       type: RuleActionType.MockResponse,
-      mode: MockResponseMode.Static,
+      mode: DEFAULT_MOCK_RESPONSE_MODE,
       statusCode,
       ...(typeof response.statusText === 'string' && response.statusText
         ? { statusText: response.statusText }

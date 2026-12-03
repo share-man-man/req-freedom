@@ -4,7 +4,12 @@ import { Check, ChevronLeft, ChevronRight, Download, FolderPlus, Info, Languages
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { browser } from 'wxt/browser';
-import { RuleExecutionChannel, ThemeMode } from '@req-freedom/shared';
+import {
+  FILTER_ALL,
+  RuleExecutionChannel,
+  RuleStatusFilter,
+  ThemeMode,
+} from '@req-freedom/shared';
 import { LogoMark } from '@/components/logo-mark';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -284,27 +289,6 @@ function MoreMenu({
   );
 }
 
-/** 规则状态筛选的统一取值。 */
-export const RULE_STATUS_FILTER = {
-  All: 'all',
-  Enabled: 'enabled',
-  Disabled: 'disabled',
-} as const;
-
-/** 规则状态筛选的可选取值类型。 */
-export type RuleStatusFilter = (typeof RULE_STATUS_FILTER)[keyof typeof RULE_STATUS_FILTER];
-
-/** 规则管理页的两个主视图。 */
-export const OPTIONS_VIEW = {
-  /** 规则与分组管理。 */
-  Rules: 'rules',
-  /** 请求日志（逐条命中记录）。 */
-  Logs: 'logs',
-} as const;
-
-/** 规则管理页主视图的可选取值类型。 */
-export type OptionsView = (typeof OPTIONS_VIEW)[keyof typeof OPTIONS_VIEW];
-
 interface OptionsPageHeaderProps {
   /** 全局开关状态，与 popup 顶部的开关同源。 */
   enabled: boolean;
@@ -560,10 +544,10 @@ interface RuleManagementToolbarProps {
   statusFilter: RuleStatusFilter;
   /** 状态筛选变化后的回调。 */
   onStatusFilterChange: (status: RuleStatusFilter) => void;
-  /** 执行通道筛选值，all 表示不过滤。 */
-  channelFilter: RuleExecutionChannel | 'all';
+  /** 执行通道筛选值，FILTER_ALL 表示不过滤。 */
+  channelFilter: RuleExecutionChannel | typeof FILTER_ALL;
   /** 执行通道筛选变化后的回调。 */
-  onChannelFilterChange: (channel: RuleExecutionChannel | 'all') => void;
+  onChannelFilterChange: (channel: RuleExecutionChannel | typeof FILTER_ALL) => void;
 }
 
 /**
@@ -597,17 +581,17 @@ export function RuleManagementToolbar({
             <SelectValue placeholder={t('dashboard.toolbar.statusPlaceholder')} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={RULE_STATUS_FILTER.All}>{t('dashboard.toolbar.statusAll')}</SelectItem>
-            <SelectItem value={RULE_STATUS_FILTER.Enabled}>{t('dashboard.toolbar.statusEnabled')}</SelectItem>
-            <SelectItem value={RULE_STATUS_FILTER.Disabled}>{t('dashboard.toolbar.statusDisabled')}</SelectItem>
+            <SelectItem value={RuleStatusFilter.All}>{t('dashboard.toolbar.statusAll')}</SelectItem>
+            <SelectItem value={RuleStatusFilter.Enabled}>{t('dashboard.toolbar.statusEnabled')}</SelectItem>
+            <SelectItem value={RuleStatusFilter.Disabled}>{t('dashboard.toolbar.statusDisabled')}</SelectItem>
           </SelectContent>
         </Select>
-        <Select value={channelFilter} onValueChange={(value) => onChannelFilterChange(value as RuleExecutionChannel | 'all')}>
+        <Select value={channelFilter} onValueChange={(value) => onChannelFilterChange(value as RuleExecutionChannel | typeof FILTER_ALL)}>
           <SelectTrigger className="w-40">
             <SelectValue placeholder={t('dashboard.toolbar.channelPlaceholder')} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">{t('dashboard.toolbar.channelAll')}</SelectItem>
+            <SelectItem value={FILTER_ALL}>{t('dashboard.toolbar.channelAll')}</SelectItem>
             {Object.values(RuleExecutionChannel).map((channel) => (
               <SelectItem key={channel} value={channel}>
                 {channel === RuleExecutionChannel.Dnr ? t('dashboard.toolbar.channelDnr') : t('dashboard.toolbar.channelPagePatch')}

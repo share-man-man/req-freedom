@@ -2,14 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { AlertTriangle, CheckCircle2, ChevronDown, CircleSlash, Settings2, Target } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { DnrRegistrationIssues, MockResponseAction, RuleGroup, RuleHitSummary, SseDebugSession, SseEvent } from '@req-freedom/shared';
+import type { DnrRegistrationIssues, MockResponseAction, RuleGroup, SseDebugSession, SseEvent } from '@req-freedom/shared';
 import { LoadStatus, RuleHitSkipReason } from '@req-freedom/shared';
-import {
-  RUNTIME_MSG_CLEAR_RULE_HITS,
-  RUNTIME_MSG_GET_RULE_HIT_SUMMARY,
-} from '@req-freedom/shared';
 import { collectActiveRules } from '@req-freedom/core';
 import { formatRuleMethods, getLabels } from '@/utils/labels';
+import { clearTabHits, fetchHitSummary } from '@/utils/rule-hit-client';
 import {
   createSseSendNextCommand,
   getManualSseMockAction,
@@ -115,10 +112,7 @@ export default function App() {
       }
       setActiveTabId(activeTab.id);
       /** background 合并后的两条通道命中摘要。 */
-      const summary = (await browser.runtime.sendMessage({
-        type: RUNTIME_MSG_GET_RULE_HIT_SUMMARY,
-        tabId: activeTab.id,
-      })) as RuleHitSummary | undefined;
+      const summary = await fetchHitSummary(activeTab.id);
       if (!summary) {
         setHitSummaryStatus(LoadStatus.Error);
         return;
@@ -194,10 +188,7 @@ export default function App() {
       return;
     }
     try {
-      await browser.runtime.sendMessage({
-        type: RUNTIME_MSG_CLEAR_RULE_HITS,
-        tabId: activeTabId,
-      });
+      await clearTabHits(activeTabId);
       setHitRuleIds([]);
       setSkippedRuleIds({});
       setHitsTruncated(false);

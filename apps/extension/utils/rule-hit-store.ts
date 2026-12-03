@@ -1,21 +1,22 @@
 import { browser } from 'wxt/browser';
 import type { RuleHit, RuleHitLog, RuleHitSummary, RuleHitTabSummary } from '@req-freedom/shared';
-import { STORAGE_KEY_RULE_HITS } from '@req-freedom/shared';
+import {
+  LOG_PREFIX,
+  MAX_TRACKED_TABS,
+  RULE_HIT_MIRROR_DEBOUNCE_MS,
+  STORAGE_KEY_RULE_HITS,
+} from '@req-freedom/shared';
 import {
   appendHits,
   createTabHitLog,
   getLastHitAt,
   getRuleHitsMirrorKey,
   hasAppliedHit,
-  MAX_TRACKED_TABS,
   mergeRestoredHits,
   summarizeHits,
   type TabHitLog,
 } from './rule-hit';
 import { queryAllTabs } from './scope';
-
-/** 镜像写回 storage.session 的防抖窗口。 */
-const MIRROR_DEBOUNCE_MS = 1000;
 
 /**
  * 命中日志的权威存储。
@@ -75,7 +76,7 @@ async function flushMirror(): Promise<void> {
       await browser.storage.session.set(updates);
     }
   } catch (error) {
-    console.error('[req-freedom] 写回命中日志镜像失败：', error);
+    console.error(`${LOG_PREFIX} 写回命中日志镜像失败：`, error);
   }
 }
 
@@ -88,7 +89,7 @@ async function flushMirror(): Promise<void> {
 function scheduleMirror(tabId: number): void {
   dirtyTabIds.add(tabId);
   if (mirrorTimer === undefined) {
-    mirrorTimer = setTimeout(() => void flushMirror(), MIRROR_DEBOUNCE_MS);
+    mirrorTimer = setTimeout(() => void flushMirror(), RULE_HIT_MIRROR_DEBOUNCE_MS);
   }
 }
 
@@ -256,7 +257,7 @@ async function queryLiveTabIds(): Promise<Set<number> | undefined> {
     const tabs = await queryAllTabs();
     return new Set(tabs.flatMap((tab) => (tab.id === undefined ? [] : [tab.id])));
   } catch (error) {
-    console.error('[req-freedom] 查询存活标签页失败，本轮跳过孤儿日志回收：', error);
+    console.error(`${LOG_PREFIX} 查询存活标签页失败，本轮跳过孤儿日志回收：`, error);
     return undefined;
   }
 }
@@ -305,7 +306,7 @@ export async function restoreHits(): Promise<void> {
     reorderByRecency();
     evictOverflow();
   } catch (error) {
-    console.error('[req-freedom] 恢复命中日志镜像失败：', error);
+    console.error(`${LOG_PREFIX} 恢复命中日志镜像失败：`, error);
   } finally {
     // 恢复结束后镜像不会再被读回，登记随即失效；失败路径同样置位，避免登记无界增长。
     restoreSettled = true;

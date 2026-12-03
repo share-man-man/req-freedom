@@ -1,9 +1,6 @@
 import type { MockResponseAction, SseEvent } from '@req-freedom/shared';
 import { DEFAULT_SSE_EVENT_DELAY_MS, SseEndBehavior } from '@req-freedom/shared';
 
-/** SSE 响应必须使用的 MIME 类型。 */
-export const SSE_CONTENT_TYPE = 'text/event-stream; charset=utf-8';
-
 /** SSE 协议中可被导入为事件配置的字段名。 */
 const SSE_IMPORT_FIELDS = new Set(['event', 'data', 'id', 'retry']);
 
