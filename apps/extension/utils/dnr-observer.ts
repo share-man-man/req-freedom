@@ -1,8 +1,7 @@
 import { browser } from 'wxt/browser';
 import type { RuleHit } from '@req-freedom/shared';
-import { findMatchedRules, isRuleScoped } from '@req-freedom/core';
+import { createAppliedHit, findMatchedRules, isRuleScoped } from '@req-freedom/core';
 import { getActiveDnrRules, type ActiveDnrRuleSnapshot } from './active-rules-cache';
-import { createAppliedHit } from './rule-hit';
 
 /** 逐请求匹配所需的最小请求信息，便于把匹配逻辑与浏览器类型解耦。 */
 export interface ObservedRequest {

@@ -1,5 +1,11 @@
 import { browser } from 'wxt/browser';
-import { migrateRuleGroups } from '@req-freedom/core';
+import {
+  createTabHitLog,
+  getRuleHitsMirrorKey,
+  migrateRuleGroups,
+  summarizeHits,
+  type TabHitLog,
+} from '@req-freedom/core';
 import type {
   DnrRegistrationIssues,
   RuleGroup,
@@ -7,7 +13,6 @@ import type {
   RuleHitLog,
   RuleHitSummary,
 } from '@req-freedom/shared';
-import { createTabHitLog, getRuleHitsMirrorKey, summarizeHits, type TabHitLog } from './rule-hit';
 import {
   isPlainRecord,
   STORAGE_KEY_DNR_ISSUES,

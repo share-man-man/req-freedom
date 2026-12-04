@@ -32,8 +32,7 @@ import {
   STORAGE_KEY_ENABLED,
   STORAGE_KEY_GROUPS,
 } from '@req-freedom/shared';
-import { collectActiveRules, filterRulesByScope } from '@req-freedom/core';
-import { parseHits } from '@/utils/rule-hit';
+import { collectActiveRules, filterRulesByScope, parseHits } from '@req-freedom/core';
 import { createRuntimeId } from '@/utils/runtime-id';
 import { getEnabled, getGroups } from '@/utils/storage';
 

@@ -4,8 +4,8 @@ import { ChevronLeft, CircleSlash, ListFilter, RotateCcw, ScrollText, Target, Tr
 import { useTranslation } from 'react-i18next';
 import type { RuleGroup, RuleHit, RuleHitLog, RuleHitTabSummary } from '@req-freedom/shared';
 import { FILTER_ALL, LoadStatus, RuleActionType, RuleHitOutcome } from '@req-freedom/shared';
+import { createTabHitLog } from '@req-freedom/core';
 import { getLabels } from '@/utils/labels';
-import { createTabHitLog } from '@/utils/rule-hit';
 import { clearTabHits, fetchHitLog, fetchHitTabSummaries } from '@/utils/rule-hit-client';
 import {
   countHitsByRule,

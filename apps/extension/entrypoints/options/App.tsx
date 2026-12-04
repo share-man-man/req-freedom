@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, ChevronDown, Copy, FolderPlus, GripVertical, LayoutTemplate, Pencil, Plus, Terminal, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { isAllUrlsRule } from '@req-freedom/core';
+import {
+  createConfigurationExport,
+  getConfigurationExportFileName,
+  isAllUrlsRule,
+} from '@req-freedom/core';
 import type { TFunction } from 'i18next';
 import {
   DndContext,
@@ -58,11 +62,7 @@ import {
   type ConfigurationHistoryStatus,
 } from '@/utils/configuration-history';
 import { fetchHitTabSummaries, sumHitRecords } from '@/utils/rule-hit-client';
-import {
-  createConfigurationExport,
-  getConfigurationExportFileName,
-  parseConfigurationExport,
-} from '@/utils/config-transfer';
+import { parseConfigurationExport } from '@/utils/config-transfer';
 import { createRuleGroup, createSampleRule, duplicateRule, instantiateRuleTemplate } from '@/utils/factories';
 import { formatRuleMethods, getLabels } from '@/utils/labels';
 import type { RuleTemplate } from '@/utils/templates';

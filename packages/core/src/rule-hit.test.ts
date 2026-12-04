@@ -55,12 +55,14 @@ describe('rule-hit', () => {
   });
 
   it('未超出上限时不标记截断', () => {
+    /** 未达到上限的日志。 */
     const log = appendHits(createTabHitLog(), [hit('a'), hit('b')], 3);
 
     expect(log.truncated).toBe(false);
   });
 
   it('摘要按规则去重并保持首次命中顺序', () => {
+    /** 包含重复命中的日志。 */
     const log = appendHits(createTabHitLog(), [hit('b'), hit('a'), hit('b')]);
 
     expect(collectHitRuleIds(log.hits)).toEqual(['b', 'a']);
@@ -77,6 +79,7 @@ describe('rule-hit', () => {
   });
 
   it('未应用的记录不算命中，单列为跳过并带上原因', () => {
+    /** 仅包含跳过记录的日志。 */
     const log = appendHits(createTabHitLog(), [
       skipped('a', RuleHitSkipReason.OpaqueResponse),
       skipped('b', RuleHitSkipReason.SyncXhr),
@@ -93,7 +96,7 @@ describe('rule-hit', () => {
   });
 
   it('同一规则既生效过又被跳过时只算生效', () => {
-    // 界面上一条规则只有一个状态位，「它确实生效过」是更重要的事实。
+    /** 同一规则先跳过后生效的日志。 */
     const log = appendHits(createTabHitLog(), [skipped('a'), hit('a')]);
 
     expect(summarizeHits(log)).toEqual({
@@ -129,10 +132,8 @@ describe('rule-hit', () => {
       { ...valid, ruleId: '' },
       { ...valid, ruleId: 'b', action: 'not-a-real-action' },
       { ...valid, ruleId: 'd', url: 'x'.repeat(4096) },
-      // 结果字段缺失或取值未知
       { ruleId: 'e', action: RuleActionType.Block, url: 'https://x/', method: 'GET' },
       { ...valid, ruleId: 'f', outcome: 'not-a-real-outcome' },
-      // 跳过必须带合法原因，否则界面无从解释
       { ...valid, ruleId: 'g', outcome: RuleHitOutcome.Skipped },
       { ...valid, ruleId: 'h', outcome: RuleHitOutcome.Skipped, reason: 'not-a-real-reason' },
       'not-an-object',
@@ -141,7 +142,7 @@ describe('rule-hit', () => {
   });
 
   it('记录时间取接收时刻，不采信页面上报的值', () => {
-    /** 谎报了一个远期时间的上报：它会让该标签页在活跃度排序里永远排在最前。 */
+    /** 谎报了一个远期时间的上报。 */
     const forged = {
       ruleId: 'a',
       action: RuleActionType.Block,

@@ -168,8 +168,7 @@ describe('resolvePagePlan', () => {
   });
 
   it('Mock 的命中与计划分开返回，等执行处确认结果后再上报', () => {
-    // 「基于真实响应」的 Mock 遇到不透明响应时读不到 body，只能原样放行；
-    // 若随计划一起上报，就会宣称一次并未发生的改写。
+    /** 基于真实响应 Mock 的执行计划。 */
     const plan = resolvePagePlan([PASSTHROUGH_MOCK], 'https://x/api', 'GET', 1);
 
     expect(plan.hits).toEqual([]);
@@ -229,7 +228,6 @@ describe('resolveSyncXhrSkippedHits', () => {
     };
 
     expect(resolveSyncXhrSkippedHits([bodyMatched], 'https://x/api', 'POST', 1)).toEqual([]);
-    // 同一批里不带请求体条件的规则照常上报
     expect(
       resolveSyncXhrSkippedHits([bodyMatched, DELAY], 'https://x/api', 'POST', 1).map(
         (hit) => hit.ruleId,
@@ -242,7 +240,6 @@ describe('resolveSyncXhrSkippedHits', () => {
   });
 
   it('沿用执行计划的取舍：GET 下不上报仅改请求体，但上报改请求头', () => {
-    // 同步 XHR 即便放行，GET 也不会带请求体，报一条「未应用的改请求体」只会误导；但改请求头确实被跳过
     expect(resolveSyncXhrSkippedHits([MODIFY_BODY], 'https://x/api', 'GET', 1)).toEqual([]);
     expect(
       resolveSyncXhrSkippedHits([MODIFY_HEADERS], 'https://x/api', 'GET', 1).map((hit) => hit.ruleId),
@@ -257,6 +254,7 @@ describe('toSkippedHit', () => {
   it('保留原记录并改写为带原因的跳过', () => {
     /** 仅限速的执行计划。 */
     const plan = resolvePagePlan([DELAY], 'https://x/api', 'GET', 7);
+    /** 计划中的首条命中记录。 */
     const [hit] = plan.hits;
 
     expect(toSkippedHit(hit!, RuleHitSkipReason.SyncXhr)).toEqual({

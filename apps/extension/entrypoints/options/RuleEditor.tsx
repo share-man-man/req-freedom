@@ -5,7 +5,21 @@ import type { ReactNode, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { BodyMatcher, RequestBodyModification, Rule, RuleAction, RuleScope, ScopeTarget, SseEvent } from '@req-freedom/shared';
-import { isAllUrlsRule, matchUrl } from '@req-freedom/core';
+import {
+  actionFieldKey,
+  createActionValues,
+  createDefaultRequestBody,
+  getActionChannel,
+  hasBodylessMethod,
+  hasModifyRequestBody,
+  isAllUrlsRule,
+  isExclusiveDnrAction,
+  matchUrl,
+  normalizeRuleDraft,
+  parseSseEventStream,
+  ruleRequiresRegexCapturing,
+  tryParseJson,
+} from '@req-freedom/core';
 import {
   ALL_URLS_PATTERN,
   BODY_HTTP_METHODS,
@@ -13,20 +27,11 @@ import {
   DEFAULT_DYNAMIC_MOCK_FUNCTION_CODE,
   DEFAULT_DYNAMIC_REQUEST_BODY_FUNCTION_CODE,
   DEFAULT_MOCK_BODY_TYPE,
-  DEFAULT_MOCK_JSON_BODY,
   DEFAULT_MOCK_RESPONSE_DELIVERY,
-  DEFAULT_MOCK_RESPONSE_MODE,
   DEFAULT_MOCK_STATUS,
-  DEFAULT_NETWORK_THROTTLE_PRESET,
   DEFAULT_PASSTHROUGH_MOCK_FUNCTION_CODE,
-  DEFAULT_REDIRECT_URL,
-  DEFAULT_REQUEST_BODY_SOURCE_MODE,
   DNR_ACTION_TYPES,
   EXCLUSIVE_DNR_ACTION_TYPES,
-  HeaderOperation,
-  HeaderTarget,
-  HTTP_STATUS_MAX,
-  HTTP_STATUS_MIN,
   HttpMethod,
   InsertScriptCodeType,
   InsertScriptTiming,
@@ -66,8 +71,8 @@ import PageRequestHeadersEditor from './PageRequestHeadersEditor';
 import { getLabels } from '@/utils/labels';
 import { toDnrCondition } from '@/utils/dnr';
 import { matchDnrCondition } from '@/utils/dnr-match';
+import { validateRuleForSave, validateRulePattern, type ValidationError } from '@/utils/rule-validation';
 import { queryAllTabs } from '@/utils/scope';
-import { parseSseEventStream } from '@/utils/sse';
 
 /** 供所属分组下拉选择的分组简要信息。 */
 export interface GroupOption { id: string; name: string; }
@@ -174,17 +179,6 @@ function getActionGroups(t: TFunction): ReadonlyArray<{
       note: t('ruleEditor.actionGroup.pagePatch.note'),
     },
   ];
-}
-
-/**
- * 按动作类型解析其工作台页签。
- * @param type 动作类型
- * @returns 动作所属的工作台页签
- */
-function getActionGroupId(type: RuleActionType): RuleExecutionChannel {
-  return DNR_ACTION_TYPES.includes(type as (typeof DNR_ACTION_TYPES)[number])
-    ? RuleExecutionChannel.Dnr
-    : RuleExecutionChannel.PagePatch;
 }
 
 /** 一次规则命中测试的结果。 */
@@ -301,334 +295,6 @@ function Field({ label, children, error, innerRef }: FieldProps) {
   return <div ref={innerRef} className="grid grid-cols-[80px_minmax(0,1fr)] items-start gap-4"><Label className={`flex h-9 items-center ${error ? 'text-destructive' : 'text-muted-foreground'}`}>{label}</Label><div className="min-w-0">{children}{error && <p className="mt-1 text-xs text-destructive">{error}</p>}</div></div>;
 }
 
-/**
- * 判断方法列表是否包含不允许携带请求体的方法（空数组表示全部方法，默认包含 GET / HEAD）。
- * @param methods 规则当前选择的 HTTP 方法
- * @returns 包含无请求体方法时返回 true
- */
-function hasBodylessMethod(methods: readonly HttpMethod[]): boolean {
-  return methods.length === 0 || methods.includes(HttpMethod.Get) || methods.includes(HttpMethod.Head);
-}
-
-/**
- * 判断动作列表中是否存在开启了「改写请求体」的请求改写动作。
- * @param actions 规则动作列表
- * @returns 需要改写请求体时返回 true
- */
-function hasModifyRequestBody(actions: readonly RuleAction[]): boolean {
-  return actions.some(
-    (action) => action.type === RuleActionType.ModifyRequest && action.body !== undefined,
-  );
-}
-
-/**
- * 创建请求体改写的默认草稿。
- * @returns 预填示例的请求体改写配置
- */
-function createDefaultRequestBody(): RequestBodyModification {
-  return {
-    sourceMode: DEFAULT_REQUEST_BODY_SOURCE_MODE,
-    mode: RequestBodyMode.MergeJson,
-    content: '{\n  "injectedBy": "req-freedom"\n}',
-    functionCode: DEFAULT_DYNAMIC_REQUEST_BODY_FUNCTION_CODE,
-  };
-}
-
-/**
- * 创建动作默认值。
- * @param type 动作类型
- * @returns 对应的动作草稿
- */
-function createAction(type: RuleActionType): RuleAction {
-  /** 默认限速档位对应的固定参数。 */
-  const defaultPresetSettings = NETWORK_THROTTLE_PRESET_SETTINGS[DEFAULT_NETWORK_THROTTLE_PRESET];
-  switch (type) {
-    case RuleActionType.Block: return { type };
-    case RuleActionType.Redirect: return { type, redirectUrl: DEFAULT_REDIRECT_URL };
-    case RuleActionType.InjectParams: return { type, params: { debug: '1' } };
-    case RuleActionType.ModifyHeaders: return { type, headers: [{ target: HeaderTarget.Request, operation: HeaderOperation.Set, header: 'X-Req-Freedom', value: '1' }] };
-    case RuleActionType.MockResponse: return { type, mode: DEFAULT_MOCK_RESPONSE_MODE, delivery: DEFAULT_MOCK_RESPONSE_DELIVERY, bodyType: DEFAULT_MOCK_BODY_TYPE, statusCode: DEFAULT_MOCK_STATUS, body: DEFAULT_MOCK_JSON_BODY, functionCode: DEFAULT_DYNAMIC_MOCK_FUNCTION_CODE };
-    case RuleActionType.Delay: return { type, throttlePreset: DEFAULT_NETWORK_THROTTLE_PRESET, ...defaultPresetSettings };
-    case RuleActionType.ModifyRequest: return { type, headers: [{ operation: HeaderOperation.Set, header: 'X-Req-Freedom', value: '1' }] };
-    case RuleActionType.InsertScript: return { type, codeType: InsertScriptCodeType.JavaScript, timing: InsertScriptTiming.DocumentEnd, code: "console.log('injected by req-freedom');" };
-  }
-}
-
-/**
- * 构建全量动作表单值表：以各类动作默认配置打底，并用规则已有动作覆盖。
- * @param actions 规则当前的动作列表
- * @returns 以动作类型为键的完整动作表单值映射
- */
-export function createActionValues(actions: readonly RuleAction[]): Record<RuleActionType, RuleAction> {
-  /** 全部动作类型的默认表单值表。 */
-  const values = Object.fromEntries(
-    Object.values(RuleActionType).map((type) => [type, createAction(type)]),
-  ) as Record<RuleActionType, RuleAction>;
-  for (const action of actions) {
-    values[action.type] = structuredClone(action);
-  }
-  return values;
-}
-
-/**
- * 判断字符串是否为带 http/https 协议的绝对 URL。
- *
- * DNR 的 redirect.url 只接受绝对地址，相对路径会导致整批规则被 Chrome 拒绝。
- * @param value 待判断的字符串
- * @returns 是绝对 http(s) URL 时返回 true
- */
-function isAbsoluteHttpUrl(value: string): boolean {
-  try {
-    /** 解析后的 URL 对象，非绝对地址会抛错。 */
-    const url = new URL(value);
-    return url.protocol === 'http:' || url.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
-/**
- * 校验完全相等匹配的完整 HTTP(S) URL，避免 URL 构造器自动补正缺失斜杠或吞掉空白。
- * @param value 已移除首尾空白的匹配内容
- * @returns 是否具有显式协议、主机和合法 URL 结构
- */
-function isExactMatchUrl(value: string): boolean {
-  return /^https?:\/\/[^/?#]+(?:[/?#]|$)/i.test(value)
-    && !/[\s\\]/.test(value)
-    && isAbsoluteHttpUrl(value);
-}
-
-/**
- * 判断字符串是否为合法 JSON。
- * @param value 待判断的字符串
- * @returns 能被 JSON.parse 解析时返回 true
- */
-function isValidJson(value: string): boolean {
-  try {
-    JSON.parse(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** 校验错误：定位到具体表单项的锚点 key 与提示文案。 */
-export interface ValidationError {
-  /** 出错字段的锚点 key，用于标红与滚动定位。'actions' / 'name' / 'pattern' / 'methods' 或 `action:<类型>`。 */
-  field: string;
-  /** 展示给用户的错误说明。 */
-  message: string;
-}
-
-/**
- * 生成动作卡片的错误锚点 key。
- * @param type 动作类型
- * @returns 与 ActionEditor 注册 ref 一致的 key
- */
-function actionFieldKey(type: RuleActionType): string {
-  return `action:${type}`;
-}
-
-/**
- * 仅校验 URL 匹配内容，避免其他未填写字段遮挡输入期间的提示。
- * @param t 当前语言下的翻译函数
- * @param rule 当前规则草稿
- * @returns 匹配内容的同步错误，没有错误时为 null
- */
-function getPatternIssue(t: TFunction, rule: Rule): string | null {
-  /** 与保存时保持一致的匹配内容。 */
-  const pattern = rule.pattern.trim();
-  if (!pattern) return t('ruleEditor.validation.patternRequired');
-  if (rule.matchType === MatchType.Equals && !isExactMatchUrl(pattern)) return t('ruleEditor.validation.patternUrlAbsolute');
-  if (rule.matchType === MatchType.Regex) {
-    try { new RegExp(pattern); } catch { return t('ruleEditor.validation.patternRegexInvalid'); }
-  }
-  return null;
-}
-
-/**
- * 校验规则草稿。
- * @param t 当前语言下的翻译函数
- * @param rule 待保存的规则
- * @returns 首个校验错误（含定位字段），合法时为 null
- */
-export function validateRule(t: TFunction, rule: Rule): ValidationError | null {
-  if (rule.actions.length === 0) return { field: 'actions', message: t('ruleEditor.validation.actionsRequired') };
-  if (!rule.name.trim()) return { field: 'name', message: t('ruleEditor.validation.nameRequired') };
-  /** 输入提示与最终提交共用的匹配内容校验。 */
-  const patternIssue = getPatternIssue(t, rule);
-  if (patternIssue) return { field: 'pattern', message: patternIssue };
-  if (!(isAllUrlsRule(rule) && rule.methods.length === 0) && hasBodylessMethod(rule.methods) && hasModifyRequestBody(rule.actions)) return { field: 'methods', message: t('ruleEditor.validation.bodyMethodsRequired') };
-  if (rule.bodyMatch !== undefined) {
-    if (!rule.bodyMatch.value.trim()) return { field: 'bodyMatch', message: t('ruleEditor.validation.bodyMatchValueRequired') };
-    if (rule.bodyMatch.type === BodyMatchType.Regex) { try { new RegExp(rule.bodyMatch.value); } catch { return { field: 'bodyMatch', message: t('ruleEditor.validation.bodyMatchRegexInvalid') }; } }
-  }
-  // 作用域限定了范围（非全部标签页）时，必须至少选中一个目标对象，否则规则永远命不中
-  if (rule.scope !== undefined && rule.scope.type !== RuleScopeType.AllTabs && rule.scope.targets.length === 0) {
-    /** 作用域名词（不带「指定」前缀），用于拼接成「请至少选择一个 X」。 */
-    const scopeNounKey =
-      rule.scope.type === RuleScopeType.Tab ? 'ruleEditor.validation.scopeNoun.tab'
-      : rule.scope.type === RuleScopeType.Window ? 'ruleEditor.validation.scopeNoun.window'
-      : 'ruleEditor.validation.scopeNoun.tabGroup';
-    return { field: 'scope', message: t('ruleEditor.validation.scopeTargetRequired', { scopeNoun: t(scopeNounKey) }) };
-  }
-  /** 当前选择的 DNR 路由动作数量。 */
-  const exclusiveDnrCount = rule.actions.filter((action) => EXCLUSIVE_DNR_ACTION_TYPES.includes(action.type as (typeof EXCLUSIVE_DNR_ACTION_TYPES)[number])).length;
-  if (exclusiveDnrCount > 1) return { field: 'actions', message: t('ruleEditor.validation.exclusiveDnrActions') };
-  for (const action of rule.actions) {
-    if (action.type === RuleActionType.Redirect) {
-      if (!action.redirectUrl.trim()) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.redirectUrlRequired') };
-      // 正则匹配可用 \1 等捕获组动态拼装目标，无法静态判定为合法 URL，此处放行
-      if (rule.matchType !== MatchType.Regex && !isAbsoluteHttpUrl(action.redirectUrl)) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.redirectUrlAbsolute') };
-    }
-    if (action.type === RuleActionType.InsertScript && !action.code.trim()) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.insertScriptCodeRequired') };
-    if (action.type === RuleActionType.MockResponse) {
-      if (action.statusCode < HTTP_STATUS_MIN || action.statusCode > HTTP_STATUS_MAX) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.mockStatusCodeRange') };
-      if (action.delivery === MockResponseDelivery.Sse && (!action.sseEvents || action.sseEvents.length === 0)) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.sseEventsRequired') };
-      // 扩展页禁用 eval，无法在保存时静态执行/编译校验动态函数；以完整命名函数模板降低写错概率，运行期错误由运行时兜底
-      if (action.mode === MockResponseMode.Dynamic && !action.functionCode?.trim()) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.dynamicMockFunctionRequired') };
-    }
-    if (action.type === RuleActionType.ModifyRequest) {
-      /** 请求改写中的请求头列表。 */
-      const headers = action.headers ?? [];
-      if (headers.some((item) => !item.header.trim())) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.requestHeaderNameRequired') };
-      if (headers.length === 0 && action.body === undefined) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.modifyRequestEmpty') };
-      if (action.body) {
-        if (action.body.sourceMode === RequestBodySourceMode.Static && !action.body.content.trim()) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.requestBodyContentRequired') };
-        if (action.body.sourceMode === RequestBodySourceMode.Dynamic && !action.body.functionCode?.trim()) return { field: actionFieldKey(action.type), message: t('ruleEditor.validation.requestBodyFunctionRequired') };
-      }
-    }
-  }
-  return null;
-}
-
-/**
- * 询问浏览器是否支持待保存的网络层正则。
- * @param t 当前语言下的翻译函数
- * @param rule 已归一化的规则草稿
- * @returns 浏览器明确拒绝时的错误；支持、不适用或 API 不可用时为 null
- */
-async function getDnrRegexIssue(t: TFunction, rule: Rule): Promise<string | null> {
-  if (rule.channel !== RuleExecutionChannel.Dnr || rule.matchType !== MatchType.Regex || !rule.pattern) return null;
-  try {
-    /** 与规则注册保持一致的浏览器校验结果。 */
-    const result = await browser.declarativeNetRequest.isRegexSupported({
-      regex: rule.pattern,
-      isCaseSensitive: false,
-      requireCapturing: rule.actions.some((action) => action.type === RuleActionType.Redirect && /\\[1-9]/.test(action.redirectUrl)),
-    });
-    return result.isSupported ? null : t(result.reason === 'memoryLimitExceeded'
-      ? 'ruleEditor.dnrRegex.memoryLimitExceeded'
-      : 'ruleEditor.dnrRegex.syntaxError');
-  } catch {
-    // 浏览器缺少 API 或查询失败不等于拒绝该正则，沿用实际注册时的错误反馈。
-    return null;
-  }
-}
-
-/**
- * 输入期间与最终提交共用的匹配内容校验，包含网络层正则兼容性检查。
- * @param t 当前语言下的翻译函数
- * @param rule 当前规则草稿，匹配内容会按保存规则 trim
- * @returns 匹配内容的错误，不校验名称和动作等其他字段
- */
-export async function validateRulePattern(t: TFunction, rule: Rule): Promise<ValidationError | null> {
-  /** 本次匹配内容的同步或浏览器校验结果。 */
-  const issue = getPatternIssue(t, rule) ?? await getDnrRegexIssue(t, { ...rule, pattern: rule.pattern.trim() });
-  return issue ? { field: 'pattern', message: issue } : null;
-}
-
-/**
- * 单条与批量提交共用的最终校验，直接检查本次草稿，不复用输入期间的异步提示。
- * @param t 当前语言下的翻译函数
- * @param rule 已归一化的待保存规则
- * @returns 首个同步或浏览器校验错误
- */
-export async function validateRuleForSave(t: TFunction, rule: Rule): Promise<ValidationError | null> {
-  /** 基础表单校验结果。 */
-  const validation = validateRule(t, rule);
-  if (validation) return validation;
-  return validateRulePattern(t, rule);
-}
-
-/**
- * 清理键值表中的名称，保留值的原始空白。
- * @param values 参数或响应头键值表
- * @returns 去掉空名称和名称首尾空白的副本
- */
-function normalizeRecordNames(values: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(values)
-    .filter(([name]) => name.trim())
-    .map(([name, value]) => [name.trim(), value]));
-}
-
-/**
- * 清理动作中的地址和名称字段，保留请求和响应的原始数据。
- * @param action 待保存的动作
- * @returns 归一化动作
- */
-function normalizeActionDraft(action: RuleAction): RuleAction {
-  switch (action.type) {
-    case RuleActionType.Redirect:
-      return { ...action, redirectUrl: action.redirectUrl.trim() };
-    case RuleActionType.InjectParams:
-      return { ...action, params: normalizeRecordNames(action.params) };
-    case RuleActionType.ModifyHeaders:
-      return { ...action, headers: action.headers.map((header) => ({ ...header, header: header.header.trim() })) };
-    case RuleActionType.MockResponse: {
-      if (!action.responseHeaders) return action;
-      /** 清理空名称与首尾空白后的响应头表。 */
-      const normalizedHeaders = normalizeRecordNames(action.responseHeaders);
-      if (Object.keys(normalizedHeaders).length > 0) {
-        return { ...action, responseHeaders: normalizedHeaders };
-      }
-      /** 省略空响应头映射后的动作副本。 */
-      const { responseHeaders: _unused, ...rest } = action;
-      return rest;
-    }
-    case RuleActionType.ModifyRequest: {
-      /** 清理请求头名称首尾空白后的列表。 */
-      const headers = action.headers?.map((header) => ({ ...header, header: header.header.trim() }));
-      return {
-        type: action.type,
-        ...(headers && headers.length > 0 ? { headers } : {}),
-        ...(action.body ? { body: action.body } : {}),
-      };
-    }
-    default:
-      return action;
-  }
-}
-
-/**
- * 保存前清理名称与地址的首尾空白，并剥离不适用于当前动作组合的隐藏条件。
- * @param rule 待归一化规则
- * @returns 可安全校验和落库的规则副本
- */
-export function normalizeRuleDraft(rule: Rule): Rule {
-  /** 待归一化的规则副本。 */
-  const normalized = {
-    ...rule,
-    name: rule.name.trim(),
-    pattern: rule.pattern.trim(),
-    actions: rule.actions.map(normalizeActionDraft),
-    ...(rule.bodyMatch?.type === BodyMatchType.GraphQlOperation
-      ? { bodyMatch: { ...rule.bodyMatch, value: rule.bodyMatch.value.trim() } }
-      : {}),
-  };
-  /** 当前动作组合是否支持请求体匹配。 */
-  const supportsBodyMatch =
-    rule.channel === RuleExecutionChannel.PagePatch &&
-    !rule.actions.some((action) => action.type === RuleActionType.InsertScript);
-  if (!supportsBodyMatch) {
-    delete normalized.bodyMatch;
-  }
-  if (normalized.scope?.type === RuleScopeType.AllTabs) {
-    delete normalized.scope;
-  }
-  return normalized;
-}
-
 /** 匹配内容输入的校验去抖时长（毫秒），避免连续输入时频繁报错。 */
 const PATTERN_VALIDATION_DEBOUNCE_MS = 400;
 
@@ -646,7 +312,7 @@ function usePatternValidation(t: TFunction, draft: Rule) {
   /** 失焦时需要立即检查的输入标识。 */
   const [immediateKey, setImmediateKey] = useState<string | null>(null);
   /** 重定向目标引用捕获组时，需要同步重新检查浏览器的捕获支持。 */
-  const requireCapturing = draft.actions.some((action) => action.type === RuleActionType.Redirect && /\\[1-9]/.test(action.redirectUrl));
+  const requireCapturing = ruleRequiresRegexCapturing(draft);
   /** 影响匹配内容校验的字段标识，避免动作正文等无关变化重复触发检查。 */
   const key = JSON.stringify([draft.pattern.trim(), draft.matchType, draft.channel, requireCapturing]);
   useEffect(() => {
@@ -763,7 +429,7 @@ export default function RuleEditor({
         /** 出错动作类型。 */
         const erroredType = externalError.field.slice('action:'.length) as RuleActionType;
         setFocusedActionType(erroredType);
-        setChannelTab(getActionGroupId(erroredType));
+        setChannelTab(getActionChannel(erroredType));
       }
     }
   }, [externalError]);
@@ -853,7 +519,7 @@ export default function RuleEditor({
    */
   const toggleAction = (type: RuleActionType): void => {
     /** 该动作所属的执行通道。 */
-    const channel = getActionGroupId(type);
+    const channel = getActionChannel(type);
     /** 当前动作是否已勾选。 */
     const active = selectedActionTypes.includes(type);
     if (active) {
@@ -884,8 +550,8 @@ export default function RuleEditor({
       return;
     }
     /** 新的勾选动作类型集合。 */
-    const nextTypes = EXCLUSIVE_DNR_ACTION_TYPES.includes(type as (typeof EXCLUSIVE_DNR_ACTION_TYPES)[number])
-      ? [...compatibleTypes.filter((item) => !EXCLUSIVE_DNR_ACTION_TYPES.includes(item as (typeof EXCLUSIVE_DNR_ACTION_TYPES)[number])), type]
+    const nextTypes = isExclusiveDnrAction(type)
+      ? [...compatibleTypes.filter((item) => !isExclusiveDnrAction(item)), type]
       : [...compatibleTypes, type];
     setBaseDraft({ ...baseDraft, methods });
     setSelectedActionTypes(nextTypes);
@@ -921,7 +587,7 @@ export default function RuleEditor({
           /** 出错动作的类型。 */
           const erroredType = validation.field.slice('action:'.length) as RuleActionType;
           setFocusedActionType(erroredType);
-          setChannelTab(getActionGroupId(erroredType));
+          setChannelTab(getActionChannel(erroredType));
         }
         // 等标红渲染后再滚动定位到出错项，居中显示便于用户立即看到
         requestAnimationFrame(() => fieldRefs.current[validation.field]?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
@@ -1644,7 +1310,7 @@ function MockActionEditor({ action, disabled = false, onChange }: { action: Extr
   /** 静态模式的响应体类型（缺省 JSON，兼容旧数据）。 */
   const bodyType = action.bodyType ?? DEFAULT_MOCK_BODY_TYPE;
   /** 仅在 JSON 类型下才把「非合法 JSON」当作提示——其他类型本就允许任意文本。 */
-  const invalidJsonBody = isStatic && bodyType === MockBodyType.Json && action.body.trim().length > 0 && !isValidJson(action.body);
+  const invalidJsonBody = isStatic && bodyType === MockBodyType.Json && action.body.trim().length > 0 && !tryParseJson(action.body).ok;
   /** 编辑器高亮语言：动态模式为 JS；静态模式按响应体类型映射（HTML/XML/文本回退纯文本）。 */
   const editorLanguage: CodeEditorLanguage = isStatic ? MOCK_BODY_TYPE_EDITOR_LANGUAGE[bodyType] : 'javascript';
   /** 是否已开启「基于真实响应」：状态码沿用真实响应，自定义响应头会叠加到真实响应头上。 */

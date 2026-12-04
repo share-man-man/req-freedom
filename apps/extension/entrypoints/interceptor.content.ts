@@ -51,37 +51,36 @@ import {
 } from '@req-freedom/shared';
 import {
   applyRequestHeaderModifications,
+  createAppliedHit,
   filterActionsByType,
   filterRulesByBody,
   filterRulesByChannel,
   findMatchedRules,
   getNetworkRequestDelayMs,
   getNetworkThrottleSettings,
+  getSseEventCount,
   getTransferDurationMs,
   headerEntriesToRecord,
+  isPassthroughMock,
   mergePageResponseHeaders,
+  methodSupportsRequestBody,
   modifyRequestBody,
   resolveDynamicVariables,
   resolveDynamicVariablesInRecord,
-  rulesNeedBody,
-  sleep,
-  type HeaderEntry,
-} from '@req-freedom/core';
-import { createRuntimeId } from '@/utils/runtime-id';
-import {
-  isPassthroughMock,
   resolvePagePlan,
   resolveSyncXhrSkippedHits,
+  rulesNeedBody,
+  sleep,
   toSkippedHit,
+  type HeaderEntry,
   type PagePlan,
-} from '@/utils/page-plan';
-import { createAppliedHit } from '@/utils/rule-hit';
+} from '@req-freedom/core';
+import { createRuntimeId } from '@/utils/runtime-id';
 import {
   createManualMockEventSource,
   createManualSseReadableStream,
   createMockEventSource,
   createSseReadableStream,
-  getSseEventCount,
 } from '@/utils/sse';
 
 /** 动态 Mock 与动态改请求体函数可读取的请求快照。 */
@@ -1215,7 +1214,7 @@ export default defineContentScript({
       const effectiveHeaders = headerEntriesToRecord(nextEntries);
       /** 是否需要对请求体执行改写。 */
       const shouldModifyBody =
-        modifyRequestBodyRule !== undefined && method !== HttpMethod.Get && method !== HttpMethod.Head;
+        modifyRequestBodyRule !== undefined && methodSupportsRequestBody(method);
       if (!hasHeaderModifications && !shouldModifyBody) {
         return { init, headers: effectiveHeaders };
       }
@@ -1426,7 +1425,7 @@ export default defineContentScript({
       // 关键步骤：命中请求改写规则时，在真实请求发出前改写请求头和/或请求体（短路 Mock 不发真实请求，故置于其后）
       if (
         (modifyRequestHeaders && modifyRequestHeaders.length > 0) ||
-        (modifyRequestBodyRule && method !== HttpMethod.Get && method !== HttpMethod.Head)
+        (modifyRequestBodyRule && methodSupportsRequestBody(method))
       ) {
         /** 请求头与请求体已按规则改写的最终 fetch 参数。 */
         const resolvedRequest = await resolveFetchRequest(
@@ -1581,7 +1580,7 @@ export default defineContentScript({
       url: string,
       method: string,
     ): Promise<Document | XMLHttpRequestBodyInit | null | undefined> => {
-      if (!modifyRequestBodyRule || method === HttpMethod.Get || method === HttpMethod.Head) {
+      if (!modifyRequestBodyRule || !methodSupportsRequestBody(method)) {
         return body;
       }
       /** 原始请求体文本；静态 Replace 无需读取，JSON 深合并与动态模式需要。 */
@@ -2005,7 +2004,7 @@ export default defineContentScript({
         };
 
         // 关键步骤：命中请求体改写规则时，算出新请求体后再回放请求头并发送
-        if (modifyRequestBodyRule && method !== HttpMethod.Get && method !== HttpMethod.Head) {
+        if (modifyRequestBodyRule && methodSupportsRequestBody(method)) {
           void resolveXhrRequestBody(
             modifyRequestBodyRule,
             body,

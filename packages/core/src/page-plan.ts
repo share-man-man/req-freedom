@@ -9,14 +9,14 @@ import type {
   RuleHit,
 } from '@req-freedom/shared';
 import {
-  HttpMethod,
   MockResponseMode,
   RuleActionType,
   RuleHitOutcome,
   RuleHitSkipReason,
 } from '@req-freedom/shared';
-import { filterActionsByType, pickActionByType } from '@req-freedom/core';
+import { filterActionsByType, pickActionByType } from './engine';
 import { createAppliedHit } from './rule-hit';
+import { methodSupportsRequestBody } from './utils';
 
 /**
  * 本次请求的页面补丁执行计划。
@@ -94,7 +94,7 @@ export function resolvePagePlan(
   /** 本次请求是否会实际发往网络层（短路 Mock 不发真实请求，基于真实响应仍会发）。 */
   const willSendRealRequest = mock === undefined || isPassthroughMock(mock);
   /** 当前 HTTP 方法是否允许携带请求体。 */
-  const canModifyBody = method !== HttpMethod.Get && method !== HttpMethod.Head;
+  const canModifyBody = methodSupportsRequestBody(method);
   /** 全部命中的请求改写动作，按规则先后顺序排列。 */
   const modifyRequestActions = willSendRealRequest
     ? filterActionsByType(rules, RuleActionType.ModifyRequest)

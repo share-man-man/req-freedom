@@ -13,10 +13,12 @@ import type { Rule } from '@req-freedom/shared';
 import { RuleActionType, RuleImportWarningCode } from '@req-freedom/shared';
 import {
   createRuleFromCurl,
+  normalizeRuleDraft,
   parseCurlRequest,
   parseHarRules,
 } from '@req-freedom/core';
 import type { RuleImportCandidate } from '@req-freedom/core';
+import { validateRuleForSave, type ValidationError } from '@/utils/rule-validation';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -28,12 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import RuleEditor, {
-  normalizeRuleDraft,
-  validateRuleForSave,
-  type GroupOption,
-  type ValidationError,
-} from './RuleEditor';
+import RuleEditor, { type GroupOption } from './RuleEditor';
 
 /** HAR 批量导入时用于表示“创建新分组”的临时值。 */
 export const HAR_IMPORT_NEW_GROUP = '__req-freedom:har-new-group__';

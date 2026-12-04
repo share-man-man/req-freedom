@@ -15,7 +15,7 @@ import {
   mergeRestoredHits,
   summarizeHits,
   type TabHitLog,
-} from './rule-hit';
+} from '@req-freedom/core';
 import { queryAllTabs } from './scope';
 
 /**

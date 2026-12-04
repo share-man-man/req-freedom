@@ -1,5 +1,6 @@
-import { BodyMatchType, MatchType, RuleScopeType } from '@req-freedom/shared';
+import { BodyMatchType, isPlainRecord, MatchType, RuleScopeType } from '@req-freedom/shared';
 import type { BodyMatcher, RuleScope, ScopeContext } from '@req-freedom/shared';
+import { escapeRegExp, tryParseJson } from './utils';
 
 /** 正则的编译方式：通配符模式需先转义再首尾锚定，用户正则直接编译。 */
 type RegExpKind = 'raw' | 'wildcard';
@@ -22,8 +23,9 @@ const regExpCache = new Map<string, RegExp | undefined>();
  * @returns 等价的正则表达式
  */
 function wildcardToRegExp(pattern: string): RegExp {
-  // 先转义正则元字符，再把转义后的 \* 还原为 .*
-  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+  // 先转义正则元字符，再把通配符 * 还原为 .*
+  /** 转义元字符并展开通配符后的正则源码。 */
+  const escaped = escapeRegExp(pattern).replace(/\*/g, '.*');
   return new RegExp(`^${escaped}$`);
 }
 
@@ -83,23 +85,17 @@ export function matchUrl(url: string, matchType: MatchType, pattern: string): bo
  * @param body 请求体文本
  * @returns 请求体中出现的 operationName 列表（去除非字符串项）
  */
-function extractGraphQlOperationNames(body: string): string[] {
-  /** 请求体解析出的 JSON 值。 */
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
+export function extractGraphQlOperationNames(body: string): string[] {
+  /** 请求体 JSON 解析结果。 */
+  const parsed = tryParseJson(body);
+  if (!parsed.ok) {
     // 非 JSON 请求体不可能是 GraphQL 操作，视为无操作名
     return [];
   }
   /** 待检查的操作对象列表：批量请求为数组，单请求包一层数组统一处理。 */
-  const operations = Array.isArray(parsed) ? parsed : [parsed];
+  const operations = Array.isArray(parsed.value) ? parsed.value : [parsed.value];
   return operations
-    .map((operation) =>
-      typeof operation === 'object' && operation !== null
-        ? (operation as Record<string, unknown>).operationName
-        : undefined,
-    )
+    .map((operation) => (isPlainRecord(operation) ? operation.operationName : undefined))
     .filter((name): name is string => typeof name === 'string');
 }
 

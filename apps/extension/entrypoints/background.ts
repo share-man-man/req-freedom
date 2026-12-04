@@ -23,7 +23,12 @@ import {
   STORAGE_KEY_ENABLED,
   STORAGE_KEY_GROUPS,
 } from '@req-freedom/shared';
-import { collectActiveRules, filterRulesByChannel, isRuleScoped } from '@req-freedom/core';
+import {
+  collectActiveRules,
+  filterRulesByChannel,
+  isRuleScoped,
+  parseHits,
+} from '@req-freedom/core';
 import {
   initActionIcon,
   setActionIconEnabled,
@@ -42,7 +47,6 @@ import {
   initRuleHitObserver,
   syncSubResourceListener,
 } from '@/utils/dnr-observer';
-import { parseHits } from '@/utils/rule-hit';
 import {
   clearHits,
   dropTab,

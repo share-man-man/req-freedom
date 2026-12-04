@@ -1,4 +1,5 @@
 import type { Browser } from 'wxt/browser';
+import { escapeRegExp } from '@req-freedom/core';
 
 /** DNR 规则条件类型别名，简化书写。 */
 type DnrCondition = Browser.declarativeNetRequest.RuleCondition;
@@ -17,15 +18,6 @@ export interface DnrMatchRequest {
  * 分隔符指「字母、数字、`_`、`-`、`.`、`%` 之外的任意字符」，并且 URL 末尾也算一个分隔符。
  */
 const SEPARATOR_PATTERN = '(?:[^a-zA-Z0-9_\\-.%]|$)';
-
-/**
- * 转义正则元字符，使其按字面量参与匹配。
- * @param value 原始文本
- * @returns 转义后的文本
- */
-function escapeRegExp(value: string): string {
-  return value.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-}
 
 /**
  * 把 DNR 的 `urlFilter` 表达式编译为等价正则。

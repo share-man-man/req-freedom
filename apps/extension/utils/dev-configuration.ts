@@ -1,16 +1,13 @@
-import type { TFunction } from 'i18next';
 import { browser } from 'wxt/browser';
+import { parseConfigurationExport } from '@req-freedom/core';
 import {
   STORAGE_KEY_ENABLED,
   STORAGE_KEY_GROUPS,
 } from '@req-freedom/shared';
-import { parseConfigurationExport } from './config-transfer';
 
 /** 已导入的 Request Lab 配置内容指纹，仅在开发 profile 中使用。 */
 const STORAGE_KEY_DEV_REQUEST_LAB_CONFIG_FINGERPRINT =
   'req-freedom:dev-request-lab-config-fingerprint';
-/** 让配置校验错误返回稳定 i18n key 的开发态翻译函数。 */
-const translate = ((key: string) => key) as TFunction;
 
 /**
  * 计算配置原文的 SHA-256 指纹。
@@ -50,9 +47,9 @@ export async function importRequestLabConfiguration(): Promise<boolean> {
     return false;
   }
 
-  // 关键步骤：沿用手动导入的完整协议校验，防止失效 fixture 污染扩展存储。
+  // 关键步骤：沿用核心层完整的协议校验与兼容迁移，防止失效 fixture 污染扩展存储。
   /** 已完成协议校验与兼容迁移的配置。 */
-  const configuration = parseConfigurationExport(translate, source);
+  const configuration = parseConfigurationExport(source);
   await browser.storage.local.set({
     [STORAGE_KEY_GROUPS]: configuration.groups,
     [STORAGE_KEY_ENABLED]: configuration.enabled,

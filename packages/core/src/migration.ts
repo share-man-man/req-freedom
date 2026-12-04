@@ -6,6 +6,7 @@ import {
   RequestBodySourceMode,
   RuleActionType,
   type ModifyRequestAction,
+  type RequestBodyModification,
   type Rule,
   type RuleAction,
   type RuleGroup,
@@ -17,6 +18,29 @@ export interface RuleGroupsMigrationResult {
   groups: RuleGroup[];
   /** 是否实际发生了旧数据迁移。 */
   migrated: boolean;
+}
+
+/**
+ * 判断原始动作对象是否为历史版本的 `modify-request-body` 动作。
+ * @param record 原始动作对象
+ * @returns 属于历史请求体改写动作时返回 true
+ */
+export function isLegacyModifyRequestBodyAction(record: Record<string, unknown>): boolean {
+  return record.type === LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE;
+}
+
+/**
+ * 将请求体改写配置封装为统一的 `modify-request` 动作，供存储迁移与旧版配置导入共用。
+ * @param body 已归一化或已校验的请求体改写配置
+ * @returns 迁移后的请求改写动作
+ */
+export function createMigratedModifyRequestAction(
+  body: RequestBodyModification,
+): ModifyRequestAction {
+  return {
+    type: RuleActionType.ModifyRequest,
+    body,
+  };
 }
 
 /**
@@ -37,7 +61,7 @@ function migrateLegacyRuleAction(rawAction: unknown): {
   }
   /** 便于字段检查的原始动作记录。 */
   const record = rawAction;
-  if (record.type !== LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE) {
+  if (!isLegacyModifyRequestBodyAction(record)) {
     return { action: rawAction as unknown as RuleAction, migrated: false };
   }
   /** 历史动作中的请求体内容来源，异常值回退到默认来源。 */
@@ -53,15 +77,12 @@ function migrateLegacyRuleAction(rawAction: unknown): {
   /** 历史动作中的静态请求体内容。 */
   const content = typeof record.content === 'string' ? record.content : '';
   /** 迁移后的统一请求改写动作。 */
-  const action: ModifyRequestAction = {
-    type: RuleActionType.ModifyRequest,
-    body: {
-      sourceMode,
-      mode,
-      content,
-      ...(typeof record.functionCode === 'string' ? { functionCode: record.functionCode } : {}),
-    },
-  };
+  const action = createMigratedModifyRequestAction({
+    sourceMode,
+    mode,
+    content,
+    ...(typeof record.functionCode === 'string' ? { functionCode: record.functionCode } : {}),
+  });
   return { action, migrated: true };
 }
 
