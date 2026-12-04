@@ -75,13 +75,16 @@ req-freedom/
 │   │   │   ├── background.ts            # 同步规则到 declarativeNetRequest、汇总命中日志
 │   │   │   ├── bridge.content.ts        # ISOLATED world，读 storage 并推送规则
 │   │   │   ├── interceptor.content.ts   # MAIN world，fetch / XHR 补丁与脚本注入
-│   │   │   ├── popup/                   # 快速启停与本页命中概览
-│   │   │   └── options/                 # 规则管理与请求日志
-│   │   └── utils/                       # storage 封装、DNR 规则转换、页面执行计划
+│   │   │   ├── popup/                   # 快速启停与本页命中概览薄入口
+│   │   │   └── options/                 # 规则管理与请求日志薄入口
+│   │   ├── runtime/                     # 扩展运行时（dnr / interceptor / background）
+│   │   ├── lib/                         # 跨入口基础设施（storage、历史、i18n、主题、clients、hooks 等）
+│   │   ├── features/                    # 按业务域拆分的 UI 模块
+│   │   └── components/                  # 无业务 UI 原语（ui/）与共享业务组件（shared/）
 │   └── docs/                            # 文档站（Rspress）
 └── packages/
-    ├── shared/                          # 枚举、常量、类型定义
-    └── core/                            # 平台无关的规则匹配引擎
+    ├── shared/                          # 跨包协议、枚举、常量与共享类型
+    └── core/                            # 平台无关的规则引擎、执行计划、配置校验、导入与 SSE 编解码
 ```
 
 技术栈：WXT（MV3）+ React 19 + TypeScript + Tailwind v4，文档站 Rspress，pnpm workspace monorepo。

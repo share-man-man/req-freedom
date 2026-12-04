@@ -1,5 +1,5 @@
 import type { TextareaHTMLAttributes } from 'react';
-import { cn } from '@/utils/cn';
+import { cn } from '@/lib/cn';
 
 /**
  * 多行文本输入框，与 Input 共用边框、聚焦环、错误态与禁用态令牌。

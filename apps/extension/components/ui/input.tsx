@@ -1,5 +1,5 @@
 import type { InputHTMLAttributes } from 'react';
-import { cn } from '@/utils/cn';
+import { cn } from '@/lib/cn';
 
 /**
  * 文本输入框，shadcn 风格

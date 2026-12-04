@@ -33,8 +33,8 @@ import {
   STORAGE_KEY_GROUPS,
 } from '@req-freedom/shared';
 import { collectActiveRules, filterRulesByScope, parseHits } from '@req-freedom/core';
-import { createRuntimeId } from '@/utils/runtime-id';
-import { getEnabled, getGroups } from '@/utils/storage';
+import { createRuntimeId } from '@/lib/runtime-id';
+import { getEnabled, getGroups } from '@/lib/storage';
 
 /** bridge 中等待 MAIN world 回应的一条手动 SSE 命令。 */
 interface PendingSseCommand {

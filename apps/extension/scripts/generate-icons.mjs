@@ -26,12 +26,19 @@ const OUTPUT_DIR = resolve(extensionRoot, 'public/icon');
 const PREVIEW_PNG = resolve(extensionRoot, 'assets/logo.png');
 /** Chrome 扩展标准图标尺寸（工具栏 16/32、管理页 48、商店与安装 128） */
 const ICON_SIZES = [16, 32, 48, 128];
-/** 无头渲染用的浏览器候选路径（macOS） */
+/** 无头渲染用的浏览器候选路径（按平台回退：优先环境变量 CHROME_PATH）。 */
 const CHROME_CANDIDATES = [
+  process.env.CHROME_PATH,
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
   '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-];
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+].filter(Boolean);
 
 /**
  * 用无头浏览器把 SVG 按指定边长渲染为透明底 PNG。

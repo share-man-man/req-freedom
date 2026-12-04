@@ -1,4 +1,4 @@
-import { bootstrapExtensionPage } from '@/utils/page-bootstrap';
+import { bootstrapExtensionPage } from '@/lib/page-bootstrap';
 import App from './App';
 import './style.css';
 

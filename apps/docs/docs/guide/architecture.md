@@ -7,16 +7,19 @@ req-freedom/
 ├── apps/
 │   ├── extension/          # 浏览器插件（WXT + React，MV3）
 │   │   ├── entrypoints/
-│   │   │   ├── background.ts            # 同步规则到 declarativeNetRequest
+│   │   │   ├── background.ts            # 同步规则到 declarativeNetRequest、汇总命中日志
 │   │   │   ├── bridge.content.ts        # ISOLATED world，读 storage 并推送规则
 │   │   │   ├── interceptor.content.ts   # MAIN world，fetch/XHR 补丁（Mock、网络限速、改请求体）
-│   │   │   ├── popup/                   # 快速启停界面
-│   │   │   └── options/                 # 规则管理界面
-│   │   └── utils/          # storage 封装、DNR 规则转换
+│   │   │   ├── popup/                   # 快速启停薄入口
+│   │   │   └── options/                 # 规则管理薄入口
+│   │   ├── runtime/                     # 扩展运行时（dnr / interceptor / background）
+│   │   ├── lib/                         # 跨入口基础设施（storage、历史、i18n、主题、clients、hooks 等）
+│   │   ├── features/                    # 按业务域拆分的 UI 模块（rules / rule-editor / rule-import / request-log / dashboard / sse-debug）
+│   │   └── components/                  # 无业务 UI 原语（ui/）与共享业务组件（shared/）
 │   └── docs/               # 文档站（Rspress）
 └── packages/
-    ├── shared/             # 枚举、常量、类型定义
-    └── core/               # 平台无关的规则匹配引擎
+    ├── shared/             # 跨包协议、枚举、常量与共享类型
+    └── core/               # 平台无关的规则引擎、执行计划、配置校验、导入与 SSE 编解码
 ```
 
 ## 双通道拦截架构
@@ -56,10 +59,10 @@ req-freedom/
 
 - **图标徽标只表达状态**，不表达数量：全局停用时显示 `OFF`；全局启用时，当前标签页有任意规则生效则点亮一个小圆点。popup 展示按规则去重后的命中规则数，逐规则以图标标记而非数字角标——次数信息仍完整保留在命中日志里，留给后续的请求日志视图。
 - **DNR 通道的命中来自观测式 `chrome.webRequest`**。`onRuleMatchedDebug` 仅未打包扩展可用，`getMatchedRules` 只有 pull 且受 20 次 / 10 分钟配额与 5 分钟保留窗口限制，都无法驱动实时状态。观测到请求后由 `core.findMatchedRules` 判定命中——与页面补丁通道完全同一个匹配器。
-  - 这是**预测**而非事实：网络层真正执行的是编译出的 DNR 规则。`utils/dnr-match-parity.test.ts` 守护两者的语义一致性。
+  - 这是**预测**而非事实：网络层真正执行的是编译出的 DNR 规则。`runtime/dnr/dnr-match-parity.test.ts` 守护两者的语义一致性。
   - 预测以**实际注册成功的动作**为准，而非规则声明了哪些动作。DNR 规则由浏览器校验，非法规则会被拒绝且不会执行；把它们算作命中等于宣称一条没生效的规则生效了。注册结果由提交阶段逐条回填进快照，同时写入 `storage.session` 供 options 与 popup 标出「未被浏览器接受」的规则。
   - 子资源监听按需注册：不存在启用的 DNR 通道规则时注销，避免无谓唤醒 Service Worker。顶层文档监听常驻，否则没有规则时导航重置会一并失效。
-- **页面补丁通道逐条自报**。执行计划（`utils/page-plan.ts`）在决定动作的同时产出命中记录，不做事后推导。
+- **页面补丁通道逐条自报**。执行计划（`packages/core/src/page-plan.ts`）在决定动作的同时产出命中记录，不做事后推导。
   - 命中记录带**执行结果**：`applied` 表示动作真的发生了，`skipped` 表示规则匹配上、但浏览器限制导致本次请求无法应用（不透明响应读不到响应体、同步 XHR 容不下异步处理），此时一律 fail-open 原样放行。两者用判别联合表达，跳过必带原因。
   - 因此 Mock 的命中不随计划一起上报：短路 Mock 必定应用，而「基于真实响应」的 Mock 要等真实响应回来才知道能否读取。限速与改请求体则在计划成立时即可上报。
   - `skipped` 不计入命中；popup 用单独的状态位标出，让「规则匹配了却没生效」有处可看，而不是只在页面控制台留一行 warn。徽标同样不因它点亮——徽标的判据是「日志里有已执行的命中」，而不是「日志非空」，否则会出现徽标说有规则生效、popup 说什么都没生效的矛盾。

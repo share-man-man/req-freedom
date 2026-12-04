@@ -22,7 +22,7 @@ import {
   sleep,
   type PagePlan,
 } from '@req-freedom/core';
-import { createManualSseReadableStream, createSseReadableStream } from '@/utils/sse';
+import { createManualSseReadableStream, createSseReadableStream } from '@/runtime/interceptor/sse';
 import { toAbsoluteUrl, type InterceptorBridgePort } from './bridge-port';
 import {
   buildMockResponseHeaders,

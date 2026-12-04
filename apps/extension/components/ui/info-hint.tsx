@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/utils/cn';
+import { cn } from '@/lib/cn';
 import { HoverHint } from './hover-hint';
 
 /** InfoHint 组件属性。 */

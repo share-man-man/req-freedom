@@ -1,7 +1,7 @@
 import * as SelectPrimitive from '@radix-ui/react-select';
 import { Check, ChevronDown } from 'lucide-react';
 import type { ComponentProps } from 'react';
-import { cn } from '@/utils/cn';
+import { cn } from '@/lib/cn';
 
 /** 下拉根容器（受控/非受控由 Radix 处理） */
 export const Select = SelectPrimitive.Root;

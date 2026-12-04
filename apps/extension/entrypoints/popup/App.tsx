@@ -5,23 +5,23 @@ import { useTranslation } from 'react-i18next';
 import type { DnrRegistrationIssues, RuleGroup } from '@req-freedom/shared';
 import { LoadStatus } from '@req-freedom/shared';
 import { collectActiveRules } from '@req-freedom/core';
-import { useConfigPersistence } from '@/hooks/use-config-persistence';
-import { useSetToggle } from '@/hooks/use-set-toggle';
-import { useStorageState } from '@/hooks/use-storage-state';
+import { useConfigPersistence } from '@/lib/hooks/use-config-persistence';
+import { useSetToggle } from '@/lib/hooks/use-set-toggle';
+import { useStorageState } from '@/lib/hooks/use-storage-state';
 import {
   getDnrIssues,
   getEnabled,
   getGroups,
   setPendingRuleHighlight,
   watchDnrIssues,
-} from '@/utils/storage';
+} from '@/lib/storage';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import { LogoMark } from '@/components/logo-mark';
-import { PopupRuleRow } from './PopupRuleRow';
-import { usePopupHitSummary } from './usePopupHitSummary';
-import { usePopupSseDebug } from './usePopupSseDebug';
+import { LogoMark } from '@/components/shared/logo-mark';
+import { PopupRuleRow } from '@/features/rules/PopupRuleRow';
+import { usePopupHitSummary } from '@/features/request-log/usePopupHitSummary';
+import { usePopupSseDebug } from '@/features/sse-debug/usePopupSseDebug';
 
 /**
  * 判断分组在 popup 打开时是否应默认折叠。

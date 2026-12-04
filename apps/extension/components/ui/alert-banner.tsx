@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
-import { cn } from '@/utils/cn';
+import { cn } from '@/lib/cn';
 
 /** AlertBanner 支持的视觉语义变体。 */
 type AlertBannerVariant = 'warning' | 'destructive' | 'info';

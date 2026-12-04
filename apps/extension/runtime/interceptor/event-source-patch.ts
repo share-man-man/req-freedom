@@ -12,7 +12,7 @@ import {
   resolvePagePlan,
   rulesNeedBody,
 } from '@req-freedom/core';
-import { createManualMockEventSource, createMockEventSource } from '@/utils/sse';
+import { createManualMockEventSource, createMockEventSource } from '@/runtime/interceptor/sse';
 import { toAbsoluteUrl, type InterceptorBridgePort } from './bridge-port';
 import type { ManualSseRuntimeSession, ManualSseSessionManager } from './sse-sessions';
 

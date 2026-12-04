@@ -1,6 +1,6 @@
 import * as SwitchPrimitive from '@radix-ui/react-switch';
 import type { ComponentProps } from 'react';
-import { cn } from '@/utils/cn';
+import { cn } from '@/lib/cn';
 
 interface SwitchProps extends ComponentProps<typeof SwitchPrimitive.Root> {
   /** 开关的视觉层级；group 控制整组规则，rule 控制单条规则。 */

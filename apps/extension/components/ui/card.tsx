@@ -1,5 +1,5 @@
 import type { HTMLAttributes, Ref } from 'react';
-import { cn } from '@/utils/cn';
+import { cn } from '@/lib/cn';
 
 /** 卡片容器属性：原生 div 属性 + 可选 ref（React 19 ref 作为普通 prop 透传） */
 interface CardProps extends HTMLAttributes<HTMLDivElement> {

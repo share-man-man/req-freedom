@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { cn } from '@/utils/cn';
+import { cn } from '@/lib/cn';
 
 /** 气泡相对触发器的水平对齐方式。 */
 type HoverHintAlign = 'start' | 'end';

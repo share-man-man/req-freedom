@@ -12,8 +12,8 @@ import {
   SseDebugSessionStatus,
   SseEndBehavior,
 } from '@req-freedom/shared';
-import { createRuntimeId } from '@/utils/runtime-id';
-import { getManualSseMockAction } from '@/utils/sse-debug';
+import { createRuntimeId } from '@/lib/runtime-id';
+import { getManualSseMockAction } from '@/lib/sse-debug';
 import type { InterceptorRuleState } from './bridge-port';
 
 /** MAIN world 中真正持有流控制能力的手动 SSE 传输句柄。 */

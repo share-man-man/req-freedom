@@ -9,7 +9,7 @@ const localeDirectory = path.join(extensionDirectory, 'locales');
 /** Chrome 扩展 manifest `_locales` 所在目录。 */
 const manifestLocaleDirectory = path.join(extensionDirectory, 'public', '_locales');
 /** 单源语言元数据配置文件路径。 */
-const localeMetadataPath = path.join(extensionDirectory, 'utils', 'locale-metadata.json');
+const localeMetadataPath = path.join(extensionDirectory, 'lib', 'locale-metadata.json');
 
 /**
  * 将嵌套翻译对象展开为以点分隔的 key-value Map。

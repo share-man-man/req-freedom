@@ -33,20 +33,20 @@ import {
   initActionIcon,
   setActionIconEnabled,
   setActionIconState,
-} from '@/utils/action-icon';
-import { setActiveDnrRules } from '@/utils/active-rules-cache';
+} from '@/runtime/background/action-icon';
+import { setActiveDnrRules } from '@/runtime/dnr/active-rules-cache';
 import {
   commitDnr,
   compileEntries,
   mergeCommitResults,
   toRegisteredActions,
   type DnrCommitResult,
-} from '@/utils/dnr-commit';
+} from '@/runtime/dnr/dnr-commit';
 import {
   forgetTab,
   initRuleHitObserver,
   syncSubResourceListener,
-} from '@/utils/dnr-observer';
+} from '@/runtime/dnr/dnr-observer';
 import {
   clearHits,
   dropTab,
@@ -56,9 +56,9 @@ import {
   listHitTabs,
   recordHits,
   restoreHits,
-} from '@/utils/rule-hit-store';
-import { queryAllTabs, resolveScopeTabIds } from '@/utils/scope';
-import { getEnabled, getGroups } from '@/utils/storage';
+} from '@/runtime/background/rule-hit-store';
+import { queryAllTabs, resolveScopeTabIds } from '@/lib/scope';
+import { getEnabled, getGroups } from '@/lib/storage';
 
 /** 串行化 DNR 同步，避免并发的规则集提交互相覆盖。 */
 let dnrSyncChain: Promise<unknown> = Promise.resolve();
@@ -72,7 +72,7 @@ let actionIconSyncChain: Promise<unknown> = Promise.resolve();
  */
 async function initializeDevelopmentConfiguration(): Promise<void> {
   /** 仅会进入开发产物的配置导入模块。 */
-  const { importRequestLabConfiguration } = await import('@/utils/dev-configuration');
+  const { importRequestLabConfiguration } = await import('@/runtime/background/dev-configuration');
   /** 本次是否因 fixture 变化而写入配置。 */
   const imported = await importRequestLabConfiguration();
   if (imported) {
@@ -182,14 +182,17 @@ function syncDnrRuleSets(): Promise<void> {
       (rule) => isRuleScoped(rule) && tabIdsByRuleId.has(rule.id),
     );
     /** 两套规则集编译出的配对列表。 */
-    const entries = [compileEntries(unscopedRules), compileEntries(scopedRules, tabIdsByRuleId)];
+    /** 无作用域规则编译出的动态 DNR 条目。 */
+    const unscopedEntries = compileEntries(unscopedRules);
+    /** 限定作用域规则编译出的 session DNR 条目。 */
+    const scopedEntries = compileEntries(scopedRules, tabIdsByRuleId);
 
     // 提交期间先乐观地按「编译出的动作全部生效」预测：提交要跨多次 IPC，
     // 此间请求照常在飞，若按空集预测则每次同步都会漏报一段。提交结束后立刻收窄为实际结果。
     setActiveDnrRules({
       rules: activeRules,
       tabIdsByRuleId,
-      registeredActionsByRuleId: toRegisteredActions(entries.flat()),
+      registeredActionsByRuleId: toRegisteredActions([...unscopedEntries, ...scopedEntries]),
     });
     syncSubResourceListener(activeRules.length > 0);
 
@@ -198,13 +201,13 @@ function syncDnrRuleSets(): Promise<void> {
       commitDnr(
         () => browser.declarativeNetRequest.getDynamicRules(),
         (arg) => browser.declarativeNetRequest.updateDynamicRules(arg),
-        entries[0],
+        unscopedEntries,
         '动态',
       ),
       commitDnr(
         () => browser.declarativeNetRequest.getSessionRules(),
         (arg) => browser.declarativeNetRequest.updateSessionRules(arg),
-        entries[1],
+        scopedEntries,
         'session',
       ),
     ]);

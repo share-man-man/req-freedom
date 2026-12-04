@@ -14,17 +14,17 @@ import {
   RuleStatusFilter,
 } from '@req-freedom/shared';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { useConfigPersistence } from '@/hooks/use-config-persistence';
-import { useSetToggle } from '@/hooks/use-set-toggle';
-import { useStorageState } from '@/hooks/use-storage-state';
+import { useConfigPersistence } from '@/lib/hooks/use-config-persistence';
+import { useSetToggle } from '@/lib/hooks/use-set-toggle';
+import { useStorageState } from '@/lib/hooks/use-storage-state';
 import {
   initializeConfigurationHistory,
   redoConfiguration,
   undoConfiguration,
   watchConfigurationHistory,
-} from '@/utils/configuration-history';
-import { createRuleGroup, createSampleRule, instantiateRuleTemplate } from '@/utils/factories';
-import { fetchHitTabSummaries, sumHitRecords } from '@/utils/rule-hit-client';
+} from '@/lib/configuration-history';
+import { createRuleGroup, createSampleRule, instantiateRuleTemplate } from '@/lib/factories';
+import { fetchHitTabSummaries, sumHitRecords } from '@/lib/clients/rule-hit-client';
 import {
   getDnrIssues,
   getEnabled,
@@ -33,26 +33,26 @@ import {
   watchEnabled,
   watchGroups,
   watchHitTabsChanged,
-} from '@/utils/storage';
-import type { RuleTemplate } from '@/utils/templates';
-import { ManagementStatistics } from './dashboard/ManagementStatistics';
-import { OptionsPageHeader } from './dashboard/OptionsPageHeader';
-import { RuleManagementToolbar } from './dashboard/RuleManagementToolbar';
-import RequestLogPanel from './RequestLogPanel';
-import RuleEditor from './RuleEditor';
-import { RuleImportModal } from './rule-import/RuleImportModal';
+} from '@/lib/storage';
+import type { RuleTemplate } from '@/lib/templates';
+import { ManagementStatistics } from '@/features/dashboard/ManagementStatistics';
+import { OptionsPageHeader } from '@/features/dashboard/OptionsPageHeader';
+import { RuleManagementToolbar } from '@/features/dashboard/RuleManagementToolbar';
+import RequestLogPanel from '@/features/request-log/RequestLogPanel';
+import RuleEditor from '@/features/rule-editor/RuleEditor';
+import { RuleImportModal } from '@/features/rule-import/RuleImportModal';
 import {
   DEFAULT_GROUP_SENTINEL,
   duplicateRuleInGroups,
   filterVisibleGroups,
   findRuleOwnerGroup,
   mergeSavedRule,
-} from './rules/rule-helpers';
-import { RuleGroupList } from './rules/RuleGroupList';
-import { useConfigurationTransfer } from './rules/useConfigurationTransfer';
-import { useOptionsKeyboardShortcuts } from './rules/useOptionsKeyboardShortcuts';
-import { useRuleHighlight } from './rules/useRuleHighlight';
-import TemplateLibrary from './TemplateLibrary';
+} from '@/features/rules/rule-helpers';
+import { RuleGroupList } from '@/features/rules/RuleGroupList';
+import { useConfigurationTransfer } from '@/features/rules/useConfigurationTransfer';
+import { useOptionsKeyboardShortcuts } from '@/features/rules/useOptionsKeyboardShortcuts';
+import { useRuleHighlight } from '@/features/rules/useRuleHighlight';
+import TemplateLibrary from '@/features/rules/TemplateLibrary';
 
 /** 规则编辑对话框的状态：正在编辑/新建的规则草稿及其所属分组。 */
 interface RuleDialogState {

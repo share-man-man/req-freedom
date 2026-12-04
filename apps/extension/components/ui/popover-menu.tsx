@@ -1,7 +1,7 @@
 import { useCallback, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useDismissiblePopover } from '@/hooks/use-dismissible-popover';
-import { cn } from '@/utils/cn';
+import { useDismissiblePopover } from '@/lib/hooks/use-dismissible-popover';
+import { cn } from '@/lib/cn';
 
 /** 传递给触发器渲染函数的当前菜单状态。 */
 interface PopoverMenuTriggerState {

@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import { BOOTSTRAP_MESSAGE_KEY, bootstrapExtensionPage } from '@/utils/page-bootstrap';
+import { BOOTSTRAP_MESSAGE_KEY, bootstrapExtensionPage } from '@/lib/page-bootstrap';
 import App from './App';
 import './style.css';
 

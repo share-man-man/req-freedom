@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react';
-import { cn } from '@/utils/cn';
+import { cn } from '@/lib/cn';
 
 /** FileDropZone 组件属性。 */
 interface FileDropZoneProps {

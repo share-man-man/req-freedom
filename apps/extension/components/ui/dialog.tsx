@@ -2,7 +2,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import type { ComponentProps, HTMLAttributes } from 'react';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/utils/cn';
+import { cn } from '@/lib/cn';
 
 /** 对话框根容器（受控 open / onOpenChange 由 Radix 处理） */
 export const Dialog = DialogPrimitive.Root;
