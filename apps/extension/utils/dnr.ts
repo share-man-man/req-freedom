@@ -1,5 +1,5 @@
 import { browser, type Browser } from 'wxt/browser';
-import type { Rule } from '@req-freedom/shared';
+import type { HeaderModification, Rule } from '@req-freedom/shared';
 import {
   HeaderOperation,
   HeaderTarget,
@@ -63,6 +63,25 @@ function toDnrHeaderOperation(operation: HeaderOperation): Browser.declarativeNe
     default:
       return browser.declarativeNetRequest.HeaderOperation.SET;
   }
+}
+
+/**
+ * 按目标（请求头或响应头）筛出 Header 改写项并转换为 DNR 的 ModifyHeaderInfo 列表。
+ * @param headers 动作中配置的全部 Header 改写项
+ * @param target 目标侧（请求头或响应头）
+ * @returns 可直接写入 DNR action 的 ModifyHeaderInfo 列表
+ */
+function toDnrHeaderInfos(
+  headers: readonly HeaderModification[],
+  target: HeaderTarget,
+): Browser.declarativeNetRequest.ModifyHeaderInfo[] {
+  return headers
+    .filter((item) => item.target === target)
+    .map((item) => ({
+      header: item.header,
+      operation: toDnrHeaderOperation(item.operation),
+      ...(item.value === undefined ? {} : { value: resolveDynamicVariables(item.value) }),
+    }));
 }
 
 /**
@@ -132,13 +151,9 @@ export function toDnrRules(rule: Rule, firstDnrId: number, tabIds?: number[]): C
         break;
       case RuleActionType.ModifyHeaders: {
         /** 请求头修改项（值内动态变量在同步时解析一次）。 */
-        const requestHeaders = action.headers
-          .filter((item) => item.target === HeaderTarget.Request)
-          .map((item) => ({ header: item.header, operation: toDnrHeaderOperation(item.operation), ...(item.value === undefined ? {} : { value: resolveDynamicVariables(item.value) }) }));
+        const requestHeaders = toDnrHeaderInfos(action.headers, HeaderTarget.Request);
         /** 响应头修改项（值内动态变量在同步时解析一次）。 */
-        const responseHeaders = action.headers
-          .filter((item) => item.target === HeaderTarget.Response)
-          .map((item) => ({ header: item.header, operation: toDnrHeaderOperation(item.operation), ...(item.value === undefined ? {} : { value: resolveDynamicVariables(item.value) }) }));
+        const responseHeaders = toDnrHeaderInfos(action.headers, HeaderTarget.Response);
         if (requestHeaders.length || responseHeaders.length) {
           dnrRules.push({
             actionType: action.type,

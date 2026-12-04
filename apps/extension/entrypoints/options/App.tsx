@@ -4,8 +4,10 @@ import { AlertTriangle, ChevronDown, Copy, FolderPlus, GripVertical, LayoutTempl
 import { useTranslation } from 'react-i18next';
 import {
   createConfigurationExport,
+  EMPTY_CONFIGURATION_HISTORY_STATUS,
   getConfigurationExportFileName,
   isAllUrlsRule,
+  type ConfigurationHistoryStatus,
 } from '@req-freedom/core';
 import type { TFunction } from 'i18next';
 import {
@@ -54,12 +56,10 @@ import {
 } from '@/utils/storage';
 import {
   commitConfiguration,
-  EMPTY_CONFIGURATION_HISTORY_STATUS,
   initializeConfigurationHistory,
   redoConfiguration,
   undoConfiguration,
   watchConfigurationHistory,
-  type ConfigurationHistoryStatus,
 } from '@/utils/configuration-history';
 import { fetchHitTabSummaries, sumHitRecords } from '@/utils/rule-hit-client';
 import { parseConfigurationExport } from '@/utils/config-transfer';
