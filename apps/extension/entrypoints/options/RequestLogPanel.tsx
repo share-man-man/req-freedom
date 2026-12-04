@@ -1,22 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { browser } from 'wxt/browser';
-import { ChevronLeft, CircleSlash, ListFilter, RotateCcw, ScrollText, Target, Trash2 } from 'lucide-react';
+import { ChevronLeft, ListFilter, RotateCcw, ScrollText, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { RuleGroup, RuleHit, RuleHitLog, RuleHitTabSummary } from '@req-freedom/shared';
+import type { RuleGroup } from '@req-freedom/shared';
 import { FILTER_ALL, LoadStatus, RuleActionType, RuleHitOutcome } from '@req-freedom/shared';
-import { createTabHitLog } from '@req-freedom/core';
-import { type getLabels, useLabels } from '@/utils/labels';
-import { clearTabHits, fetchHitLog, fetchHitTabSummaries } from '@/utils/rule-hit-client';
-import {
-  countHitsByRule,
-  EMPTY_HIT_LOG_FILTER,
-  filterHits,
-  groupHitsByLocalDate,
-} from '@/utils/rule-hit-view';
-import type { HitLogFilter } from '@/utils/rule-hit-view';
-import { queryAllTabs } from '@/utils/scope';
-import { watchHitTabsChanged, watchTabHitLog } from '@/utils/storage';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -26,32 +11,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { ACTION_BADGE_CLASS } from './rule-badges';
+import { useLabels } from '@/utils/labels';
+import { EMPTY_HIT_LOG_FILTER } from '@/utils/rule-hit-view';
+import { HitRow, LOG_ROW_GRID } from './request-log/HitRow';
+import { useRequestLog } from './request-log/useRequestLog';
 
-/**
- * 日志表格「表头」与「数据行」共用的网格列模板，保证列对齐。
- *
- * 列依次为：时间 · 方法 · 请求 URL · 命中规则 · 动作 · 执行结果。
- */
-const LOG_ROW_GRID =
-  'grid grid-cols-[104px_64px_minmax(0,1.6fr)_minmax(0,1fr)_120px_128px] items-center gap-3';
-
-/** 一个仍然打开着的标签页，用于把命中日志里的标签页 ID 还原成可读名称。 */
-interface LiveTab {
-  /** 标签页 ID。 */
-  id: number;
-  /** 标签页标题；标题为空时回退到 URL，都没有则为空串。 */
-  label: string;
-}
-
-/** 由当前规则表还原出的规则展示信息。 */
-interface RuleDisplayInfo {
-  /** 规则名称。 */
-  name: string;
-  /** 规则所属分组名称。 */
-  groupName: string;
-}
-
+/** RequestLogPanel 组件属性。 */
 interface RequestLogPanelProps {
   /** 当前全部规则分组，用于把命中记录里的规则 ID 还原成规则名。 */
   groups: RuleGroup[];
@@ -61,32 +26,35 @@ interface RequestLogPanelProps {
   onJumpToRule: (ruleId: string) => void;
 }
 
+/** EmptyState 组件属性。 */
+interface EmptyStateProps {
+  /** 主标题。 */
+  title: string;
+  /** 补充说明。 */
+  hint: string;
+}
+
 /**
- * 把命中时间格式化为固定的 24 小时制「时:分:秒」与毫秒两段。
- *
- * 刻意不用 toLocaleTimeString：各语言下会拿到 AM/PM、「午後 6:03:07」这类长度不一的写法，
- * 逐行扫读时对不齐；而这一列的用途是比对先后顺序，固定两位数字最省眼力。完整日期时间放在
- * 悬停提示里，需要时再看。
- * @param at 命中记录的时间戳
- * @returns 分成时钟与毫秒两段的时间文本
+ * 日志列表的空状态卡片。
+ * @param props 标题与说明文案
  */
-function formatHitTime(at: number): { clock: string; millis: string } {
-  /** 命中时刻。 */
-  const date = new Date(at);
-  /** 时、分、秒三段补零后的数字。 */
-  const clock = [date.getHours(), date.getMinutes(), date.getSeconds()]
-    .map((part) => String(part).padStart(2, '0'))
-    .join(':');
-  return { clock, millis: String(date.getMilliseconds()).padStart(3, '0') };
+function EmptyState({ title, hint }: EmptyStateProps) {
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-card px-6 py-16 text-center">
+      <span className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+        <ScrollText className="size-6" />
+      </span>
+      <div>
+        <p className="text-sm font-medium">{title}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
+      </div>
+    </div>
+  );
 }
 
 /**
  * 请求日志面板：逐条展示「哪条规则命中了哪个请求」。
- *
- * 数据源是 background 的命中日志：初次读取走消息拿内存里的权威数据，随后订阅
- * storage.session 镜像跟随页面的新请求刷新（约 1 秒一次）。日志按标签页归档，
- * 因此面板要先选一个标签页。
- * @param props 规则数据、深链标签页与跳转回调
+ * @param props 规则数据、返回与规则跳转回调
  */
 export default function RequestLogPanel({
   groups,
@@ -94,202 +62,31 @@ export default function RequestLogPanel({
   onJumpToRule,
 }: RequestLogPanelProps) {
   const { t, i18n } = useTranslation();
-  /** background 内存中仍有命中日志的标签页，按最近活跃排序。 */
-  const [tabSummaries, setTabSummaries] = useState<RuleHitTabSummary[]>([]);
-  /** 当前仍然打开着的标签页，用于取标题并判断选中的标签页是否已关闭。 */
-  const [liveTabs, setLiveTabs] = useState<LiveTab[]>([]);
-  /** 当前查看的标签页；null 表示尚未选中。 */
-  const [selectedTabId, setSelectedTabId] = useState<number | null>(null);
-  /** 当前标签页的完整命中日志。 */
-  const [log, setLog] = useState<RuleHitLog>(createTabHitLog);
-  /** 视图筛选条件。 */
-  const [filter, setFilter] = useState<HitLogFilter>(EMPTY_HIT_LOG_FILTER);
-  /** 数据加载状态，用于区分「没有命中」与「读不到数据」。 */
-  const [status, setStatus] = useState<LoadStatus>(LoadStatus.Loading);
-
   /** 记忆化的各枚举展示名映射。 */
   const labels = useLabels();
-
-  /**
-   * 读取仍有命中日志的标签页，并同步一份当前打开的标签页快照。
-   *
-   * 标题来自浏览器实时查询而非日志：标签页标题随时会变，存进日志只会过期。
-   */
-  const loadTabs = useCallback(async (): Promise<void> => {
-    try {
-      /** background 内存中仍保有日志的标签页与当前打开的标签页。 */
-      const [summaries, tabs] = await Promise.all([fetchHitTabSummaries(), queryAllTabs()]);
-      if (!summaries) {
-        setStatus(LoadStatus.Error);
-        return;
-      }
-      setTabSummaries(summaries);
-      setLiveTabs(
-        tabs.flatMap((tab) => (tab.id === undefined ? [] : [{ id: tab.id, label: tab.title || tab.url || '' }])),
-      );
-      setStatus(LoadStatus.Ready);
-    } catch {
-      setStatus(LoadStatus.Error);
-    }
-  }, []);
-
-  /**
-   * 读取指定标签页的完整命中日志。
-   * @param tabId 目标标签页
-   */
-  const loadLog = useCallback(async (tabId: number): Promise<void> => {
-    try {
-      /** background 内存中的权威日志。 */
-      const nextLog = await fetchHitLog(tabId);
-      if (!nextLog) {
-        setStatus(LoadStatus.Error);
-        return;
-      }
-      setLog(nextLog);
-      setStatus(LoadStatus.Ready);
-    } catch {
-      setStatus(LoadStatus.Error);
-    }
-  }, []);
-
-  // 首次进入读取标签页列表，并订阅命中镜像：任一标签页有新命中时刷新条数与排序
-  useEffect(() => {
-    void loadTabs();
-    return watchHitTabsChanged(() => void loadTabs());
-  }, [loadTabs]);
-
-  /**
-   * 标签页选择器的选项。
-   *
-   * 除了「有命中日志的标签页」，还要补上当前选中的标签页——只要它还开着。否则清空日志会让
-   * 当前标签页从列表里消失，用户刚点完「清空」就被甩到另一个标签页上。已关闭的标签页不补：
-   * 它的日志已被回收，留在列表里只会展示一片空白。
-   */
-  const tabOptions = useMemo(() => {
-    /** 仍然打开着的标签页 ID 到展示名的映射。 */
-    const labelByTabId = new Map(liveTabs.map((tab) => [tab.id, tab.label]));
-    /** 当前选中但已无命中记录、仍需保留在列表里的标签页。 */
-    const pinnedTabIds =
-      selectedTabId !== null &&
-      labelByTabId.has(selectedTabId) &&
-      !tabSummaries.some((summary) => summary.tabId === selectedTabId)
-        ? [selectedTabId]
-        : [];
-    return [
-      ...tabSummaries,
-      ...pinnedTabIds.map((tabId) => ({ tabId, total: 0, lastHitAt: 0 })),
-    ].map((summary) => ({
-      ...summary,
-      label:
-        labelByTabId.get(summary.tabId) || t('requestLog.tabFallback', { tabId: summary.tabId }),
-    }));
-  }, [liveTabs, selectedTabId, t, tabSummaries]);
-
-  // 尚未选中标签页时落到最近活跃的那个；选中的标签页被关闭后同样重新落位
-  useEffect(() => {
-    if (tabOptions.length === 0) {
-      return;
-    }
-    if (selectedTabId === null || !tabOptions.some((option) => option.tabId === selectedTabId)) {
-      setSelectedTabId(tabOptions[0].tabId);
-    }
-  }, [selectedTabId, tabOptions]);
-
-  // 切换标签页后读取一次日志，并订阅该标签页镜像跟随新请求刷新
-  useEffect(() => {
-    if (selectedTabId === null) {
-      return undefined;
-    }
-    setLog(createTabHitLog());
-    void loadLog(selectedTabId);
-    return watchTabHitLog(selectedTabId, setLog);
-  }, [loadLog, selectedTabId]);
-
-  /**
-   * 清空当前标签页的命中日志。
-   *
-   * 清空不可撤销，且日志只存在于内存与 session 镜像里，删掉就再也拿不回来，因此先二次确认。
-   */
-  const handleClear = async (): Promise<void> => {
-    if (selectedTabId === null) {
-      return;
-    }
-    if (!window.confirm(t('requestLog.clearConfirm', { count: log.hits.length }))) {
-      return;
-    }
-    try {
-      await clearTabHits(selectedTabId);
-      setLog(createTabHitLog());
-      await loadTabs();
-    } catch {
-      setStatus(LoadStatus.Error);
-    }
-  };
-
-  /** 规则 ID 到展示信息的映射；命中日志只存 ID，规则名要现查。 */
-  const ruleInfoById = useMemo(() => {
-    /** 当前规则表投影出的展示信息。 */
-    const infoById = new Map<string, RuleDisplayInfo>();
-    for (const group of groups) {
-      for (const rule of group.rules) {
-        infoById.set(rule.id, { name: rule.name, groupName: group.name });
-      }
-    }
-    return infoById;
-  }, [groups]);
-
-  /** 供关键词搜索使用的规则名映射。 */
-  const ruleNameById = useMemo(
-    () => Object.fromEntries([...ruleInfoById].map(([ruleId, info]) => [ruleId, info.name])),
-    [ruleInfoById],
-  );
-
-  /** 逐规则命中统计，按次数倒序。 */
-  const ruleCounts = useMemo(() => countHitsByRule(log.hits), [log.hits]);
-
-  /** 通过筛选条件、并按时间倒序（最新在最前）排列的命中记录。 */
-  const visibleHits = useMemo(
-    () => filterHits(log.hits, filter, ruleNameById).reverse(),
-    [filter, log.hits, ruleNameById],
-  );
-
-  /** 按本地自然日分组后的可见命中记录。 */
-  const visibleHitGroups = useMemo(
-    () => groupHitsByLocalDate(visibleHits, i18n.language),
-    [i18n.language, visibleHits],
-  );
-
-  /**
-   * 激活当前日志所属的标签页；标签页已关闭时刷新选择器并保持当前页面。
-   */
-  const handleOpenSelectedTab = useCallback(async (): Promise<void> => {
-    if (selectedTabId === null) {
-      return;
-    }
-    try {
-      /** 点击发生时重新查询，避免使用已经过期的标签页快照。 */
-      const targetTab = await browser.tabs.get(selectedTabId);
-      await browser.tabs.update(selectedTabId, { active: true });
-      await browser.windows.update(targetTab.windowId, { focused: true });
-    } catch {
-      await loadTabs();
-    }
-  }, [loadTabs, selectedTabId]);
-
-  /** 当前日志所属的标签页是否仍在浏览器中打开。 */
-  const isSelectedTabAlive =
-    selectedTabId !== null && liveTabs.some((tab) => tab.id === selectedTabId);
-
-  /** 当前是否设置了任意筛选条件。 */
-  const hasFilter =
-    filter.keyword.trim() !== '' ||
-    filter.ruleId !== null ||
-    filter.action !== null ||
-    filter.outcome !== null;
+  /** 请求日志的数据状态、筛选派生与操作方法。 */
+  const {
+    tabOptions,
+    selectedTabId,
+    setSelectedTabId,
+    log,
+    filter,
+    setFilter,
+    status,
+    ruleInfoById,
+    ruleCounts,
+    visibleHits,
+    visibleHitGroups,
+    isSelectedTabAlive,
+    hasFilter,
+    handleClear,
+    handleOpenSelectedTab,
+    handleRetry,
+  } = useRequestLog({ groups, locale: i18n.language, t });
 
   return (
     <section className="space-y-4" aria-label={t('requestLog.title')}>
-      {/* 视图标题：日志是从「更多」菜单进来的独立视图，需要一条明确的回程 */}
+      {/* 视图标题：日志是从工作台进入的独立视图，需要一条明确的回程 */}
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="sm" onClick={onBack}>
           <ChevronLeft />
@@ -427,16 +224,7 @@ export default function RequestLogPanel({
       {status === LoadStatus.Error && (
         <div className="flex items-center gap-3 rounded-xl border border-destructive/25 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           <p className="min-w-0 flex-1">{t('requestLog.loadFailed')}</p>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              void loadTabs();
-              if (selectedTabId !== null) {
-                void loadLog(selectedTabId);
-              }
-            }}
-          >
+          <Button variant="ghost" size="sm" onClick={handleRetry}>
             {t('requestLog.retry')}
           </Button>
         </div>
@@ -450,15 +238,11 @@ export default function RequestLogPanel({
 
       {/* 命中记录列表 */}
       {status === LoadStatus.Loading ? (
-        // 首屏两次异步读取都还没回来，此时空状态是误导：还没查完，不是真的没有命中
         <p className="rounded-2xl border border-dashed border-border bg-card px-6 py-16 text-center text-sm text-muted-foreground">
           {t('requestLog.loading')}
         </p>
       ) : tabOptions.length === 0 ? (
-        <EmptyState
-          title={t('requestLog.emptyNoTabs')}
-          hint={t('requestLog.emptyNoTabsHint')}
-        />
+        <EmptyState title={t('requestLog.emptyNoTabs')} hint={t('requestLog.emptyNoTabsHint')} />
       ) : visibleHits.length === 0 ? (
         <EmptyState
           title={hasFilter ? t('requestLog.emptyFiltered') : t('requestLog.emptyTab')}
@@ -507,142 +291,5 @@ export default function RequestLogPanel({
         </div>
       )}
     </section>
-  );
-}
-
-interface EmptyStateProps {
-  /** 主标题。 */
-  title: string;
-  /** 补充说明。 */
-  hint: string;
-}
-
-/**
- * 日志列表的空状态卡片。
- * @param props 标题与说明文案
- */
-function EmptyState({ title, hint }: EmptyStateProps) {
-  return (
-    <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-card px-6 py-16 text-center">
-      <span className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-        <ScrollText className="size-6" />
-      </span>
-      <div>
-        <p className="text-sm font-medium">{title}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
-      </div>
-    </div>
-  );
-}
-
-interface HitRowProps {
-  /** 一条命中记录。 */
-  hit: RuleHit;
-  /** 命中规则的展示信息；规则已被删除时为空。 */
-  ruleInfo: RuleDisplayInfo | undefined;
-  /** 动作类型的展示名。 */
-  actionLabel: string;
-  /** 各跳过原因的展示名。 */
-  skipReasonLabels: ReturnType<typeof getLabels>['RULE_HIT_SKIP_REASON_LABELS'];
-  /** 当前界面语言，用于生成完整日期时间的悬停提示。 */
-  locale: string;
-  /** 当前日志所属的标签页是否仍然存活。 */
-  canOpenTab: boolean;
-  /** 激活当前日志所属标签页的回调。 */
-  onOpenTab: () => void;
-  /** 点击规则名后的跳转回调。 */
-  onJumpToRule: (ruleId: string) => void;
-}
-
-/**
- * 单条命中记录行。
- * @param props 命中记录与其展示所需的补充信息
- */
-function HitRow({
-  hit,
-  ruleInfo,
-  actionLabel,
-  skipReasonLabels,
-  locale,
-  canOpenTab,
-  onOpenTab,
-  onJumpToRule,
-}: HitRowProps) {
-  const { t } = useTranslation();
-  /** 拆成时钟与毫秒两段的命中时间。 */
-  const { clock, millis } = formatHitTime(hit.at);
-  return (
-    <li
-      role={canOpenTab ? 'button' : undefined}
-      tabIndex={canOpenTab ? 0 : undefined}
-      title={canOpenTab ? t('requestLog.openTab') : undefined}
-      aria-label={canOpenTab ? t('requestLog.openTab') : undefined}
-      onClick={canOpenTab ? onOpenTab : undefined}
-      onKeyDown={
-        canOpenTab
-          ? (event) => {
-              if (event.target !== event.currentTarget) {
-                return;
-              }
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                onOpenTab();
-              }
-            }
-          : undefined
-      }
-      className={`${LOG_ROW_GRID} px-4 py-2 text-sm transition-colors ${
-        canOpenTab
-          ? 'cursor-pointer hover:bg-muted/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
-          : 'hover:bg-muted/40'
-      }`}
-    >
-      {/* 毫秒压暗一档：需要时看得到，扫读时不抢「时:分:秒」的位置 */}
-      <span
-        className="font-mono text-xs tabular-nums text-muted-foreground"
-        title={new Date(hit.at).toLocaleString(locale)}
-      >
-        {clock}
-        <span className="text-muted-foreground/60">.{millis}</span>
-      </span>
-      <span className="font-mono text-xs text-muted-foreground">{hit.method}</span>
-      <span className="min-w-0 truncate font-mono text-xs" title={hit.url}>
-        {hit.url}
-      </span>
-      {ruleInfo ? (
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            onJumpToRule(hit.ruleId);
-          }}
-          title={t('requestLog.jumpToRule', { groupName: ruleInfo.groupName })}
-          className="min-w-0 truncate text-left text-sm text-primary hover:underline"
-        >
-          {ruleInfo.name}
-        </button>
-      ) : (
-        <span className="min-w-0 truncate text-sm text-muted-foreground" title={hit.ruleId}>
-          {t('requestLog.deletedRule')}
-        </span>
-      )}
-      <Badge variant="secondary" className={`w-fit border-transparent ${ACTION_BADGE_CLASS[hit.action]}`}>
-        {actionLabel}
-      </Badge>
-      {hit.outcome === RuleHitOutcome.Applied ? (
-        <span className="flex items-center gap-1 text-xs text-primary">
-          <Target className="size-3.5 shrink-0" />
-          {t('requestLog.outcomeApplied')}
-        </span>
-      ) : (
-        <span
-          className="flex items-center gap-1 text-xs text-warning"
-          title={skipReasonLabels[hit.reason]}
-        >
-          <CircleSlash className="size-3.5 shrink-0" />
-          <span className="truncate">{t('requestLog.outcomeSkipped')}</span>
-        </span>
-      )}
-    </li>
   );
 }

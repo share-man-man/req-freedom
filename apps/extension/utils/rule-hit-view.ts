@@ -145,3 +145,21 @@ export function countHitsByRule(hits: readonly RuleHit[]): RuleHitCount[] {
   // Array.prototype.sort 稳定，总数相同的规则因此保持首次命中顺序
   return [...countsByRuleId.values()].sort((left, right) => right.total - left.total);
 }
+
+/**
+ * 把命中时间格式化为固定的 24 小时制「时:分:秒」与毫秒两段。
+ *
+ * 刻意不用 toLocaleTimeString：各语言下会拿到 AM/PM、上午/下午等长度不一的写法，
+ * 逐行扫读时对不齐；固定两位时钟与三位毫秒便于快速比对先后顺序。
+ * @param at 命中记录的时间戳
+ * @returns 分成时钟与毫秒两段的时间文本
+ */
+export function formatHitTime(at: number): { clock: string; millis: string } {
+  /** 命中时刻对应的本地日期对象。 */
+  const date = new Date(at);
+  /** 时、分、秒三段补零后的 24 小时制时钟。 */
+  const clock = [date.getHours(), date.getMinutes(), date.getSeconds()]
+    .map((part) => String(part).padStart(2, '0'))
+    .join(':');
+  return { clock, millis: String(date.getMilliseconds()).padStart(3, '0') };
+}

@@ -12,7 +12,7 @@ import {
   RuleActionType,
   RuleExecutionChannel,
 } from '@req-freedom/shared';
-import { ActionWorkbench } from '@/entrypoints/options/RuleEditor';
+import { ActionWorkbench } from '@/entrypoints/options/rule-editor/ActionWorkbench';
 import { toDnrCondition } from './dnr';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));

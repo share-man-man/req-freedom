@@ -5,6 +5,7 @@ import {
   countHitsByRule,
   EMPTY_HIT_LOG_FILTER,
   filterHits,
+  formatHitTime,
   groupHitsByLocalDate,
 } from './rule-hit-view';
 
@@ -155,5 +156,13 @@ describe('groupHitsByLocalDate', () => {
 
   it('空记录返回空分组', () => {
     expect(groupHitsByLocalDate([], 'en')).toEqual([]);
+  });
+});
+
+describe('formatHitTime', () => {
+  it('按固定两位 24 小时制与三位毫秒补零格式化', () => {
+    /** 本地时间 09:05:03.007 的时间戳。 */
+    const timestamp = new Date(2026, 4, 10, 9, 5, 3, 7).getTime();
+    expect(formatHitTime(timestamp)).toEqual({ clock: '09:05:03', millis: '007' });
   });
 });

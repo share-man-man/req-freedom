@@ -1,39 +1,27 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
-import { AlertTriangle, CheckCircle2, ChevronDown, CircleSlash, Settings2, Target } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Settings2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { DnrRegistrationIssues, MockResponseAction, RuleGroup, SseDebugSession, SseEvent } from '@req-freedom/shared';
-import { LoadStatus, RuleHitSkipReason } from '@req-freedom/shared';
+import type { DnrRegistrationIssues, RuleGroup } from '@req-freedom/shared';
+import { LoadStatus } from '@req-freedom/shared';
 import { collectActiveRules } from '@req-freedom/core';
-import { formatRuleMethods, useLabels } from '@/utils/labels';
 import { useConfigPersistence } from '@/hooks/use-config-persistence';
 import { useSetToggle } from '@/hooks/use-set-toggle';
 import { useStorageState } from '@/hooks/use-storage-state';
-import { clearTabHits, fetchHitSummary } from '@/utils/rule-hit-client';
-import {
-  createSseSendNextCommand,
-  getManualSseMockAction,
-  listVisibleSseDebugSessions,
-} from '@/utils/sse-debug';
-import {
-  listSseDebugSessions,
-  sendNextSseDebugSession,
-  subscribeSseDebugSessions,
-} from '@/utils/sse-debug-client';
 import {
   getDnrIssues,
   getEnabled,
   getGroups,
   setPendingRuleHighlight,
   watchDnrIssues,
-  watchTabHitSummary,
 } from '@/utils/storage';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { HoverHint } from '@/components/ui/hover-hint';
 import { Switch } from '@/components/ui/switch';
 import { LogoMark } from '@/components/logo-mark';
-import { SseConnectionList } from './SseConnectionList';
+import { PopupRuleRow } from './PopupRuleRow';
+import { usePopupHitSummary } from './usePopupHitSummary';
+import { usePopupSseDebug } from './usePopupSseDebug';
 
 /**
  * 判断分组在 popup 打开时是否应默认折叠。
@@ -50,106 +38,44 @@ function shouldCollapseByDefault(group: RuleGroup): boolean {
 }
 
 /**
- * Popup 主界面：全局开关 + 按分组快速启停
+ * Popup 主界面：全局开关 + 按分组快速启停。
+ * @returns Popup 根界面元素
  */
 export default function App() {
+  /** 国际化翻译函数。 */
   const { t } = useTranslation();
-  /** 记忆化的各枚举展示名映射。 */
-  const labels = useLabels();
-  /** 全局开关状态 */
+  /** 全局开关状态。 */
   const [enabled, setEnabledState] = useState(true);
-  /** 规则分组列表 */
+  /** 规则分组列表。 */
   const [groups, setGroups] = useState<RuleGroup[]>([]);
-  /** 已折叠的分组 ID 集合，初值按 shouldCollapseByDefault 计算，仅保留在当前弹窗会话中 */
+  /** 已折叠的分组 ID 集合，初值按 shouldCollapseByDefault 计算，仅保留在当前弹窗会话中。 */
   const collapsedGroups = useSetToggle<string>();
   /** 当前 popup 会话中已展开连接列表的手动 SSE 规则 ID。 */
   const expandedSseRules = useSetToggle<string>();
-  /** 当前页面命中过的业务规则 ID，已按规则去重。 */
-  const [hitRuleIds, setHitRuleIds] = useState<string[]>([]);
-  /** 本页匹配上、但一次都没能应用的规则及其原因。 */
-  const [skippedRuleIds, setSkippedRuleIds] = useState<Record<string, RuleHitSkipReason>>({});
-  /** 命中日志是否已因超出上限丢弃过最早的记录。 */
-  const [hitsTruncated, setHitsTruncated] = useState(false);
-  /** 点击 popup 时所在的标签页 ID。 */
-  const [activeTabId, setActiveTabId] = useState<number | null>(null);
   /** 各规则的 DNR 注册失败记录，用于标出「规则没生效」而非「没命中」。 */
   const [dnrIssues] = useStorageState<DnrRegistrationIssues>({}, getDnrIssues, watchDnrIssues);
-  /** 命中摘要的加载状态，用于区分“零命中”和“读取失败”。 */
-  const [hitSummaryStatus, setHitSummaryStatus] = useState<LoadStatus>(LoadStatus.Loading);
-  /** 当前标签页 bridge 保存的 SSE 调试连接快照。 */
-  const [sseDebugSessions, setSseDebugSessions] = useState<SseDebugSession[]>([]);
-  /** SSE 会话快照的读取状态，避免读取失败被误显示成“等待连接”。 */
-  const [sseDebugSessionStatus, setSseDebugSessionStatus] = useState<LoadStatus>(LoadStatus.Loading);
-  /** 当前正在执行单步发送的会话 ID。 */
-  const [pendingSseSessionId, setPendingSseSessionId] = useState<string | null>(null);
-  /** 最近一次单步命令失败的会话 ID，用于精确标出对应连接。 */
-  const [failedSseSessionId, setFailedSseSessionId] = useState<string | null>(null);
+  /** 当前活动标签页的命中摘要与实时订阅状态。 */
+  const {
+    activeTabId,
+    hitRuleIds,
+    hitRuleIdSet,
+    skippedRuleIds,
+    hitsTruncated,
+    hitSummaryStatus,
+    loadRuleHitSummary,
+    clearHits,
+  } = usePopupHitSummary();
+  /** 当前活动标签页的手动 SSE 调试会话与单步发送控制器。 */
+  const {
+    sseDebugSessions,
+    sseDebugSessionStatus,
+    pendingSseSessionId,
+    failedSseSessionId,
+    reloadSseDebugSessions,
+    sendNextSse,
+  } = usePopupSseDebug(activeTabId);
 
-  /**
-   * 从当前标签页 bridge 重新读取 SSE 调试会话。
-   * @param tabId popup 当前关联的标签页 ID
-   */
-  const loadSseDebugSessions = useCallback(async (tabId: number): Promise<void> => {
-    setSseDebugSessionStatus(LoadStatus.Loading);
-    try {
-      setSseDebugSessions(await listSseDebugSessions(tabId));
-      setSseDebugSessionStatus(LoadStatus.Ready);
-    } catch {
-      setSseDebugSessions([]);
-      setSseDebugSessionStatus(LoadStatus.Error);
-    }
-  }, []);
-
-  /**
-   * 读取当前活动标签页的命中摘要。
-   */
-  const loadRuleHitSummary = async (): Promise<void> => {
-    setHitSummaryStatus(LoadStatus.Loading);
-    try {
-      /** popup 当前关联的活动标签页。 */
-      const [activeTab] = await browser.tabs.query({ active: true, currentWindow: true });
-      if (activeTab?.id === undefined) {
-        setHitSummaryStatus(LoadStatus.Error);
-        return;
-      }
-      setActiveTabId(activeTab.id);
-      /** background 合并后的两条通道命中摘要。 */
-      const summary = await fetchHitSummary(activeTab.id);
-      if (!summary) {
-        setHitSummaryStatus(LoadStatus.Error);
-        return;
-      }
-      setHitRuleIds(summary.ruleIds);
-      setSkippedRuleIds(summary.skippedRuleIds);
-      setHitsTruncated(summary.truncated);
-      setHitSummaryStatus(LoadStatus.Ready);
-    } catch {
-      setHitSummaryStatus(LoadStatus.Error);
-    }
-  };
-
-  // popup 打开期间页面仍在发请求，订阅命中镜像让展示随之更新，而不是停在打开那一刻
-  useEffect(() => {
-    if (activeTabId === null) {
-      return undefined;
-    }
-    return watchTabHitSummary(activeTabId, (summary) => {
-      setHitRuleIds(summary.ruleIds);
-      setSkippedRuleIds(summary.skippedRuleIds);
-      setHitsTruncated(summary.truncated);
-    });
-  }, [activeTabId]);
-
-  // 当前页面连接建立或游标变化后，根据 bridge 通知刷新页面内快照。
-  useEffect(() => {
-    if (activeTabId === null) {
-      return undefined;
-    }
-    void loadSseDebugSessions(activeTabId);
-    return subscribeSseDebugSessions(() => void loadSseDebugSessions(activeTabId));
-  }, [activeTabId, loadSseDebugSessions]);
-
-  // 初始加载 storage 中的开关与分组
+  // 初始加载 storage 中的全局开关与分组列表。
   useEffect(() => {
     void (async () => {
       /** 并行读取配置，缩短 popup 首次渲染等待。 */
@@ -159,7 +85,6 @@ export default function App() {
       collapsedGroups.reset(
         nextGroups.filter(shouldCollapseByDefault).map((group) => group.id),
       );
-      await loadRuleHitSummary();
     })();
   }, []);
 
@@ -177,23 +102,6 @@ export default function App() {
   });
 
   /**
-   * 清空当前标签页累计的命中日志。
-   */
-  const handleClearHits = async (): Promise<void> => {
-    if (activeTabId === null) {
-      return;
-    }
-    try {
-      await clearTabHits(activeTabId);
-      setHitRuleIds([]);
-      setSkippedRuleIds({});
-      setHitsTruncated(false);
-    } catch {
-      setHitSummaryStatus(LoadStatus.Error);
-    }
-  };
-
-  /**
    * 打开规则管理页并定位指定规则。
    * @param ruleId 要定位的业务规则 ID
    */
@@ -203,50 +111,16 @@ export default function App() {
   };
 
   /**
-   * 向用户选择的连接发送下一条事件，并使用输入框中的临时事件字段。
-   * @param action 规则中已保存的手动 SSE Mock 动作
-   * @param session 用户明确选择的目标连接
-   * @param event 用户在 popup 中确认或修改后的事件快照
-   */
-  const handleSendNextSse = async (
-    action: MockResponseAction,
-    session: SseDebugSession,
-    event: SseEvent,
-  ): Promise<void> => {
-    /** 根据最新会话游标生成的单步命令。 */
-    const command = createSseSendNextCommand(action, session, event);
-    if (!command || activeTabId === null) {
-      return;
-    }
-    setPendingSseSessionId(session.id);
-    setFailedSseSessionId(null);
-    try {
-      /** 命令成功后由 bridge 返回的最新会话。 */
-      const updatedSession = await sendNextSseDebugSession(activeTabId, command);
-      setSseDebugSessions((currentSessions) => currentSessions.map((currentSession) =>
-        currentSession.id === updatedSession.id ? updatedSession : currentSession,
-      ));
-    } catch {
-      setFailedSseSessionId(session.id);
-      await loadSseDebugSessions(activeTabId);
-    } finally {
-      setPendingSseSessionId(null);
-    }
-  };
-
-  /**
-   * 打开完整的规则管理页（options 页面）
+   * 打开完整的规则管理页（options 页面）。
    */
   const handleOpenOptions = (): void => {
     void browser.runtime.openOptionsPage();
   };
 
-  /** 当前生效规则数量（分组与规则同时启用，且全局开启） */
+  /** 当前生效规则数量（分组与规则同时启用，且全局开启）。 */
   const activeCount = enabled ? collectActiveRules(groups).length : 0;
-  /** 是否已存在任意规则 */
+  /** 是否已存在任意规则。 */
   const hasRules = groups.some((group) => group.rules.length > 0);
-  /** 便于规则列表判断命中状态的集合。 */
-  const hitRuleIdSet = new Set(hitRuleIds);
   /** 当前仍存在的规则 ID。 */
   const knownRuleIds = new Set(groups.flatMap((group) => group.rules.map((rule) => rule.id)));
   /**
@@ -258,7 +132,6 @@ export default function App() {
    * 不需要向用户解释。
    */
   const visibleHitCount = hitRuleIds.filter((ruleId) => knownRuleIds.has(ruleId)).length;
-
 
   return (
     <div className="flex flex-col">
@@ -303,7 +176,7 @@ export default function App() {
             variant="ghost"
             size="sm"
             className="h-4 shrink-0 px-1.5 text-xs leading-4 text-primary hover:bg-primary/10 hover:text-primary"
-            onClick={() => void handleClearHits()}
+            onClick={() => void clearHits()}
           >
             {t('popup.clearHits')}
           </Button>
@@ -380,158 +253,27 @@ export default function App() {
                       group.enabled ? '' : 'opacity-50'
                     }`}
                   >
-                    {group.rules.map((rule) => {
-                      /** 当前规则是否在本页面命中过。 */
-                      const isMatched = hitRuleIdSet.has(rule.id);
-                      /** 当前规则被浏览器拒绝的注册记录；存在时该规则并未真正生效。 */
-                      const issue = dnrIssues[rule.id];
-                      /** 当前规则匹配上却一次都没能应用时的原因。 */
-                      const skipReason = skippedRuleIds[rule.id];
-                      /** 当前规则中配置的手动 SSE Mock 动作。 */
-                      const manualSseAction = getManualSseMockAction(rule);
-                      /** 当前标签页中该规则可在手风琴内展示的连接。 */
-                      const sseConnections = listVisibleSseDebugSessions(sseDebugSessions, rule.id);
-                      /** 当前规则是否切换为手动 SSE 连接手风琴。 */
-                      const showSseAccordion = enabled && group.enabled && rule.enabled &&
-                        isMatched && manualSseAction !== undefined;
-                      /** 当前手动 SSE 规则的连接列表是否已经展开。 */
-                      const sseExpanded = showSseAccordion && expandedSseRules.has(rule.id);
-                      /** 手风琴连接列表的 DOM ID。 */
-                      const sseConnectionsId = `popup-sse-connections-${rule.id}`;
-                      /** 右侧状态位的说明文本；无状态可表达时为空。 */
-                      const statusLabel = issue
-                        ? t('popup.ruleNotRegistered', { message: issue.message })
-                        : skipReason
-                          ? t('popup.ruleSkipped', {
-                              reason: labels.RULE_HIT_SKIP_REASON_LABELS[skipReason],
-                            })
-                          : isMatched
-                            ? t('popup.ruleMatched')
-                            : '';
-                      return (
-                        <li
-                          key={rule.id}
-                          className={`overflow-hidden rounded-md border border-transparent transition-colors ${
-                            isMatched
-                              ? 'bg-[var(--hit-surface)]'
-                              : ''
-                          }`}
-                        >
-                          <div
-                            role="button"
-                            tabIndex={0}
-                            aria-label={showSseAccordion ? t('popup.sseToggleConnections') : t('popup.jumpToRule')}
-                            aria-expanded={showSseAccordion ? sseExpanded : undefined}
-                            aria-controls={showSseAccordion ? sseConnectionsId : undefined}
-                            onClick={() => showSseAccordion
-                              ? expandedSseRules.toggle(rule.id)
-                              : handleJumpToRule(rule.id)}
-                            onKeyDown={(event) => {
-                              // 焦点在 Switch 等子控件上时按键交给它自己处理，避免误触发规则行。
-                              if (event.target !== event.currentTarget) {
-                                return;
-                              }
-                              if (event.key === 'Enter' || event.key === ' ') {
-                                event.preventDefault();
-                                if (showSseAccordion) {
-                                  expandedSseRules.toggle(rule.id);
-                                } else {
-                                  handleJumpToRule(rule.id);
-                                }
-                              }
-                            }}
-                            className={`flex cursor-pointer items-center justify-between gap-2 px-1.5 py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary ${
-                              isMatched
-                                ? 'hover:bg-[var(--hit-surface-hover)]'
-                                : 'hover:bg-muted/60'
-                            }`}
-                          >
-                            <div className="flex min-w-0 flex-1 items-center gap-2">
-                              {/* 开关自成一体：拦下冒泡，避免切换启停时误触发整卡片的跳转。 */}
-                              <span
-                                className="contents"
-                                onClick={(event) => event.stopPropagation()}
-                              >
-                                <Switch
-                                  variant="rule"
-                                  checked={rule.enabled}
-                                  onCheckedChange={() => handleToggleRule(rule.id)}
-                                />
-                              </span>
-                              <span
-                                className={`min-w-0 flex-1 truncate text-sm ${
-                                  rule.enabled ? 'text-foreground' : 'text-muted-foreground'
-                                }`}
-                                title={rule.name}
-                              >
-                                {rule.name}
-                              </span>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-1">
-                              {statusLabel && (
-                                // 说明文字走自绘气泡：原生 title 出现慢且会被规则标题覆盖。
-                                <span className="contents" onClick={(event) => event.stopPropagation()}>
-                                  <HoverHint
-                                    label={isMatched ? t('popup.jumpToRule') : statusLabel}
-                                    content={isMatched
-                                      ? <span>{statusLabel} · {t('popup.jumpToRule')}</span>
-                                      : statusLabel}
-                                    className={`items-center justify-center transition-colors ${
-                                      issue
-                                        ? 'size-4 text-destructive'
-                                        : skipReason
-                                          ? 'size-4 text-warning'
-                                          : 'size-5 cursor-pointer text-primary hover:bg-primary/15 hover:text-primary'
-                                    }`}
-                                    onClick={isMatched ? () => handleJumpToRule(rule.id) : undefined}
-                                  >
-                                    {issue ? (
-                                      <AlertTriangle aria-hidden="true" className="size-3.5" />
-                                    ) : skipReason ? (
-                                      <CircleSlash aria-hidden="true" className="size-3.5" />
-                                    ) : (
-                                      <Target aria-hidden="true" className="size-3.5" />
-                                    )}
-                                  </HoverHint>
-                                </span>
-                              )}
-                              <Badge
-                                variant={rule.enabled ? 'default' : 'muted'}
-                                className="shrink-0 px-1.5 py-0 text-[11px]"
-                              >
-                                {formatRuleMethods(t, rule.methods)}
-                              </Badge>
-                              {showSseAccordion && (
-                                <ChevronDown
-                                  aria-hidden="true"
-                                  className={`size-3.5 text-muted-foreground transition-transform ${
-                                    sseExpanded ? '' : '-rotate-90'
-                                  }`}
-                                />
-                              )}
-                            </div>
-                          </div>
-                          {showSseAccordion && sseExpanded && manualSseAction && (
-                            <div id={sseConnectionsId} className="border-t border-border/70 p-1.5">
-                              <SseConnectionList
-                                action={manualSseAction}
-                                connections={sseConnections}
-                                loadStatus={sseDebugSessionStatus}
-                                pendingSessionId={pendingSseSessionId}
-                                failedSessionId={failedSseSessionId}
-                                onSendNext={(action, session, event) =>
-                                  void handleSendNextSse(action, session, event)}
-                                onRetry={() => {
-                                  if (activeTabId !== null) {
-                                    void loadSseDebugSessions(activeTabId);
-                                  }
-                                }}
-                              />
-                            </div>
-                          )}
-                        </li>
-                      );
-                    })}
+                    {group.rules.map((rule) => (
+                      <PopupRuleRow
+                        key={rule.id}
+                        rule={rule}
+                        globalEnabled={enabled}
+                        groupEnabled={group.enabled}
+                        isMatched={hitRuleIdSet.has(rule.id)}
+                        issue={dnrIssues[rule.id]}
+                        skipReason={skippedRuleIds[rule.id]}
+                        sseDebugSessions={sseDebugSessions}
+                        sseDebugSessionStatus={sseDebugSessionStatus}
+                        pendingSseSessionId={pendingSseSessionId}
+                        failedSseSessionId={failedSseSessionId}
+                        sseExpanded={expandedSseRules.has(rule.id)}
+                        onToggleRule={handleToggleRule}
+                        onJumpToRule={handleJumpToRule}
+                        onToggleSseExpanded={expandedSseRules.toggle}
+                        onSendNextSse={sendNextSse}
+                        onRetrySse={reloadSseDebugSessions}
+                      />
+                    ))}
                   </ul>
                 )}
               </div>
