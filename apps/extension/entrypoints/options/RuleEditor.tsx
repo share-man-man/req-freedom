@@ -64,11 +64,14 @@ import { Switch } from '@/components/ui/switch';
 import { CodeEditor, type CodeEditorLanguage } from '@/components/ui/code-editor';
 import { DynamicVariableHint } from '@/components/ui/dynamic-variable-hint';
 import { InfoHint } from '@/components/ui/info-hint';
+import { useAsyncSubmitGuard } from '@/hooks/use-async-submit-guard';
+import { useDismissiblePopover } from '@/hooks/use-dismissible-popover';
+import { useSetToggle } from '@/hooks/use-set-toggle';
 import HeadersEditor from './HeadersEditor';
 import KeyValueEditor from './KeyValueEditor';
 import MockResponseHeadersEditor from './MockResponseHeadersEditor';
 import PageRequestHeadersEditor from './PageRequestHeadersEditor';
-import { getLabels } from '@/utils/labels';
+import { getLabels, useLabels } from '@/utils/labels';
 import { toDnrCondition } from '@/utils/dnr';
 import { matchDnrCondition } from '@/utils/dnr-match';
 import { validateRuleForSave, validateRulePattern, type ValidationError } from '@/utils/rule-validation';
@@ -366,7 +369,7 @@ export default function RuleEditor({
 }: RuleEditorProps) {
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
+  const labels = useLabels();
   /** 除动作列表外的规则基础字段草稿。 */
   const [baseDraft, setBaseDraft] = useState<Omit<Rule, 'actions'>>(() => {
     /** 深拷贝后的初始规则，剥离 actions 后由范式化状态单独管理。 */
@@ -389,17 +392,11 @@ export default function RuleEditor({
   const conditionalPattern = useRef<string | null>(null);
   /** 保存目标分组。 */
   const [targetGroupId, setTargetGroupId] = useState(groupId);
-  /** 正在校验保存请求，防止重复提交。 */
-  const [saving, setSaving] = useState(false);
-  /** 同步提交锁，避免 React 状态更新前发生重复点击。 */
-  const savePending = useRef(false);
-  /** 最新表单快照；关闭编辑器后置空，使未完成的校验不能触发保存。 */
-  const latestForm = useRef<{ draft: Rule; targetGroupId: string } | null>(null);
-  latestForm.current = { draft, targetGroupId };
-  useEffect(() => {
-    latestForm.current = { draft, targetGroupId };
-    return () => { latestForm.current = null; };
-  }, []);
+  /** 异步保存防重入与过期草稿守卫。 */
+  const { submitting: saving, run: runGuardedSave } = useAsyncSubmitGuard({
+    draft,
+    targetGroupId,
+  });
   /** 表单校验错误（含定位字段）。 */
   const [error, setError] = useState<ValidationError | null>(null);
   /** 主从面板中当前聚焦、正在配置的动作类型；null 表示尚无动作。 */
@@ -567,15 +564,12 @@ export default function RuleEditor({
    * 执行保存。
    */
   const handleSave = async (): Promise<void> => {
-    if (savePending.current) return;
-    savePending.current = true;
-    setSaving(true);
-    try {
+    await runGuardedSave(async (isCurrent) => {
       /** 剥离不适用隐藏条件后的规则草稿。 */
       const normalized = normalizeRuleDraft(draft);
       /** 校验结果。 */
       const validation = await validateRuleForSave(t, normalized);
-      if (latestForm.current?.draft !== draft || latestForm.current.targetGroupId !== targetGroupId) return;
+      if (!isCurrent()) return;
       if (validation) {
         setError(validation);
         // 出错项在高级面板内（请求体匹配 / 作用域）时先展开面板，否则字段未挂载滚不到、也看不见标红
@@ -594,10 +588,7 @@ export default function RuleEditor({
         return;
       }
       onSave(normalized, targetGroupId);
-    } finally {
-      savePending.current = false;
-      setSaving(false);
-    }
+    });
   };
 
   /** 高级面板内已配置的条件摘要，折叠时显示，便于发现隐藏其中的条件。 */
@@ -700,40 +691,12 @@ interface MatchTesterProps {
  */
 function MatchTester({ draft }: MatchTesterProps) {
   const { t } = useTranslation();
-  /** 气泡是否展开。 */
-  const [open, setOpen] = useState(false);
+  /** 气泡展开状态、容器引用与切换方法（内置外部点击与捕获阶段 Esc 收起）。 */
+  const { open, triggerRef, toggle } = useDismissiblePopover();
   /** 测试输入的 URL（首次按当前匹配模式预填）。 */
   const [testUrl, setTestUrl] = useState(() => guessTestUrl(draft.pattern, draft.matchType));
   /** 最近一次测试结果；null 表示尚未测试。 */
   const [result, setResult] = useState<TestResult | null>(null);
-  /** 测试区根节点，用于点击外部时收起气泡。 */
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  // 气泡展开时，点击气泡外部或按 Esc 收起
-  useEffect(() => {
-    if (!open) return;
-    /** 点击测试区外部则收起气泡。 */
-    const onPointerDown = (event: PointerEvent): void => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
-    };
-    /**
-     * 按 Esc 收起气泡。
-     *
-     * 捕获阶段拦截并 stopPropagation，避免内嵌在 Radix Dialog 中时按 Esc 连同整个规则编辑器一起关闭。
-     */
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        setOpen(false);
-      }
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [open]);
 
   /** 用当前草稿对测试 URL 做命中判断并生成效果预览。 */
   const handleTest = (): void => {
@@ -745,8 +708,8 @@ function MatchTester({ draft }: MatchTesterProps) {
   /** 当前判定采用的通道名称，复用工作台页签标题，避免为此单独引入文案。 */
   const channelTitle = getActionGroups(t).find((group) => group.channel === draft.channel)?.title ?? '';
 
-  return <div ref={rootRef} className="relative shrink-0">
-    <Button type="button" variant="outline" size="icon" aria-label={t('ruleEditor.matchTester.trigger')} title={t('ruleEditor.matchTester.trigger')} onClick={() => setOpen((value) => !value)}>
+  return <div ref={triggerRef} className="relative shrink-0">
+    <Button type="button" variant="outline" size="icon" aria-label={t('ruleEditor.matchTester.trigger')} title={t('ruleEditor.matchTester.trigger')} onClick={toggle}>
       <FlaskConical className="size-4" />
     </Button>
     {open && (
@@ -817,7 +780,7 @@ interface ActionWorkbenchProps {
 export function ActionWorkbench({ selectedTypes, actionValues, focusedType, channelTab, onChannelTab, onToggle, onFocus, onChange, onRemove, errorField, errorMessage, registerField }: ActionWorkbenchProps) {
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
+  const labels = useLabels();
   /** 当前语言下的动作分组元信息。 */
   const actionGroups = getActionGroups(t);
   /** 当前语言下各动作的一句话说明。 */
@@ -1001,7 +964,7 @@ interface BodyMatchEditorProps {
 function BodyMatchEditor({ value, invalid, onChange }: BodyMatchEditorProps) {
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
+  const labels = useLabels();
   return <div className="space-y-1.5">
     <div className="flex items-center gap-2">
       <Select value={value?.type ?? BODY_MATCH_OFF} onValueChange={(next) => onChange(next === BODY_MATCH_OFF ? undefined : { type: next as BodyMatchType, value: value?.value ?? '' })}>
@@ -1081,7 +1044,7 @@ interface ScopeEditorProps {
 function ScopeEditor({ value, invalid, onChange }: ScopeEditorProps) {
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
+  const labels = useLabels();
   /** 当前作用域类型（缺省为全部标签页）。 */
   const type = value?.type ?? RuleScopeType.AllTabs;
   /** 当前已选目标对象。 */
@@ -1233,7 +1196,7 @@ function actionSupportsDynamicVariables(action: RuleAction): boolean {
 function ActionEditor({ action, disabled = false, onChange, error, innerRef }: ActionEditorProps) {
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
+  const labels = useLabels();
   /** 当前语言下各动作的一句话说明，用于无额外字段的拦截动作。 */
   const actionDescriptions = getActionDescriptions(t);
   /**
@@ -1290,7 +1253,7 @@ function swapDefaultMockFunctionCode(functionCode: string | undefined, passthrou
 function MockActionEditor({ action, disabled = false, onChange }: { action: Extract<RuleAction, { type: RuleActionType.MockResponse }>; disabled?: boolean; onChange: (action: RuleAction) => void; }) {
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
+  const labels = useLabels();
   /** 控件 DOM ID 前缀，避免批量嵌入多实例时出现重复 ID。 */
   const fieldIdPrefix = useId();
   /** 交付方式选择器 DOM ID。 */
@@ -1504,8 +1467,8 @@ function SseEventsEditor({ events, sendMode, disabled = false, onEventsChange }:
   const { t } = useTranslation();
   /** 当前是否启用手动单步发送。 */
   const isManual = sendMode === SseSendMode.Manual;
-  /** 当前处于折叠状态的事件下标。 */
-  const [collapsedEventIndexes, setCollapsedEventIndexes] = useState<Set<number>>(() => new Set());
+  /** 当前处于折叠状态的事件下标集合。 */
+  const collapsedEvents = useSetToggle<number>();
   /** 批量导入对话框是否打开。 */
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   /** 待解析的原始 text/event-stream 文本。 */
@@ -1542,24 +1505,8 @@ function SseEventsEditor({ events, sendMode, disabled = false, onEventsChange }:
     }
     onEventsChange(importedEvents);
     // 新列表默认折叠，避免一次导入大量事件后把规则编辑页撑得过长。
-    setCollapsedEventIndexes(new Set(importedEvents.map((_, index) => index)));
+    collapsedEvents.reset(importedEvents.map((_, index) => index));
     setImportDialogOpen(false);
-  };
-  /**
-   * 切换指定事件卡片的折叠状态。
-   * @param index 事件下标
-   */
-  const toggleEvent = (index: number): void => {
-    setCollapsedEventIndexes((currentIndexes) => {
-      /** 下一次渲染使用的折叠下标集合。 */
-      const nextIndexes = new Set(currentIndexes);
-      if (nextIndexes.has(index)) {
-        nextIndexes.delete(index);
-      } else {
-        nextIndexes.add(index);
-      }
-      return nextIndexes;
-    });
   };
   /**
    * 删除指定事件，并同步后续卡片的折叠状态下标。
@@ -1567,7 +1514,7 @@ function SseEventsEditor({ events, sendMode, disabled = false, onEventsChange }:
    */
   const removeEvent = (index: number): void => {
     onEventsChange(events.filter((_, eventIndex) => eventIndex !== index));
-    setCollapsedEventIndexes((currentIndexes) => {
+    collapsedEvents.setItems((currentIndexes) => {
       /** 删除事件后重新对齐的折叠下标集合。 */
       const nextIndexes = new Set<number>();
       currentIndexes.forEach((collapsedIndex) => {
@@ -1586,12 +1533,12 @@ function SseEventsEditor({ events, sendMode, disabled = false, onEventsChange }:
     </div>
     {events.map((event, index) => {
       /** 当前事件卡片是否折叠。 */
-      const collapsed = collapsedEventIndexes.has(index);
+      const collapsed = collapsedEvents.has(index);
       /** 当前事件正文区域 ID。 */
       const contentId = `${eventContentIdPrefix}-event-${index}`;
       return <div key={index} className="overflow-hidden rounded-md border border-border bg-muted/20">
         <div className="flex items-center gap-1.5 px-1.5 py-1">
-          <button type="button" className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-0.5 py-0.5 text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-expanded={!collapsed} aria-controls={contentId} onClick={() => toggleEvent(index)}>
+          <button type="button" className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-0.5 py-0.5 text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-expanded={!collapsed} aria-controls={contentId} onClick={() => collapsedEvents.toggle(index)}>
             <ChevronDown className={`size-4 shrink-0 text-muted-foreground transition-transform ${collapsed ? '-rotate-90' : ''}`} />
             <span className="truncate text-xs font-medium">{t('ruleEditor.mockActionEditor.sseEventTitle', { index: index + 1 })}{event.event ? ` · ${event.event}` : ''}</span>
           </button>
@@ -1641,7 +1588,7 @@ function SseEventsEditor({ events, sendMode, disabled = false, onEventsChange }:
 function DelayActionEditor({ action, onChange }: { action: Extract<RuleAction, { type: RuleActionType.Delay }>; onChange: (action: RuleAction) => void; }) {
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
+  const labels = useLabels();
   /**
    * 切换预设并同步对应参数。
    * @param value 预设值
@@ -1673,7 +1620,7 @@ function DelayActionEditor({ action, onChange }: { action: Extract<RuleAction, {
 function ModifyRequestActionEditor({ action, disabled = false, onChange }: { action: Extract<RuleAction, { type: RuleActionType.ModifyRequest }>; disabled?: boolean; onChange: (action: RuleAction) => void; }) {
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
+  const labels = useLabels();
   /** 暂存上次编辑的请求体配置，关闭再打开「改写请求体」开关时不丢用户输入。 */
   const cachedBodyRef = useRef<RequestBodyModification>(action.body ?? createDefaultRequestBody());
   if (action.body) {
@@ -1778,7 +1725,7 @@ function ModifyRequestActionEditor({ action, disabled = false, onChange }: { act
 function InsertScriptActionEditor({ action, disabled = false, onChange }: { action: Extract<RuleAction, { type: RuleActionType.InsertScript }>; disabled?: boolean; onChange: (action: RuleAction) => void; }) {
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
+  const labels = useLabels();
   /** 控件 DOM ID 前缀，避免批量嵌入多实例时出现重复 ID。 */
   const fieldIdPrefix = useId();
   /** 代码类型选择器 DOM ID。 */

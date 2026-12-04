@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Braces, Check, Copy } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { DYNAMIC_VARIABLES } from '@req-freedom/shared';
+import { useDismissiblePopover } from '@/hooks/use-dismissible-popover';
 import { cn } from '@/utils/cn';
 
 /** DynamicVariableHint 组件属性。 */
@@ -20,45 +21,12 @@ interface DynamicVariableHintProps {
  */
 export function DynamicVariableHint({ className }: DynamicVariableHintProps) {
   const { t } = useTranslation();
-  /** 气泡是否展开。 */
-  const [open, setOpen] = useState(false);
+  /** 气泡展开状态、根节点引用与切换方法（内置外部点击与捕获阶段 Esc 收起）。 */
+  const { open, triggerRef, toggle } = useDismissiblePopover();
   /** 最近一次复制成功的变量名（用于短暂展示「已复制」）。 */
   const [copiedName, setCopiedName] = useState<string | null>(null);
-  /** 组件根节点，用于点击外部时收起气泡。 */
-  const rootRef = useRef<HTMLDivElement>(null);
   /** 「已复制」提示的清除定时器。 */
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  // 气泡展开时，点击外部或按 Esc 收起
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    /** 点击组件外部则收起气泡。 */
-    const onPointerDown = (event: PointerEvent): void => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-    /**
-     * 按 Esc 收起气泡。
-     *
-     * 捕获阶段处理并 stopPropagation：本组件常嵌在 Radix Dialog 内，而 Dialog 的 Esc 关闭监听在冒泡阶段；
-     * 不拦住的话按 Esc 会连同整个规则对话框一起关掉。气泡打开时 Esc 只应关气泡。
-     */
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        setOpen(false);
-      }
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [open]);
 
   // 卸载时清理「已复制」定时器
   useEffect(() => () => clearTimeout(copiedTimerRef.current), []);
@@ -77,10 +45,10 @@ export function DynamicVariableHint({ className }: DynamicVariableHintProps) {
   };
 
   return (
-    <div ref={rootRef} className="relative inline-flex">
+    <div ref={triggerRef} className="relative inline-flex">
       <button
         type="button"
-        onClick={() => setOpen((value) => !value)}
+        onClick={toggle}
         className={cn(
           'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground',
           className,

@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ChevronDown, Copy, FolderPlus, GripVertical, LayoutTemplate, Pencil, Plus, Terminal, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -64,13 +63,17 @@ import {
 import { fetchHitTabSummaries, sumHitRecords } from '@/utils/rule-hit-client';
 import { parseConfigurationExport } from '@/utils/config-transfer';
 import { createRuleGroup, createSampleRule, duplicateRule, instantiateRuleTemplate } from '@/utils/factories';
-import { formatRuleMethods, getLabels } from '@/utils/labels';
+import { formatRuleMethods, useLabels } from '@/utils/labels';
 import type { RuleTemplate } from '@/utils/templates';
+import { useConfigPersistence } from '@/hooks/use-config-persistence';
+import { useSetToggle } from '@/hooks/use-set-toggle';
+import { useStorageState } from '@/hooks/use-storage-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { PopoverMenu, PopoverMenuItem } from '@/components/ui/popover-menu';
 import { Switch } from '@/components/ui/switch';
 import RequestLogPanel from './RequestLogPanel';
 import RuleEditor from './RuleEditor';
@@ -135,11 +138,11 @@ const REJECTED_ACTION_BADGE_CLASS = 'gap-1 bg-destructive/10 text-destructive';
  */
 function ScopeBadge({ scope }: { scope: Rule['scope'] }) {
   const { t } = useTranslation();
+  /** 记忆化的各枚举展示名映射。 */
+  const labels = useLabels();
   if (!scope) {
     return null;
   }
-  /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
   return (
     <Badge
       variant="secondary"
@@ -333,8 +336,8 @@ interface RuleRowCellsProps {
  */
 function RuleRowCells({ rule, issue }: RuleRowCellsProps) {
   const { t } = useTranslation();
-  /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
+  /** 记忆化的各枚举展示名映射。 */
+  const labels = useLabels();
   return (
     <>
       {/* 长名字截断，避免撑宽行挤压其他列 */}
@@ -345,7 +348,7 @@ function RuleRowCells({ rule, issue }: RuleRowCellsProps) {
         <ScopeBadge scope={rule.scope} />
       </div>
       <Badge variant="secondary" className={`justify-self-start whitespace-nowrap border-transparent ${CHANNEL_BADGE_CLASS[rule.channel]}`}>
-        {rule.channel === RuleExecutionChannel.Dnr ? 'DNR' : t('templateLibrary.channelPagePatch')}
+        {labels.RULE_EXECUTION_CHANNEL_LABELS[rule.channel]}
       </Badge>
       <div className="flex min-w-0 flex-wrap items-center gap-1 justify-self-start">
         {rule.actions.map((action) => {
@@ -752,116 +755,39 @@ interface AddRuleMenuProps {
 /**
  * 新建规则入口：主按钮展开下拉——空白规则 / 从模板库 / 从 cURL。
  *
- * 用与 MatchTester 一致的「点击外部 + Esc 收起」轻量气泡，不引入额外下拉依赖；
- * 菜单经 Portal 挂到 body 并以 fixed 定位，绕开分组卡片的 overflow-hidden 裁剪（折叠 / 空分组时尤为关键）。
- * @param props 文案与两种创建方式的回调
+ * 复用 `PopoverMenu`（Portal + fixed 定位 + 外部点击与 Esc 收起），绕开分组卡片的 overflow-hidden 裁剪。
+ * @param props 文案与三种创建方式的回调
  */
 function AddRuleMenu({ label, onBlank, onTemplate, onCurl }: AddRuleMenuProps) {
   const { t } = useTranslation();
-  /** 下拉是否展开。 */
-  const [open, setOpen] = useState(false);
-  /** 触发按钮的包裹节点，用于测量位置与判定点击外部。 */
-  const triggerRef = useRef<HTMLDivElement>(null);
-  /** 菜单节点，用于判定点击外部。 */
-  const menuRef = useRef<HTMLDivElement>(null);
-  /** 菜单相对视口的 fixed 定位坐标；null 表示尚未测量。 */
-  const [position, setPosition] = useState<{ top: number; right: number } | null>(null);
-
-  // 展开时按触发按钮位置计算菜单坐标，并在滚动 / 缩放时跟随；同时监听点击外部与 Esc 收起
-  useEffect(() => {
-    if (!open) {
-      setPosition(null);
-      return;
-    }
-    /** 依据触发按钮的视口矩形更新菜单坐标（右对齐、下方 4px）。 */
-    const updatePosition = (): void => {
-      /** 触发按钮当前的视口矩形。 */
-      const rect = triggerRef.current?.getBoundingClientRect();
-      if (rect) {
-        setPosition({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
-      }
-    };
-    updatePosition();
-    /** 点击触发按钮与菜单之外则收起。 */
-    const onPointerDown = (event: PointerEvent): void => {
-      /** 本次事件的目标节点。 */
-      const target = event.target as Node;
-      if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) {
-        return;
-      }
-      setOpen(false);
-    };
-    /** 按 Esc 收起。 */
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    window.addEventListener('resize', updatePosition);
-    // 捕获阶段监听滚动，让菜单跟随任意可滚动祖先
-    window.addEventListener('scroll', updatePosition, true);
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('resize', updatePosition);
-      window.removeEventListener('scroll', updatePosition, true);
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
-
-  /**
-   * 执行选中项回调并收起菜单。
-   * @param action 选中项对应的回调
-   */
-  const choose = (action: () => void): void => {
-    setOpen(false);
-    action();
-  };
-
   return (
-    <div ref={triggerRef} className="shrink-0">
-      <Button size="sm" onClick={() => setOpen((value) => !value)} aria-haspopup="menu" aria-expanded={open}>
-        <Plus />
-        {label}
-        <ChevronDown className="size-3.5 opacity-80" />
-      </Button>
-      {open && position && createPortal(
-        <div
-          ref={menuRef}
-          role="menu"
-          style={{ top: position.top, right: position.right }}
-          className="fixed z-50 w-44 overflow-hidden rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => choose(onBlank)}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted"
-          >
+    <PopoverMenu
+      contentClassName="w-44 overflow-hidden"
+      trigger={({ open, toggle }) => (
+        <Button size="sm" onClick={toggle} aria-haspopup="menu" aria-expanded={open}>
+          <Plus />
+          {label}
+          <ChevronDown className="size-3.5 opacity-80" />
+        </Button>
+      )}
+    >
+      {({ choose }) => (
+        <>
+          <PopoverMenuItem onClick={() => choose(onBlank)}>
             <Plus className="size-4 text-muted-foreground" />
             {t('app.addRuleMenu.blank')}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => choose(onTemplate)}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted"
-          >
+          </PopoverMenuItem>
+          <PopoverMenuItem onClick={() => choose(onTemplate)}>
             <LayoutTemplate className="size-4 text-muted-foreground" />
             {t('app.addRuleMenu.fromTemplate')}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => choose(onCurl)}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted"
-          >
+          </PopoverMenuItem>
+          <PopoverMenuItem onClick={() => choose(onCurl)}>
             <Terminal className="size-4 text-muted-foreground" />
             {t('ruleImport.menu.curl')}
-          </button>
-        </div>,
-        document.body,
+          </PopoverMenuItem>
+        </>
       )}
-    </div>
+    </PopoverMenu>
   );
 }
 
@@ -870,13 +796,21 @@ function AddRuleMenu({ label, onBlank, onTemplate, onCurl }: AddRuleMenuProps) {
  */
 export default function App() {
   const { t } = useTranslation();
-  /** 规则分组列表 */
-  const [groups, setGroups] = useState<RuleGroup[]>([]);
-  /** 全局开关状态，与 popup 顶部开关共用同一份 storage */
-  const [globalEnabled, setGlobalEnabled] = useState(true);
+  /** 规则分组列表：先订阅再首次读取，与原内容一致时复用引用避免本页写入回声触发重渲染。 */
+  const [groups, setGroups] = useStorageState<RuleGroup[]>(
+    [],
+    getGroups,
+    watchGroups,
+    (previousGroups, nextGroups) =>
+      JSON.stringify(previousGroups) === JSON.stringify(nextGroups),
+  );
+  /** 全局开关状态，与 popup 顶部开关共用同一份 storage。 */
+  const [globalEnabled, setGlobalEnabled] = useStorageState(true, getEnabled, watchEnabled);
   /** 当前配置时间线的撤销 / 重做能力。 */
-  const [historyStatus, setHistoryStatus] = useState<ConfigurationHistoryStatus>(
+  const [historyStatus, setHistoryStatus] = useStorageState<ConfigurationHistoryStatus>(
     EMPTY_CONFIGURATION_HISTORY_STATUS,
+    initializeConfigurationHistory,
+    watchConfigurationHistory,
   );
   /** 正在恢复历史快照时锁定按钮，避免连续点击造成游标竞争。 */
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -891,7 +825,7 @@ export default function App() {
   /** 当前正在拖拽的分组 ID，用于渲染外层分组 DragOverlay 预览 */
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   /** 已折叠的分组 ID 集合（纯视图状态，不写入 storage，避免无谓触发规则重同步） */
-  const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<string>>(new Set());
+  const collapsedGroups = useSetToggle<string>();
   /** 导入 / 导出结果的就地提示。 */
   const [transferMessage, setTransferMessage] = useState<string | null>(null);
   /** 搜索分组名、规则名与匹配内容的关键词。 */
@@ -908,7 +842,7 @@ export default function App() {
   const [view, setView] = useState<OptionsView>(OptionsView.Rules);
 
   /** 各规则的 DNR 注册失败记录，用于在规则行上标出不会生效的动作。 */
-  const [dnrIssues, setDnrIssues] = useState<DnrRegistrationIssues>({});
+  const [dnrIssues] = useStorageState<DnrRegistrationIssues>({}, getDnrIssues, watchDnrIssues);
   /** 各标签页合计的命中记录条数，统计卡片据此展示并作为请求日志入口。 */
   const [hitRecordCount, setHitRecordCount] = useState(0);
 
@@ -927,59 +861,6 @@ export default function App() {
       }
     });
     return unwatch;
-  }, []);
-
-  // 初始化 session 历史，并跟随 popup 等其他扩展页面提交的时间线变化。
-  useEffect(() => {
-    /** 历史变化订阅。 */
-    const unwatch = watchConfigurationHistory(setHistoryStatus);
-    void initializeConfigurationHistory().then(setHistoryStatus);
-    return unwatch;
-  }, []);
-
-  // 初始加载分组，并订阅后续变化：popup 里切换全局/分组/规则开关后，长驻的管理页随之刷新
-  useEffect(() => {
-    /** 应用外部写入的分组；与当前内容一致时保持原引用，避免本页自身写入的回声引发无谓重渲染。 */
-    const applyExternalGroups = (nextGroups: RuleGroup[]): void => {
-      setGroups((previousGroups) =>
-        JSON.stringify(previousGroups) === JSON.stringify(nextGroups) ? previousGroups : nextGroups,
-      );
-    };
-    /** 订阅是否已送来更新的分组，用于丢弃随后才返回的首次读取结果。 */
-    let hasReceivedUpdate = false;
-    /** 先订阅再读取，避免首次读取与订阅之间的写入被漏掉。 */
-    const unwatch = watchGroups((nextGroups) => {
-      hasReceivedUpdate = true;
-      applyExternalGroups(nextGroups);
-    });
-    void getGroups().then((initialGroups) => {
-      if (!hasReceivedUpdate) {
-        applyExternalGroups(initialGroups);
-      }
-    });
-    return unwatch;
-  }, []);
-
-  // 全局开关同样订阅：popup 切换或导入配置整体覆盖后，顶栏开关立即反映最新状态
-  useEffect(() => {
-    /** 订阅是否已送来新的开关值，用于丢弃随后才返回的首次读取结果。 */
-    let hasReceivedUpdate = false;
-    const unwatch = watchEnabled((nextEnabled) => {
-      hasReceivedUpdate = true;
-      setGlobalEnabled(nextEnabled);
-    });
-    void getEnabled().then((initialEnabled) => {
-      if (!hasReceivedUpdate) {
-        setGlobalEnabled(initialEnabled);
-      }
-    });
-    return unwatch;
-  }, []);
-
-  // 注册失败记录由 background 每轮同步后写入 storage.session，这里读取一次并订阅后续变化
-  useEffect(() => {
-    void getDnrIssues().then(setDnrIssues);
-    return watchDnrIssues(setDnrIssues);
   }, []);
 
   // 命中条数读一次后订阅命中镜像：统计卡片随页面的新请求增长，无需手动刷新管理页
@@ -1011,12 +892,7 @@ export default function App() {
     setSearchQuery('');
     setStatusFilter(RuleStatusFilter.All);
     setChannelFilter(FILTER_ALL);
-    setCollapsedGroupIds((previousGroupIds) => {
-      /** 确保目标规则所在分组处于展开状态。 */
-      const nextGroupIds = new Set(previousGroupIds);
-      nextGroupIds.delete(ownerGroup.id);
-      return nextGroupIds;
-    });
+    collapsedGroups.remove(ownerGroup.id);
 
     /** 清理地址栏参数，避免刷新页面后重复执行定位动画。 */
     const cleanUrl = new URL(window.location.href);
@@ -1037,48 +913,31 @@ export default function App() {
       window.cancelAnimationFrame(frame);
       window.clearTimeout(timer);
     };
-  }, [groups, highlightedRuleId]);
+  }, [collapsedGroups.remove, groups, highlightedRuleId]);
 
   /** 分组列表拖拽用的传感器（与各分组内规则列表的传感器相互独立） */
   const groupSensors = useSortableSensors();
 
-  /**
-   * 更新分组列表并持久化
-   * @param next 新的分组列表
-   * @param label 本次用户操作名称
-   * @param updatedGroupIds 需要刷新最近更新时间的分组 ID
-   */
-  const persist = async (
-    next: RuleGroup[],
-    label: string,
-    updatedGroupIds: readonly string[] = [],
-  ): Promise<void> => {
-    /** 本次操作发生时刻，用于统一更新受影响分组的摘要时间。 */
-    const updatedAt = new Date().toISOString();
-    /** 需要写入最新更新时间的分组 ID。 */
-    const updatedGroupIdSet = new Set(updatedGroupIds);
-    /** 已附带最新更新时间的持久化数据。 */
-    const groupsWithUpdatedAt = next.map((group) =>
-      updatedGroupIdSet.has(group.id) ? { ...group, updatedAt } : group,
-    );
-    setGroups(groupsWithUpdatedAt);
-    await commitConfiguration(
-      { enabled: globalEnabled, groups: groupsWithUpdatedAt },
-      label,
-    );
-  };
+  /** 统一的配置提交与全局/分组/规则开关持久化方法。 */
+  const {
+    persistGroups: persist,
+    toggleGlobalEnabled,
+    toggleGroup,
+    toggleRule,
+  } = useConfigPersistence({
+    enabled: globalEnabled,
+    setEnabled: setGlobalEnabled,
+    groups,
+    setGroups,
+    t,
+  });
 
   /**
    * 切换全局开关并持久化：关闭后所有规则都不生效，与 popup 顶部开关是同一份状态。
    * @param next 切换后的开关值
    */
   const handleToggleGlobalEnabled = (next: boolean): void => {
-    setGlobalEnabled(next);
-    /** 便于撤销菜单说明本次全局开关变化的名称。 */
-    const label = next
-      ? t('dashboard.header.globalEnabled')
-      : t('dashboard.header.globalDisabled');
-    void commitConfiguration({ enabled: next, groups }, label);
+    void toggleGlobalEnabled(next);
   };
 
   /**
@@ -1229,7 +1088,7 @@ export default function App() {
         t('ruleImport.tabs.config'),
       );
       setGroups(configuration.groups);
-      setCollapsedGroupIds(new Set());
+      collapsedGroups.reset();
       setTransferMessage(t('app.transfer.importSuccess', { groupCount: configuration.groups.length, ruleCount }));
       setRuleImportDialog(null);
       return true;
@@ -1241,36 +1100,11 @@ export default function App() {
   };
 
   /**
-   * 切换分组折叠状态（纯视图状态，不持久化）
-   * @param id 分组 ID
-   */
-  const handleToggleCollapse = (id: string): void => {
-    setCollapsedGroupIds((prev) => {
-      /** 下一份折叠集合 */
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
-
-  /**
    * 切换整组启用状态
    * @param id 分组 ID
    */
   const handleToggleGroup = (id: string): void => {
-    /** 切换前的目标分组。 */
-    const targetGroup = groups.find((group) => group.id === id);
-    /** 与切换结果对应的用户操作名称。 */
-    const label = targetGroup?.enabled ? t('app.disableGroup') : t('app.enableGroup');
-    void persist(
-      groups.map((group) => (group.id === id ? { ...group, enabled: !group.enabled } : group)),
-      label,
-      [id],
-    );
+    void toggleGroup(id);
   };
 
   /**
@@ -1451,18 +1285,7 @@ export default function App() {
    * @param ruleId 规则 ID
    */
   const handleToggleRule = (ruleId: string): void => {
-    /** 被切换规则所属的分组。 */
-    const ownerGroupId = findRuleOwnerGroup(groups, ruleId)?.id;
-    void persist(
-      groups.map((group) => ({
-        ...group,
-        rules: group.rules.map((rule) =>
-          rule.id === ruleId ? { ...rule, enabled: !rule.enabled } : rule,
-        ),
-      })),
-      t('app.edit'),
-      ownerGroupId ? [ownerGroupId] : [],
-    );
+    void toggleRule(ruleId);
   };
 
   /**
@@ -1756,8 +1579,8 @@ export default function App() {
                     onDuplicateRule={handleDuplicateRule}
                     onDeleteRule={handleDeleteRule}
                     onReorderRules={handleReorderRules}
-                    collapsed={collapsedGroupIds.has(group.id)}
-                    onToggleCollapse={handleToggleCollapse}
+                    collapsed={collapsedGroups.has(group.id)}
+                    onToggleCollapse={collapsedGroups.toggle}
                     highlightedRuleId={highlightedRuleId}
                     dnrIssues={dnrIssues}
                   />

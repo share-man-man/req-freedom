@@ -1,7 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useState, type ReactNode } from 'react';
 import { Check, ChevronLeft, ChevronRight, Download, FolderPlus, Info, Languages, ListChecks, Monitor, Moon, MoreHorizontal, Redo2, ScrollText, Search, Sun, ToggleRight, Undo2, Upload } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { browser } from 'wxt/browser';
 import {
@@ -15,6 +13,11 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import {
+  PopoverMenu,
+  PopoverMenuItem,
+  PopoverMenuSeparator,
+} from '@/components/ui/popover-menu';
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -22,25 +25,17 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { changeLocale, SUPPORTED_LOCALES, type SupportedLocale } from '@/utils/i18n';
+import {
+  changeLocale,
+  LOCALE_DISPLAY_NAMES,
+  SUPPORTED_LOCALES,
+  type SupportedLocale,
+} from '@/utils/i18n';
+import { useLabels } from '@/utils/labels';
 import { getThemeMode, setTheme } from '@/utils/theme';
 
 /** GitHub Pages 上的在线文档站地址，「关于」菜单项指向这里。 */
 const DOCS_SITE_URL = 'https://share-man-man.github.io/req-freedom/';
-
-/** 各受支持语言的自称展示名（用当前语言书写，不随界面语言翻译）。 */
-const LOCALE_DISPLAY_NAMES: Record<SupportedLocale, string> = {
-  'zh-CN': '简体中文',
-  en: 'English',
-  'zh-TW': '繁體中文',
-  ja: '日本語',
-  ko: '한국어',
-  es: 'Español',
-  'pt-BR': 'Português (Brasil)',
-  fr: 'Français',
-  de: 'Deutsch',
-  ru: 'Русский',
-};
 
 interface MoreMenuProps {
   /** 点击导入规则后的回调。 */
@@ -66,8 +61,7 @@ const THEME_MODE_LABEL_KEY: Record<ThemeMode, string> = {
 /**
  * 顶栏「更多」菜单：收纳导入 / 导出规则与界面语言切换等低频全局操作。
  *
- * 与 App.tsx 里 AddRuleMenu 一致的「点击外部 + Esc 收起」轻量气泡，经 Portal 挂到 body
- * 并以 fixed 定位，避免被顶栏自身的裁剪或层叠上下文影响。
+ * 复用 `PopoverMenu`（Portal + fixed 定位 + 外部点击与 Esc 收起），避免被顶栏自身的裁剪或层叠上下文影响。
  * @param props 导入 / 导出回调
  */
 function MoreMenu({
@@ -75,137 +69,61 @@ function MoreMenu({
   onExport,
 }: MoreMenuProps) {
   const { t, i18n } = useTranslation();
-  /** 菜单是否展开。 */
-  const [open, setOpen] = useState(false);
   /** 语言二级菜单是否展开。 */
   const [languageOpen, setLanguageOpen] = useState(false);
   /** 主题二级菜单是否展开。 */
   const [themeOpen, setThemeOpen] = useState(false);
   /** 当前已生效的主题偏好。 */
   const [theme, setThemeState] = useState<ThemeMode>(() => getThemeMode());
-  /** 触发按钮的包裹节点，用于测量位置与判定点击外部。 */
-  const triggerRef = useRef<HTMLDivElement>(null);
-  /** 菜单节点，用于判定点击外部。 */
-  const menuRef = useRef<HTMLDivElement>(null);
-  /** 菜单相对视口的 fixed 定位坐标；null 表示尚未测量。 */
-  const [position, setPosition] = useState<{ top: number; right: number } | null>(null);
-
-  // 展开时按触发按钮位置计算菜单坐标，并在滚动 / 缩放时跟随；同时监听点击外部与 Esc 收起
-  useEffect(() => {
-    if (!open) {
-      setPosition(null);
-      setLanguageOpen(false);
-      setThemeOpen(false);
-      return;
-    }
-    /** 依据触发按钮的视口矩形更新菜单坐标（右对齐、下方 4px）。 */
-    const updatePosition = (): void => {
-      /** 触发按钮当前的视口矩形。 */
-      const rect = triggerRef.current?.getBoundingClientRect();
-      if (rect) {
-        setPosition({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
-      }
-    };
-    updatePosition();
-    /** 点击触发按钮与菜单之外则收起。 */
-    const onPointerDown = (event: PointerEvent): void => {
-      /** 本次事件的目标节点。 */
-      const target = event.target as Node;
-      if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) {
-        return;
-      }
-      setOpen(false);
-    };
-    /** 按 Esc 收起。 */
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    window.addEventListener('resize', updatePosition);
-    window.addEventListener('scroll', updatePosition, true);
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('resize', updatePosition);
-      window.removeEventListener('scroll', updatePosition, true);
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
-
-  /**
-   * 执行选中项回调并收起菜单。
-   * @param action 选中项对应的回调
-   */
-  const choose = (action: () => void): void => {
-    setOpen(false);
-    action();
-  };
-
-  /**
-   * 保存主题偏好并关闭菜单。
-   * @param nextTheme 用户选中的主题模式
-   */
-  const chooseTheme = (nextTheme: ThemeMode): void => {
-    setThemeState(nextTheme);
-    choose(() => void setTheme(nextTheme));
-  };
-
-  /** 在新标签页打开在线文档站，并收起菜单。 */
-  const openDocs = (): void => {
-    choose(() => void browser.tabs.create({ url: DOCS_SITE_URL }));
-  };
 
   /** 当前主题对应的菜单图标。 */
   const ThemeIcon = THEME_MODE_ICON[theme];
 
   return (
-    <div ref={triggerRef} className="shrink-0">
-      <Button variant="outline" size="icon" onClick={() => setOpen((value) => !value)} aria-haspopup="menu" aria-expanded={open} title={t('dashboard.moreMenu.trigger')}>
-        <MoreHorizontal />
-      </Button>
-      {open && position && createPortal(
-        <div
-          ref={menuRef}
-          role="menu"
-          style={{ top: position.top, right: position.right }}
-          className="fixed z-50 w-56 overflow-visible rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md"
+    <PopoverMenu
+      contentClassName="w-56 overflow-visible"
+      onClose={() => {
+        setLanguageOpen(false);
+        setThemeOpen(false);
+      }}
+      trigger={({ open, toggle }) => (
+        <Button
+          variant="outline"
+          size="icon"
+          onClick={toggle}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          title={t('dashboard.moreMenu.trigger')}
         >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => choose(onImport)}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted"
-          >
+          <MoreHorizontal />
+        </Button>
+      )}
+    >
+      {({ choose }) => (
+        <>
+          <PopoverMenuItem onClick={() => choose(onImport)}>
             <Upload className="size-4 text-muted-foreground" />
             {t('dashboard.header.import')}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => choose(onExport)}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted"
-          >
+          </PopoverMenuItem>
+          <PopoverMenuItem onClick={() => choose(onExport)}>
             <Download className="size-4 text-muted-foreground" />
             {t('dashboard.header.export')}
-          </button>
-          <div className="my-1 border-t border-border" />
+          </PopoverMenuItem>
+          <PopoverMenuSeparator />
           <div className="relative">
-            <button
-              type="button"
-              role="menuitem"
+            <PopoverMenuItem
               aria-haspopup="menu"
               aria-expanded={languageOpen}
               onClick={() => {
                 setLanguageOpen((value) => !value);
                 setThemeOpen(false);
               }}
-              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted"
             >
               <Languages className="size-4 text-muted-foreground" />
               <span className="flex-1">{t('dashboard.moreMenu.language')}</span>
               <span className="text-xs text-muted-foreground">{LOCALE_DISPLAY_NAMES[i18n.language as SupportedLocale]}</span>
               <ChevronLeft className="size-3.5 text-muted-foreground" />
-            </button>
+            </PopoverMenuItem>
             {languageOpen && (
               <div
                 role="menu"
@@ -213,38 +131,33 @@ function MoreMenu({
                 className="absolute right-[calc(100%+0.5rem)] top-0 z-10 max-h-[min(20rem,calc(100vh-1rem))] w-48 overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md"
               >
                 {SUPPORTED_LOCALES.map((locale) => (
-                  <button
+                  <PopoverMenuItem
                     key={locale}
-                    type="button"
                     role="menuitemradio"
                     aria-checked={i18n.language === locale}
                     onClick={() => choose(() => void changeLocale(locale))}
-                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted"
                   >
                     <Check className={`size-3.5 shrink-0 ${i18n.language === locale ? 'text-primary' : 'text-transparent'}`} />
                     {LOCALE_DISPLAY_NAMES[locale]}
-                  </button>
+                  </PopoverMenuItem>
                 ))}
               </div>
             )}
           </div>
           <div className="relative">
-            <button
-              type="button"
-              role="menuitem"
+            <PopoverMenuItem
               aria-haspopup="menu"
               aria-expanded={themeOpen}
               onClick={() => {
                 setThemeOpen((value) => !value);
                 setLanguageOpen(false);
               }}
-              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted"
             >
               <ThemeIcon className="size-4 text-muted-foreground" />
               <span className="flex-1">{t('dashboard.header.theme')}</span>
               <span className="text-xs text-muted-foreground">{t(THEME_MODE_LABEL_KEY[theme])}</span>
               <ChevronLeft className="size-3.5 text-muted-foreground" />
-            </button>
+            </PopoverMenuItem>
             {themeOpen && (
               <div
                 role="menu"
@@ -255,37 +168,32 @@ function MoreMenu({
                   /** 当前主题选项对应的图标。 */
                   const ModeIcon = THEME_MODE_ICON[mode];
                   return (
-                    <button
+                    <PopoverMenuItem
                       key={mode}
-                      type="button"
                       role="menuitemradio"
                       aria-checked={theme === mode}
-                      onClick={() => chooseTheme(mode)}
-                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted"
+                      onClick={() => {
+                        setThemeState(mode);
+                        choose(() => void setTheme(mode));
+                      }}
                     >
                       <Check className={`size-3.5 shrink-0 ${theme === mode ? 'text-primary' : 'text-transparent'}`} />
                       <ModeIcon className="size-4 text-muted-foreground" />
                       {t(THEME_MODE_LABEL_KEY[mode])}
-                    </button>
+                    </PopoverMenuItem>
                   );
                 })}
               </div>
             )}
           </div>
-          <div className="my-1 border-t border-border" />
-          <button
-            type="button"
-            role="menuitem"
-            onClick={openDocs}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted"
-          >
+          <PopoverMenuSeparator />
+          <PopoverMenuItem onClick={() => choose(() => void browser.tabs.create({ url: DOCS_SITE_URL }))}>
             <Info className="size-4 text-muted-foreground" />
             {t('dashboard.moreMenu.about')}
-          </button>
-        </div>,
-        document.body,
+          </PopoverMenuItem>
+        </>
       )}
-    </div>
+    </PopoverMenu>
   );
 }
 
@@ -563,6 +471,8 @@ export function RuleManagementToolbar({
   onChannelFilterChange,
 }: RuleManagementToolbarProps) {
   const { t } = useTranslation();
+  /** 记忆化的各枚举展示名映射。 */
+  const labels = useLabels();
   return (
     <section className="glow-surface rounded-2xl border border-border/80 bg-card p-4 shadow-sm" aria-label={t('dashboard.toolbar.ariaLabel')}>
       <div className="flex flex-wrap items-center gap-3">
@@ -594,7 +504,7 @@ export function RuleManagementToolbar({
             <SelectItem value={FILTER_ALL}>{t('dashboard.toolbar.channelAll')}</SelectItem>
             {Object.values(RuleExecutionChannel).map((channel) => (
               <SelectItem key={channel} value={channel}>
-                {channel === RuleExecutionChannel.Dnr ? t('dashboard.toolbar.channelDnr') : t('dashboard.toolbar.channelPagePatch')}
+                {labels.RULE_EXECUTION_CHANNEL_FILTER_LABELS[channel]}
               </SelectItem>
             ))}
           </SelectContent>

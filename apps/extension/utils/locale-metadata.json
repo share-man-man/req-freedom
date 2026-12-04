@@ -1,0 +1,12 @@
+[
+  { "code": "zh-CN", "displayName": "简体中文", "manifestDir": "zh_CN" },
+  { "code": "en", "displayName": "English", "manifestDir": "en" },
+  { "code": "zh-TW", "displayName": "繁體中文", "manifestDir": "zh_TW" },
+  { "code": "ja", "displayName": "日本語", "manifestDir": "ja" },
+  { "code": "ko", "displayName": "한국어", "manifestDir": "ko" },
+  { "code": "es", "displayName": "Español", "manifestDir": "es" },
+  { "code": "pt-BR", "displayName": "Português (Brasil)", "manifestDir": "pt_BR" },
+  { "code": "fr", "displayName": "Français", "manifestDir": "fr" },
+  { "code": "de", "displayName": "Deutsch", "manifestDir": "de" },
+  { "code": "ru", "displayName": "Русский", "manifestDir": "ru" }
+]

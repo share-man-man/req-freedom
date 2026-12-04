@@ -1,18 +1,12 @@
-import { AlertTriangle, Info, Plus, X } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { RequestHeaderModification } from '@req-freedom/shared';
 import { HeaderOperation, isForbiddenPageRequestHeader } from '@req-freedom/shared';
-import { getLabels } from '@/utils/labels';
+import { AlertBanner } from '@/components/ui/alert-banner';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { HeaderRowCard } from './HeaderRowCard';
 
+/** PageRequestHeadersEditor 组件属性。 */
 interface PageRequestHeadersEditorProps {
   /** 当前请求头修改项列表。 */
   value: RequestHeaderModification[];
@@ -29,8 +23,6 @@ export default function PageRequestHeadersEditor({
   onChange,
 }: PageRequestHeadersEditorProps) {
   const { t } = useTranslation();
-  /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
 
   /**
    * 修改某一行的字段。
@@ -72,79 +64,33 @@ export default function PageRequestHeadersEditor({
 
   return (
     <div className="flex w-full flex-col items-start gap-2">
-      {value.map((item, index) => {
-        /** 当前行头名是否属于浏览器禁止页面脚本修改的受保护请求头。 */
-        const forbidden = isForbiddenPageRequestHeader(item.header);
-        return (
-          // 行没有稳定 ID，用下标作为 key（仅增删改场景，无排序需求）
-          <div className="w-full rounded-md border border-border/60 p-2" key={index}>
-            <div className="flex w-full flex-col gap-2">
-              {/* 第一行：操作下拉 + 删除按钮 */}
-              <div className="flex w-full items-center gap-2">
-                <Select
-                  value={item.operation}
-                  onValueChange={(nextOperation) =>
-                    handleRowChange(index, { operation: nextOperation as HeaderOperation })
-                  }
-                >
-                  <SelectTrigger className="h-8 w-24 shrink-0">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Object.values(HeaderOperation).map((operation) => (
-                      <SelectItem key={operation} value={operation}>
-                        {labels.HEADER_OPERATION_LABELS[operation]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <div className="flex-1" />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
-                  title={t('headersEditor.delete')}
-                  onClick={() => onChange(value.filter((_, currentIndex) => currentIndex !== index))}
-                >
-                  <X className="size-4" />
-                </Button>
-              </div>
-              {/* 第二行：请求头名称 + 值 */}
-              <div className="flex w-full gap-2">
-                <Input
-                  className="h-8 flex-1"
-                  placeholder={t('headersEditor.headerNamePlaceholder')}
-                  value={item.header}
-                  onChange={(event) => handleRowChange(index, { header: event.target.value })}
-                />
-                <Input
-                  className="h-8 flex-1"
-                  placeholder={t('headersEditor.valuePlaceholder')}
-                  value={item.value ?? ''}
-                  disabled={item.operation === HeaderOperation.Remove}
-                  onChange={(event) => handleRowChange(index, { value: event.target.value })}
-                />
-              </div>
-            </div>
-            {/* 浏览器规范会静默忽略页面脚本对受保护请求头的修改，行内及时提醒切换网络层。 */}
-            {forbidden && (
-              <p className="mt-1.5 flex items-start gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2 py-1.5 text-xs leading-relaxed text-warning">
-                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-                <span>{t('ruleEditor.modifyRequestActionEditor.forbiddenHeaderWarning')}</span>
-              </p>
-            )}
-          </div>
-        );
-      })}
+      {value.map((item, index) => (
+        // 行没有稳定 ID，用下标作为 key（仅增删改场景，无排序需求）
+        <HeaderRowCard
+          key={index}
+          operation={item.operation}
+          onOperationChange={(operation) => handleRowChange(index, { operation })}
+          header={item.header}
+          onHeaderChange={(header) => handleRowChange(index, { header })}
+          value={item.value ?? ''}
+          onValueChange={(nextValue) => handleRowChange(index, { value: nextValue })}
+          onDelete={() => onChange(value.filter((_, currentIndex) => currentIndex !== index))}
+        >
+          {/* 浏览器规范会静默忽略页面脚本对受保护请求头的修改，行内及时提醒切换网络层。 */}
+          {isForbiddenPageRequestHeader(item.header) && (
+            <AlertBanner variant="warning" className="mt-1.5">
+              {t('ruleEditor.modifyRequestActionEditor.forbiddenHeaderWarning')}
+            </AlertBanner>
+          )}
+        </HeaderRowCard>
+      ))}
       <Button type="button" variant="outline" size="sm" onClick={handleAdd}>
         <Plus />
         {t('ruleEditor.modifyRequestActionEditor.addHeader')}
       </Button>
-      <p className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
-        <Info className="mt-0.5 size-3.5 shrink-0" />
-        <span>{t('ruleEditor.modifyRequestActionEditor.headersHint')}</span>
-      </p>
+      <AlertBanner variant="info">
+        {t('ruleEditor.modifyRequestActionEditor.headersHint')}
+      </AlertBanner>
     </div>
   );
 }

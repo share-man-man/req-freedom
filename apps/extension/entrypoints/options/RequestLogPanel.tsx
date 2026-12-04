@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { RuleGroup, RuleHit, RuleHitLog, RuleHitTabSummary } from '@req-freedom/shared';
 import { FILTER_ALL, LoadStatus, RuleActionType, RuleHitOutcome } from '@req-freedom/shared';
 import { createTabHitLog } from '@req-freedom/core';
-import { getLabels } from '@/utils/labels';
+import { type getLabels, useLabels } from '@/utils/labels';
 import { clearTabHits, fetchHitLog, fetchHitTabSummaries } from '@/utils/rule-hit-client';
 import {
   countHitsByRule,
@@ -107,8 +107,8 @@ export default function RequestLogPanel({
   /** 数据加载状态，用于区分「没有命中」与「读不到数据」。 */
   const [status, setStatus] = useState<LoadStatus>(LoadStatus.Loading);
 
-  /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
+  /** 记忆化的各枚举展示名映射。 */
+  const labels = useLabels();
 
   /**
    * 读取仍有命中日志的标签页，并同步一份当前打开的标签页快照。

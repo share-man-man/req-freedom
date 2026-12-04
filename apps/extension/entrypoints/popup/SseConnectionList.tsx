@@ -5,6 +5,7 @@ import type { MockResponseAction, SseDebugSession, SseEvent } from '@req-freedom
 import { LoadStatus, SseDebugSendKind } from '@req-freedom/shared';
 import { SseEventFields } from '@/components/sse-event-fields';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 import { createSseSendNextCommand } from '@/utils/sse-debug';
 
 /** SSE 连接列表属性。 */
@@ -138,7 +139,7 @@ export function SseConnectionList({
               </div>
             )}
             <div className="mt-1.5">
-              <textarea
+              <Textarea
                 value={eventDraft?.data ?? ''}
                 aria-label={t('popup.sseMessageInput')}
                 aria-invalid={failed || undefined}
@@ -148,7 +149,7 @@ export function SseConnectionList({
                     ? t('popup.sseCustomMessageInput')
                     : undefined}
                 disabled={!command || sending}
-                className={`min-h-20 w-full resize-none rounded-md border bg-background px-2 py-1.5 font-mono text-[11px] leading-4 outline-none transition-colors placeholder:text-muted-foreground focus:border-ring focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-60 ${failed ? 'border-destructive' : 'border-input'}`}
+                className="min-h-20 resize-none bg-background px-2 py-1.5 font-mono text-[11px] leading-4 shadow-none disabled:opacity-60"
                 onChange={(event) => updateEventDraft({ data: event.target.value })}
               />
             </div>

@@ -1,144 +1,59 @@
 /* Options 样式：配置管理页的 Vercel / Turborepo（Geist 设计系统）风格（仅作用于本页，弹窗不受影响）。
  *
  * 设计取自 vercel/turborepo 文档站实测源码，核心三件事：
- * 1) 令牌：实心卡片 + 低透明度细边 + 单一 Vercel 蓝强调；浅/深两套，跟随系统自动切换
+ * 1) 令牌：实心卡片 + 低透明度细边 + 流光紫强调；颜色统一走 light-dark() 跟随 color-scheme
  * 2) 背景：两坨大半径、重度模糊（blur 120px）的低透明度光斑（蓝 + 品紫），即 turborepo 的 side lights
  * 3) 流光：卡片描边用「旋转的锥形渐变」（蓝→紫→品红），经背景裁剪只在 1px 边框区显形，即 turborepo 的 counter-border
  */
 @import '../../assets/theme.css';
 
 /**
- * Geist 令牌覆盖：浅色为默认，深色在 prefers-color-scheme: dark 下切换（跟随系统）。
- *
- * 覆盖写在 @import 之后，凭源码顺序压过 theme.css 里的 :root 与暗色块。取值对齐 turborepo 文档站：
- * 卡片是「实心」表面（不是半透明玻璃），边框是低透明度细线；主色统一为 Vercel 蓝。
- * 与明暗相关的令牌（背景/卡片/边框/聚焦环、氛围光强度）在下方 @media 暗色块里改写。
+ * Geist 令牌覆盖：写在 @import 之后凭源码顺序压过 theme.css 里的 :root。
+ * 颜色令牌统一通过 light-dark() 单源维护；与 theme.css 一致的前景/状态色直接继承。
  */
 :root {
-  /* 原生表单控件跟随系统明暗（滚动条已由 theme.css 自定义接管） */
-  color-scheme: light dark;
   /* 圆角贴近 Vercel/Linear 观感 */
   --radius: 0.75rem;
 
-  /* 主色 = 流光紫：直接复用描边流光的中心色 --glow-violet，让按钮/聚焦与流光同源。
-     深色下 --glow-violet 为描边发光而偏亮，白字对比不足，故在下方暗色块单独压深一档。 */
-  --primary: var(--glow-violet);
+  /* 主色 = 流光紫：浅色对齐 --glow-violet，深色压深一档保证白字按钮 ≥ AA 对比 */
+  --primary: light-dark(#7651b5, oklch(0.56 0.2 293));
   --primary-foreground: oklch(1 0 0);
 
-  /* ---- 浅色（默认） ---- */
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
+  /* Geist 中性面色：深色去蓝偏，保持纯黑背景 + 深灰卡片 */
+  --background: light-dark(oklch(1 0 0), oklch(0.145 0 0));
+  --card: light-dark(oklch(1 0 0), oklch(0.205 0 0));
+  --popover: light-dark(oklch(1 0 0), oklch(0.205 0 0));
+  --secondary: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
+  --muted: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
+  --accent: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
 
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
+  /* 低对比细边与中性玻璃聚焦环 */
+  --border: light-dark(oklch(0 0 0 / 10%), oklch(1 0 0 / 10%));
+  --input: light-dark(oklch(0 0 0 / 14%), oklch(1 0 0 / 15%));
+  --ring: light-dark(oklch(0 0 0 / 32%), oklch(1 0 0 / 45%));
 
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --success: oklch(0.62 0.17 152);
-  --warning: oklch(0.75 0.16 75);
+  /* 浅色画布使用更沉稳的墨蓝/紫/莓红，深色恢复高亮霓虹流光。 */
+  --glow-blue: light-dark(#2469b2, #2a8af6);
+  --glow-violet: light-dark(#7651b5, #8b5cf6);
+  --glow-rose: light-dark(#be4f76, #e92a67);
+  --glow-shadow: light-dark(rgb(36 105 178 / 0.3), rgb(42 138 246 / 0.55));
+  --dialog-glow-shadow: light-dark(rgb(36 105 178 / 0.28), rgb(42 138 246 / 0.5));
 
-  /* 低对比边框：浅色用半透明黑 */
-  --border: oklch(0 0 0 / 10%);
-  --input: oklch(0 0 0 / 14%);
-  /* 聚焦环：半透明中性色（非蓝），沿用 border-ring / ring-ring 工具类即得玻璃质感描边；浅色用半透明黑 */
-  --ring: oklch(0 0 0 / 32%);
-
-  /* 背景氛围光强度：浅色偏淡但略提亮，让流光在白底上更有存在感 */
+  /* 非颜色数值令牌无法使用 light-dark()：浅色默认如下，深色在下方统一覆盖。 */
   --aurora-opacity: 0.14;
-  /* 卡片描边流光的静息不透明度：浅色下 1px 描边叠在白底上易被冲淡，故显著调高；深色见暗色块 */
   --glow-rest-opacity: 0.85;
-
-  /*
-   * 浅色画布承受不住深色模式的高亮霓虹色：改用更沉稳的墨蓝、紫与莓红。
-   * 这组颜色只用于流光、标识和光晕；深色模式仍保留更明亮的高能量配色。
-   */
-  --glow-blue: #2469b2;
-  --glow-violet: #7651b5;
-  --glow-rose: #be4f76;
-  --glow-shadow: rgb(36 105 178 / 0.3);
-  --dialog-glow-shadow: rgb(36 105 178 / 0.28);
 }
 
-/* 显式深色偏好覆盖系统浅色时，使用与系统深色完全相同的 Options 令牌。 */
+/* 仅对非颜色数值令牌保留深色覆盖（CSS light-dark() 仅支持 <color> 值）。 */
 :root.dark {
-  --primary: oklch(0.56 0.2 293);
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
-  --success: oklch(0.7 0.16 152);
-  --warning: oklch(0.8 0.16 75);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(1 0 0 / 45%);
   --aurora-opacity: 0.16;
   --glow-rest-opacity: 0.4;
-  --glow-blue: #2a8af6;
-  --glow-violet: #8b5cf6;
-  --glow-rose: #e92a67;
-  --glow-shadow: rgb(42 138 246 / 0.55);
-  --dialog-glow-shadow: rgb(42 138 246 / 0.5);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
-    /* ---- 深色（对齐 turborepo .dark 令牌：实心近黑背景 + 略亮深灰卡片） ---- */
-    /* 主色仍是流光紫，但比 --glow-violet 深一档，确保白字按钮 ≥ AA 对比 */
-    --primary: oklch(0.56 0.2 293);
-
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-
-    --destructive: oklch(0.704 0.191 22.216);
-    --destructive-foreground: oklch(0.985 0 0);
-    --success: oklch(0.7 0.16 152);
-    --warning: oklch(0.8 0.16 75);
-
-    /* 低对比边框：深色用半透明白 */
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    /* 聚焦环：深色用半透明白 */
-    --ring: oklch(1 0 0 / 45%);
-
     --aurora-opacity: 0.16;
-    /* 深色霓虹色在近黑底上本就清晰，静息描边维持原有克制的强度 */
     --glow-rest-opacity: 0.4;
-
-    /* 深色背景下恢复清亮的霓虹流光，保持足够的边缘对比度。 */
-    --glow-blue: #2a8af6;
-    --glow-violet: #8b5cf6;
-    --glow-rose: #e92a67;
-    --glow-shadow: rgb(42 138 246 / 0.55);
-    --dialog-glow-shadow: rgb(42 138 246 / 0.5);
   }
 }
 

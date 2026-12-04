@@ -19,6 +19,7 @@ import {
   placeholder as editorPlaceholder,
 } from '@codemirror/view';
 import { cn } from '@/utils/cn';
+import { useLabels } from '@/utils/labels';
 
 /** 编辑器支持的代码语言；'text' 为无语法高亮的纯文本回退。 */
 export type CodeEditorLanguage = 'json' | 'javascript' | 'css' | 'text';
@@ -43,20 +44,6 @@ interface CodeEditorProps {
   headerStart?: ReactNode;
   /** 头部右上角自定义内容，渲染在「格式化」按钮左侧（如动态变量提示）。 */
   headerEnd?: ReactNode;
-}
-
-/**
- * 按当前语言构建编辑器语言的显示名称。
- * @param t 当前语言下的翻译函数
- * @returns 各代码语言 → 展示名的映射
- */
-function getCodeEditorLanguageLabels(t: (key: string) => string): Readonly<Record<CodeEditorLanguage, string>> {
-  return {
-    json: 'JSON',
-    javascript: 'JavaScript',
-    css: 'CSS',
-    text: t('label.mockBodyType.text'),
-  };
 }
 
 /** CodeMirror 的基础按键与编辑能力。 */
@@ -169,7 +156,7 @@ export function CodeEditor({
 }: CodeEditorProps) {
   const { t } = useTranslation();
   /** 当前语言下各代码语言的展示名。 */
-  const languageLabels = getCodeEditorLanguageLabels(t);
+  const languageLabels = useLabels().CODE_EDITOR_LANGUAGE_LABELS;
   /** CodeMirror 挂载节点。 */
   const containerRef = useRef<HTMLDivElement>(null);
   /** CodeMirror 视图实例。 */

@@ -1,9 +1,8 @@
 import { useTranslation } from 'react-i18next';
-import { RuleExecutionChannel } from '@req-freedom/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { getLabels } from '@/utils/labels';
+import { useLabels } from '@/utils/labels';
 import { RULE_TEMPLATES, type RuleTemplate, type RuleTemplateCategory } from '@/utils/templates';
 
 /**
@@ -46,7 +45,7 @@ export default function TemplateLibrary({ open, onClose, onUse }: TemplateLibrar
   /** 按归类聚合后的模板分区。 */
   const sections = groupTemplatesByCategory();
   /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
+  const labels = useLabels();
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-w-3xl">
@@ -86,12 +85,12 @@ interface TemplateCardProps {
  */
 function TemplateCard({ template, onUse }: TemplateCardProps) {
   const { t } = useTranslation();
+  /** 各枚举展示名映射。 */
+  const labels = useLabels();
   /** 模板走的执行通道文案。 */
-  const channelLabel = template.rule.channel === RuleExecutionChannel.Dnr ? 'DNR' : t('templateLibrary.channelPagePatch');
+  const channelLabel = labels.RULE_EXECUTION_CHANNEL_LABELS[template.rule.channel];
   /** 翻译后的模板名。 */
   const name = t(template.nameKey);
-  /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border/80 bg-card p-4 shadow-sm">
       <div className="min-w-0 space-y-1">

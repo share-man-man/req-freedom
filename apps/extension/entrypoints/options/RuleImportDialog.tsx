@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -18,9 +18,12 @@ import {
   parseHarRules,
 } from '@req-freedom/core';
 import type { RuleImportCandidate } from '@req-freedom/core';
+import { useAsyncSubmitGuard } from '@/hooks/use-async-submit-guard';
 import { validateRuleForSave, type ValidationError } from '@/utils/rule-validation';
+import { AlertBanner } from '@/components/ui/alert-banner';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
+import { FileDropZone } from '@/components/ui/file-drop-zone';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -30,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import RuleEditor, { type GroupOption } from './RuleEditor';
 
 /** HAR 批量导入时用于表示“创建新分组”的临时值。 */
@@ -65,6 +69,8 @@ interface ConfigImportDialogProps {
 
 /** ReqFreedom 配置导入允许的文件扩展名。 */
 const CONFIG_IMPORT_ACCEPT = '.json,application/json';
+/** HAR 批量导入允许的文件扩展名。 */
+const HAR_IMPORT_ACCEPT = '.har,application/json';
 
 /**
  * ReqFreedom 配置导入：支持拖拽/选择 JSON 文件，也支持直接粘贴 JSON。
@@ -72,14 +78,10 @@ const CONFIG_IMPORT_ACCEPT = '.json,application/json';
  */
 export function ConfigImportDialog({ initialContent, onCancel, onImport }: ConfigImportDialogProps) {
   const { t } = useTranslation();
-  /** 隐藏文件选择框。 */
-  const fileInputRef = useRef<HTMLInputElement>(null);
   /** 待导入的 JSON 文本。 */
   const [content, setContent] = useState(initialContent);
   /** 最近选择或拖入的文件名。 */
   const [fileName, setFileName] = useState('');
-  /** 文件是否正悬停在拖放区域。 */
-  const [dragging, setDragging] = useState(false);
   /** 读取、校验或保存错误。 */
   const [error, setError] = useState<string | null>(null);
   /** 是否正在保存配置。 */
@@ -101,29 +103,6 @@ export function ConfigImportDialog({ initialContent, onCancel, onImport }: Confi
     }
   };
 
-  /**
-   * 从文件选择框读取配置。
-   * @param event 文件选择事件
-   */
-  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>): void => {
-    /** 用户刚选择的文件。 */
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (file) void loadFile(file);
-  };
-
-  /**
-   * 接收拖入的配置文件。
-   * @param event 文件拖放事件
-   */
-  const handleDrop = (event: React.DragEvent<HTMLButtonElement>): void => {
-    event.preventDefault();
-    setDragging(false);
-    /** 用户拖入的第一个文件。 */
-    const file = event.dataTransfer.files[0];
-    if (file) void loadFile(file);
-  };
-
   /** 校验并保存当前 JSON。 */
   const handleImport = async (): Promise<void> => {
     setSaving(true);
@@ -141,44 +120,21 @@ export function ConfigImportDialog({ initialContent, onCancel, onImport }: Confi
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept={CONFIG_IMPORT_ACCEPT}
-        className="hidden"
-        onChange={handleFileChange}
-      />
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5">
         <p className="text-sm text-muted-foreground">{t('ruleImport.config.hint')}</p>
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          onDragEnter={(event) => {
-            event.preventDefault();
-            setDragging(true);
-          }}
-          onDragOver={(event) => event.preventDefault()}
-          onDragLeave={() => setDragging(false)}
-          onDrop={handleDrop}
-          className={`flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-6 py-7 text-center transition-colors outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/30 ${
-            dragging
-              ? 'border-primary bg-primary/10'
-              : 'border-border bg-muted/20 hover:border-primary/60 hover:bg-primary/5'
-          }`}
-        >
-          <Upload className="size-6 text-primary" />
-          <span className="text-sm font-medium">
-            {fileName || t('ruleImport.config.dropTitle')}
-          </span>
-          <span className="text-xs text-muted-foreground">
-            {t('ruleImport.config.dropHint')}
-          </span>
-        </button>
+        <FileDropZone
+          accept={CONFIG_IMPORT_ACCEPT}
+          icon={<Upload className="size-6 text-primary" />}
+          title={t('ruleImport.config.dropTitle')}
+          hint={t('ruleImport.config.dropHint')}
+          fileName={fileName}
+          onFileSelect={(file) => void loadFile(file)}
+        />
         <div className="space-y-2">
           <Label htmlFor="config-import-content">{t('ruleImport.config.pasteLabel')}</Label>
-          <textarea
+          <Textarea
             id="config-import-content"
-            className="min-h-64 w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="min-h-64 resize-y font-mono text-xs"
             placeholder={t('ruleImport.config.pastePlaceholder')}
             value={content}
             onChange={(event) => {
@@ -188,11 +144,7 @@ export function ConfigImportDialog({ initialContent, onCancel, onImport }: Confi
             }}
           />
         </div>
-        {error && (
-          <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <AlertBanner variant="destructive">{error}</AlertBanner>}
       </div>
       <DialogFooter>
         <Button variant="outline" onClick={onCancel}>{t('ruleEditor.cancel')}</Button>
@@ -240,9 +192,9 @@ export function CurlImportDialog({ onCancel, onContinue }: CurlImportDialogProps
         <p className="text-sm text-muted-foreground">{t('ruleImport.curl.hint')}</p>
         <div className="space-y-2">
           <Label htmlFor="curl-import-content">{t('ruleImport.curl.command')}</Label>
-          <textarea
+          <Textarea
             id="curl-import-content"
-            className="min-h-64 w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="min-h-64 resize-y font-mono text-xs"
             placeholder="curl 'https://example.com/api' -H 'Accept: application/json'"
             value={content}
             onChange={(event) => {
@@ -251,11 +203,7 @@ export function CurlImportDialog({ onCancel, onContinue }: CurlImportDialogProps
             }}
           />
         </div>
-        {error && (
-          <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <AlertBanner variant="destructive">{error}</AlertBanner>}
       </div>
       <DialogFooter>
         <Button variant="outline" onClick={onCancel}>{t('ruleEditor.cancel')}</Button>
@@ -307,14 +255,10 @@ function getWarningText(
  */
 export function HarImportDialog({ groups, onCancel, onCommit }: HarImportDialogProps) {
   const { t } = useTranslation();
-  /** 隐藏文件输入。 */
-  const fileInputRef = useRef<HTMLInputElement>(null);
   /** 文件名。 */
   const [fileName, setFileName] = useState('');
   /** 待解析的 HAR JSON 文本。 */
   const [content, setContent] = useState('');
-  /** 文件是否正悬停在拖放区域。 */
-  const [dragging, setDragging] = useState(false);
   /** 批量候选状态。 */
   const [items, setItems] = useState<BatchCandidateState[]>([]);
   /** 当前展开的候选规则 ID。 */
@@ -327,18 +271,13 @@ export function HarImportDialog({ groups, onCancel, onCommit }: HarImportDialogP
   const [enableImmediately, setEnableImmediately] = useState(false);
   /** 文件解析或提交错误。 */
   const [error, setError] = useState<string | null>(null);
-  /** 是否正在提交。 */
-  const [saving, setSaving] = useState(false);
-
-  /** 同步提交锁，覆盖浏览器异步校验与持久化阶段。 */
-  const savePending = useRef(false);
-  /** 最新表单快照，校验期间编辑或关闭后不提交过期规则。 */
-  const latestForm = useRef<{ items: BatchCandidateState[]; targetGroupId: string; newGroupName: string; enableImmediately: boolean } | null>(null);
-  latestForm.current = { items, targetGroupId, newGroupName, enableImmediately };
-  useEffect(() => {
-    latestForm.current = { items, targetGroupId, newGroupName, enableImmediately };
-    return () => { latestForm.current = null; };
-  }, []);
+  /** 异步提交防重入与过期表单守卫。 */
+  const { submitting: saving, run: runGuardedCommit } = useAsyncSubmitGuard({
+    items,
+    targetGroupId,
+    newGroupName,
+    enableImmediately,
+  });
 
   /**
    * 解析 HAR 文本并生成规则候选。
@@ -390,29 +329,6 @@ export function HarImportDialog({ groups, onCancel, onCommit }: HarImportDialogP
   };
 
   /**
-   * 选择并解析 HAR 文件。
-   * @param event 文件选择事件
-   */
-  const handleFile = (event: React.ChangeEvent<HTMLInputElement>): void => {
-    /** 用户选择的文件。 */
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (file) void loadFile(file);
-  };
-
-  /**
-   * 接收拖入的 HAR 文件。
-   * @param event 文件拖放事件
-   */
-  const handleDrop = (event: React.DragEvent<HTMLButtonElement>): void => {
-    event.preventDefault();
-    setDragging(false);
-    /** 用户拖入的第一个文件。 */
-    const file = event.dataTransfer.files[0];
-    if (file) void loadFile(file);
-  };
-
-  /**
    * 更新指定候选。
    * @param id 候选规则 ID
    * @param patch 状态增量
@@ -429,7 +345,6 @@ export function HarImportDialog({ groups, onCancel, onCommit }: HarImportDialogP
    * 校验全部选中规则并一次性提交。
    */
   const handleCommit = async (): Promise<void> => {
-    if (savePending.current) return;
     /** 选中的候选项。 */
     const selectedItems = items.filter((item) => item.selected);
     if (
@@ -439,49 +354,43 @@ export function HarImportDialog({ groups, onCancel, onCommit }: HarImportDialogP
       setError(t('ruleImport.har.selectionRequired'));
       return;
     }
-    savePending.current = true;
-    setSaving(true);
-    setError(null);
-    try {
-      /** 并行检查所有选中草稿，保留原列表顺序以稳定定位首个错误。 */
-      const validatedItems = await Promise.all(items.map(async (item) => {
-        if (!item.selected) return { ...item, error: null };
-        /** 归一化后的规则。 */
-        const normalized = normalizeRuleDraft(item.rule);
-        /** 本次提交的最终校验结果，含浏览器正则兼容性检查。 */
-        const validation = await validateRuleForSave(t, normalized);
-        return { ...item, rule: normalized, error: validation };
-      }));
-      if (latestForm.current?.items !== items
-        || latestForm.current.targetGroupId !== targetGroupId
-        || latestForm.current.newGroupName !== newGroupName
-        || latestForm.current.enableImmediately !== enableImmediately) return;
-      setItems(validatedItems);
-      /** 按列表顺序找到的第一条无效规则。 */
-      const firstInvalid = validatedItems.find((item) => item.selected && item.error);
-      if (firstInvalid) {
-        setExpandedId(firstInvalid.rule.id);
-        setError(t('ruleImport.har.fixErrors'));
-        return;
+    await runGuardedCommit(async (isCurrent) => {
+      setError(null);
+      try {
+        /** 并行检查所有选中草稿，保留原列表顺序以稳定定位首个错误。 */
+        const validatedItems = await Promise.all(items.map(async (item) => {
+          if (!item.selected) return { ...item, error: null };
+          /** 归一化后的规则。 */
+          const normalized = normalizeRuleDraft(item.rule);
+          /** 本次提交的最终校验结果，含浏览器正则兼容性检查。 */
+          const validation = await validateRuleForSave(t, normalized);
+          return { ...item, rule: normalized, error: validation };
+        }));
+        if (!isCurrent()) return;
+        setItems(validatedItems);
+        /** 按列表顺序找到的第一条无效规则。 */
+        const firstInvalid = validatedItems.find((item) => item.selected && item.error);
+        if (firstInvalid) {
+          setExpandedId(firstInvalid.rule.id);
+          setError(t('ruleImport.har.fixErrors'));
+          return;
+        }
+        /** 最终提交的规则列表。 */
+        const rules = validatedItems
+          .filter((item) => item.selected)
+          .map((item) => item.rule);
+        await onCommit({
+          targetGroupId,
+          newGroupName: newGroupName.trim(),
+          enableImmediately,
+          rules,
+        });
+      } catch (cause) {
+        /** 存储失败提示。 */
+        const message = cause instanceof Error ? cause.message : String(cause);
+        setError(t('ruleImport.har.saveFailure', { message }));
       }
-      /** 最终提交的规则列表。 */
-      const rules = validatedItems
-        .filter((item) => item.selected)
-        .map((item) => item.rule);
-      await onCommit({
-        targetGroupId,
-        newGroupName: newGroupName.trim(),
-        enableImmediately,
-        rules,
-      });
-    } catch (cause) {
-      /** 存储失败提示。 */
-      const message = cause instanceof Error ? cause.message : String(cause);
-      setError(t('ruleImport.har.saveFailure', { message }));
-    } finally {
-      savePending.current = false;
-      setSaving(false);
-    }
+    });
   };
 
   /** 已选规则数量。 */
@@ -493,37 +402,16 @@ export function HarImportDialog({ groups, onCancel, onCommit }: HarImportDialogP
 
   return (
     <div className="flex max-h-[88vh] min-h-0 flex-1 flex-col overflow-hidden">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".har,application/json"
-        className="hidden"
-        onChange={handleFile}
-      />
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5">
         <p className="text-sm text-muted-foreground">{t('ruleImport.har.chooseHint')}</p>
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          onDragEnter={(event) => {
-            event.preventDefault();
-            setDragging(true);
-          }}
-          onDragOver={(event) => event.preventDefault()}
-          onDragLeave={() => setDragging(false)}
-          onDrop={handleDrop}
-          className={`flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-6 py-7 text-center transition-colors outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/30 ${
-            dragging
-              ? 'border-primary bg-primary/10'
-              : 'border-border bg-muted/20 hover:border-primary/60 hover:bg-primary/5'
-          }`}
-        >
-          <FileJson className="size-6 text-primary" />
-          <span className="text-sm font-medium">
-            {fileName || t('ruleImport.har.dropTitle')}
-          </span>
-          <span className="text-xs text-muted-foreground">{t('ruleImport.har.dropHint')}</span>
-        </button>
+        <FileDropZone
+          accept={HAR_IMPORT_ACCEPT}
+          icon={<FileJson className="size-6 text-primary" />}
+          title={t('ruleImport.har.dropTitle')}
+          hint={t('ruleImport.har.dropHint')}
+          fileName={fileName}
+          onFileSelect={(file) => void loadFile(file)}
+        />
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-3">
             <Label htmlFor="har-import-content">{t('ruleImport.har.pasteLabel')}</Label>
@@ -536,9 +424,9 @@ export function HarImportDialog({ groups, onCancel, onCommit }: HarImportDialogP
               {t('ruleImport.har.parse')}
             </Button>
           </div>
-          <textarea
+          <Textarea
             id="har-import-content"
-            className="min-h-40 w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="min-h-40 resize-y font-mono text-xs"
             placeholder={t('ruleImport.har.pastePlaceholder')}
             value={content}
             onChange={(event) => {
@@ -741,11 +629,7 @@ export function HarImportDialog({ groups, onCancel, onCommit }: HarImportDialogP
           </>
         )}
 
-        {error && (
-          <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <AlertBanner variant="destructive">{error}</AlertBanner>}
       </div>
       <DialogFooter>
         <Button variant="outline" onClick={onCancel}>{t('ruleEditor.cancel')}</Button>

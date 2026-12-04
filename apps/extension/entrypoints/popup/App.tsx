@@ -5,7 +5,10 @@ import { useTranslation } from 'react-i18next';
 import type { DnrRegistrationIssues, MockResponseAction, RuleGroup, SseDebugSession, SseEvent } from '@req-freedom/shared';
 import { LoadStatus, RuleHitSkipReason } from '@req-freedom/shared';
 import { collectActiveRules } from '@req-freedom/core';
-import { formatRuleMethods, getLabels } from '@/utils/labels';
+import { formatRuleMethods, useLabels } from '@/utils/labels';
+import { useConfigPersistence } from '@/hooks/use-config-persistence';
+import { useSetToggle } from '@/hooks/use-set-toggle';
+import { useStorageState } from '@/hooks/use-storage-state';
 import { clearTabHits, fetchHitSummary } from '@/utils/rule-hit-client';
 import {
   createSseSendNextCommand,
@@ -25,7 +28,6 @@ import {
   watchDnrIssues,
   watchTabHitSummary,
 } from '@/utils/storage';
-import { commitConfiguration } from '@/utils/configuration-history';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { HoverHint } from '@/components/ui/hover-hint';
@@ -52,16 +54,16 @@ function shouldCollapseByDefault(group: RuleGroup): boolean {
  */
 export default function App() {
   const { t } = useTranslation();
-  /** 各枚举展示名映射。 */
-  const labels = getLabels(t);
+  /** 记忆化的各枚举展示名映射。 */
+  const labels = useLabels();
   /** 全局开关状态 */
   const [enabled, setEnabledState] = useState(true);
   /** 规则分组列表 */
   const [groups, setGroups] = useState<RuleGroup[]>([]);
   /** 已折叠的分组 ID 集合，初值按 shouldCollapseByDefault 计算，仅保留在当前弹窗会话中 */
-  const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<string>>(new Set());
+  const collapsedGroups = useSetToggle<string>();
   /** 当前 popup 会话中已展开连接列表的手动 SSE 规则 ID。 */
-  const [expandedSseRuleIds, setExpandedSseRuleIds] = useState<Set<string>>(new Set());
+  const expandedSseRules = useSetToggle<string>();
   /** 当前页面命中过的业务规则 ID，已按规则去重。 */
   const [hitRuleIds, setHitRuleIds] = useState<string[]>([]);
   /** 本页匹配上、但一次都没能应用的规则及其原因。 */
@@ -71,7 +73,7 @@ export default function App() {
   /** 点击 popup 时所在的标签页 ID。 */
   const [activeTabId, setActiveTabId] = useState<number | null>(null);
   /** 各规则的 DNR 注册失败记录，用于标出「规则没生效」而非「没命中」。 */
-  const [dnrIssues, setDnrIssues] = useState<DnrRegistrationIssues>({});
+  const [dnrIssues] = useStorageState<DnrRegistrationIssues>({}, getDnrIssues, watchDnrIssues);
   /** 命中摘要的加载状态，用于区分“零命中”和“读取失败”。 */
   const [hitSummaryStatus, setHitSummaryStatus] = useState<LoadStatus>(LoadStatus.Loading);
   /** 当前标签页 bridge 保存的 SSE 调试连接快照。 */
@@ -126,12 +128,6 @@ export default function App() {
     }
   };
 
-  // 注册失败记录由 background 每轮同步后写入 storage.session，这里读取一次并订阅后续变化
-  useEffect(() => {
-    void getDnrIssues().then(setDnrIssues);
-    return watchDnrIssues(setDnrIssues);
-  }, []);
-
   // popup 打开期间页面仍在发请求，订阅命中镜像让展示随之更新，而不是停在打开那一刻
   useEffect(() => {
     if (activeTabId === null) {
@@ -160,25 +156,25 @@ export default function App() {
       const [nextEnabled, nextGroups] = await Promise.all([getEnabled(), getGroups()]);
       setEnabledState(nextEnabled);
       setGroups(nextGroups);
-      setCollapsedGroupIds(
-        new Set(nextGroups.filter(shouldCollapseByDefault).map((group) => group.id)),
+      collapsedGroups.reset(
+        nextGroups.filter(shouldCollapseByDefault).map((group) => group.id),
       );
       await loadRuleHitSummary();
     })();
   }, []);
 
-  /**
-   * 切换全局开关并持久化
-   * @param next 切换后的开关值
-   */
-  const handleToggleGlobal = async (next: boolean): Promise<void> => {
-    setEnabledState(next);
-    /** 与切换结果对应的历史操作名称。 */
-    const label = next
-      ? t('dashboard.header.globalEnabled')
-      : t('dashboard.header.globalDisabled');
-    await commitConfiguration({ enabled: next, groups }, label);
-  };
+  /** 统一的配置提交与全局/分组/规则开关持久化方法。 */
+  const {
+    toggleGlobalEnabled: handleToggleGlobal,
+    toggleGroup: handleToggleGroup,
+    toggleRule: handleToggleRule,
+  } = useConfigPersistence({
+    enabled,
+    setEnabled: setEnabledState,
+    groups,
+    setGroups,
+    t,
+  });
 
   /**
    * 清空当前标签页累计的命中日志。
@@ -204,69 +200,6 @@ export default function App() {
   const handleJumpToRule = (ruleId: string): void => {
     // openOptionsPage 会复用已有配置页；session 请求让新页面和已打开页面都能完成定位。
     void setPendingRuleHighlight(ruleId).then(() => browser.runtime.openOptionsPage());
-  };
-
-  /**
-   * 更新分组列表并持久化
-   * @param next 新的分组列表
-   * @param label 本次用户操作名称
-   * @param updatedGroupIds 需要刷新最近更新时间的分组 ID
-   */
-  const persist = async (
-    next: RuleGroup[],
-    label: string,
-    updatedGroupIds: readonly string[] = [],
-  ): Promise<void> => {
-    /** 本次操作发生时刻，用于刷新受影响分组的摘要时间。 */
-    const updatedAt = new Date().toISOString();
-    /** 需要刷新摘要时间的分组 ID 集合。 */
-    const updatedGroupIdSet = new Set(updatedGroupIds);
-    /** 已写入最新摘要时间的持久化数据。 */
-    const groupsWithUpdatedAt = next.map((group) =>
-      updatedGroupIdSet.has(group.id) ? { ...group, updatedAt } : group,
-    );
-    setGroups(groupsWithUpdatedAt);
-    await commitConfiguration(
-      { enabled, groups: groupsWithUpdatedAt },
-      label,
-    );
-  };
-
-  /**
-   * 切换整组启用状态
-   * @param groupId 分组 ID
-   */
-  const handleToggleGroup = async (groupId: string): Promise<void> => {
-    /** 切换前的目标分组。 */
-    const targetGroup = groups.find((group) => group.id === groupId);
-    /** 与切换结果对应的历史操作名称。 */
-    const label = targetGroup?.enabled ? t('app.disableGroup') : t('app.enableGroup');
-    await persist(
-      groups.map((group) =>
-        group.id === groupId ? { ...group, enabled: !group.enabled } : group,
-      ),
-      label,
-      [groupId],
-    );
-  };
-
-  /**
-   * 切换单条规则启用状态
-   * @param ruleId 规则 ID
-   */
-  const handleToggleRule = async (ruleId: string): Promise<void> => {
-    /** 被切换规则所属的分组。 */
-    const ownerGroupId = groups.find((group) => group.rules.some((rule) => rule.id === ruleId))?.id;
-    await persist(
-      groups.map((group) => ({
-        ...group,
-        rules: group.rules.map((rule) =>
-          rule.id === ruleId ? { ...rule, enabled: !rule.enabled } : rule,
-        ),
-      })),
-      t('app.edit'),
-      ownerGroupId ? [ownerGroupId] : [],
-    );
   };
 
   /**
@@ -299,40 +232,6 @@ export default function App() {
     } finally {
       setPendingSseSessionId(null);
     }
-  };
-
-  /**
-   * 展开或收起一条手动 SSE 规则的连接列表。
-   * @param ruleId 要切换的业务规则 ID
-   */
-  const handleToggleSseRule = (ruleId: string): void => {
-    setExpandedSseRuleIds((currentRuleIds) => {
-      /** 切换后的展开规则 ID 集合。 */
-      const nextRuleIds = new Set(currentRuleIds);
-      if (nextRuleIds.has(ruleId)) {
-        nextRuleIds.delete(ruleId);
-      } else {
-        nextRuleIds.add(ruleId);
-      }
-      return nextRuleIds;
-    });
-  };
-
-  /**
-   * 切换一个分组的折叠状态，不影响规则的实际启用状态或持久化数据
-   * @param groupId 要折叠或展开的分组 ID
-   */
-  const handleToggleCollapse = (groupId: string): void => {
-    setCollapsedGroupIds((previousGroupIds) => {
-      /** 变更后的折叠分组集合 */
-      const nextGroupIds = new Set(previousGroupIds);
-      if (nextGroupIds.has(groupId)) {
-        nextGroupIds.delete(groupId);
-      } else {
-        nextGroupIds.add(groupId);
-      }
-      return nextGroupIds;
-    });
   };
 
   /**
@@ -445,13 +344,13 @@ export default function App() {
                     <button
                       type="button"
                       className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                      title={collapsedGroupIds.has(group.id) ? t('popup.expandGroup') : t('popup.collapseGroup')}
-                      aria-expanded={!collapsedGroupIds.has(group.id)}
-                      onClick={() => handleToggleCollapse(group.id)}
+                      title={collapsedGroups.has(group.id) ? t('popup.expandGroup') : t('popup.collapseGroup')}
+                      aria-expanded={!collapsedGroups.has(group.id)}
+                      onClick={() => collapsedGroups.toggle(group.id)}
                     >
                       <ChevronDown
                         className={`size-3.5 transition-transform ${
-                          collapsedGroupIds.has(group.id) ? '-rotate-90' : ''
+                          collapsedGroups.has(group.id) ? '-rotate-90' : ''
                         }`}
                       />
                     </button>
@@ -475,7 +374,7 @@ export default function App() {
                 </div>
 
                 {/* 组内规则：整组停用时淡化 */}
-                {!collapsedGroupIds.has(group.id) && group.rules.length > 0 && (
+                {!collapsedGroups.has(group.id) && group.rules.length > 0 && (
                   <ul
                     className={`flex flex-col border-t border-border p-1 ${
                       group.enabled ? '' : 'opacity-50'
@@ -496,7 +395,7 @@ export default function App() {
                       const showSseAccordion = enabled && group.enabled && rule.enabled &&
                         isMatched && manualSseAction !== undefined;
                       /** 当前手动 SSE 规则的连接列表是否已经展开。 */
-                      const sseExpanded = showSseAccordion && expandedSseRuleIds.has(rule.id);
+                      const sseExpanded = showSseAccordion && expandedSseRules.has(rule.id);
                       /** 手风琴连接列表的 DOM ID。 */
                       const sseConnectionsId = `popup-sse-connections-${rule.id}`;
                       /** 右侧状态位的说明文本；无状态可表达时为空。 */
@@ -525,7 +424,7 @@ export default function App() {
                             aria-expanded={showSseAccordion ? sseExpanded : undefined}
                             aria-controls={showSseAccordion ? sseConnectionsId : undefined}
                             onClick={() => showSseAccordion
-                              ? handleToggleSseRule(rule.id)
+                              ? expandedSseRules.toggle(rule.id)
                               : handleJumpToRule(rule.id)}
                             onKeyDown={(event) => {
                               // 焦点在 Switch 等子控件上时按键交给它自己处理，避免误触发规则行。
@@ -535,7 +434,7 @@ export default function App() {
                               if (event.key === 'Enter' || event.key === ' ') {
                                 event.preventDefault();
                                 if (showSseAccordion) {
-                                  handleToggleSseRule(rule.id);
+                                  expandedSseRules.toggle(rule.id);
                                 } else {
                                   handleJumpToRule(rule.id);
                                 }
