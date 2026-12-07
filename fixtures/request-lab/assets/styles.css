@@ -81,7 +81,8 @@ pre { overflow: auto; margin: 9px 0 12px; padding: 10px; border-radius: 7px; bac
 .sse-event-empty { padding: 14px; border: 1px dashed #31506c; border-radius: 8px; color: #7891a8; text-align: center; font-size: 12px; }
 .injection-panel { display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; margin: 30px 0; padding: 25px; border: 1px solid #654f93; border-radius: 14px; background: linear-gradient(120deg, #1c1838, #11293d); }
 .injection-panel p { margin-bottom: 0; color: #b9b4d5; line-height: 1.65; }
-.injection-target { display: grid; place-content: center; min-height: 128px; padding: 20px; border: 1px dashed #9279ca; border-radius: 10px; background: #10152a99; color: #bfb2e8; text-align: center; }
+.injection-target { display: grid; place-content: center; min-height: 128px; padding: 20px; border: 1px dashed #9279ca; border-radius: 10px; background: #10152a99; color: #bfb2e8; text-align: center; transition: border-color .2s ease, background .2s ease, color .2s ease; }
+.injection-target[data-injected="true"] { border-style: solid; border-color: #4bd49a; background: #0c2c24b3; color: #7ef0bf; }
 .injection-target strong { margin-top: 8px; color: #fff; font-size: 14px; }
 .log-panel { padding: 22px; border: 1px solid #1e3a57; border-radius: 14px; background: #0b1829e8; }
 .log-heading > div > .eyebrow { margin-bottom: 4px; }.log-heading h2 { margin: 0; }.log-heading > span { color: #8ba2b9; font-size: 13px; }

@@ -1,5 +1,7 @@
-/** 当前页面暴露给注入脚本读取和修改的实验室状态。 */
-window.__REQ_FREEDOM_LAB__ = window.__REQ_FREEDOM_LAB__ ?? '页面默认值';
+/** 未被注入脚本覆盖时的默认全局状态值。 */
+const DEFAULT_LAB_INJECTION_VALUE = '页面默认值';
+/** 供注入脚本读取和修改的实验室状态内部值。 */
+let labInjectionValue = window.__REQ_FREEDOM_LAB__ ?? DEFAULT_LAB_INJECTION_VALUE;
 
 /** 请求日志的最大保留条数，避免长时间测试导致页面无限增长。 */
 const MAX_LOG_ITEMS = 30;
@@ -71,6 +73,10 @@ const logList = document.querySelector('#log-list');
 const logCount = document.querySelector('#log-count');
 /** 页面地址展示元素。 */
 const locationElement = document.querySelector('#location');
+/** 插件脚本注入验证区卡片容器。 */
+const injectionTarget = document.querySelector('#injection-target');
+/** 插件脚本注入状态标题元素。 */
+const injectionStatusLabel = injectionTarget?.querySelector('span') ?? null;
 /** 插件脚本注入状态展示元素。 */
 const injectionValue = document.querySelector('#injection-value');
 /** 动态图片资源预览区域。 */
@@ -879,13 +885,78 @@ function initializeCardRunStates() {
   });
 }
 
+/**
+ * 同步脚本注入验证区的文本与视觉状态。
+ *
+ * 兼容 document_start（早于 app.js）、document_end（晚于 app.js）及页面加载后规则动态生效三种时机。
+ */
+function syncInjectionStatus() {
+  if (!injectionValue) {
+    return;
+  }
+  /** 当前页面暴露的实验室全局变量值。 */
+  const currentValue = window.__REQ_FREEDOM_LAB__;
+  /** 注入脚本写入在根元素上的扩展标记。 */
+  const reqFreedomFlag = document.documentElement.dataset.reqFreedom;
+  /** 是否已观测到注入脚本对全局变量或根属性的改写。 */
+  const isInjected =
+    currentValue !== DEFAULT_LAB_INJECTION_VALUE || reqFreedomFlag !== undefined;
+
+  injectionValue.textContent = `window.__REQ_FREEDOM_LAB__ = ${String(currentValue)}`;
+  if (injectionTarget) {
+    injectionTarget.dataset.injected = isInjected ? 'true' : 'false';
+  }
+  if (injectionStatusLabel) {
+    injectionStatusLabel.textContent = isInjected
+      ? reqFreedomFlag
+        ? `脚本注入已生效（data-req-freedom=${reqFreedomFlag}）`
+        : '脚本注入已生效'
+      : '等待注入规则生效';
+  }
+}
+
+/**
+ * 监听全局实验室变量、根元素 data-req-freedom 属性及文档就绪事件，捕获晚于初始化执行的注入脚本。
+ */
+function observeScriptInjection() {
+  // 通过 getter/setter 捕获 document_end 或异步规则推送后对 window.__REQ_FREEDOM_LAB__ 的改写。
+  try {
+    Object.defineProperty(window, '__REQ_FREEDOM_LAB__', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        return labInjectionValue;
+      },
+      set(nextValue) {
+        labInjectionValue = nextValue;
+        syncInjectionStatus();
+      },
+    });
+  } catch {
+    window.__REQ_FREEDOM_LAB__ = labInjectionValue;
+  }
+  syncInjectionStatus();
+  // 监听 <html data-req-freedom> 属性变更，覆盖只改 DOM 标记不改全局变量的注入规则。
+  /** 根元素属性变更观察器。 */
+  const observer = new MutationObserver(() => {
+    syncInjectionStatus();
+  });
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-req-freedom'],
+  });
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', syncInjectionStatus, { once: true });
+  }
+}
+
 /** 初始化页面交互和可见的注入状态。 */
 function initializeLab() {
   locationElement.textContent = window.location.href;
   void loadLabConfig();
   initializeCardRunStates();
   initializeSseControls();
-  injectionValue.textContent = `window.__REQ_FREEDOM_LAB__ = ${String(window.__REQ_FREEDOM_LAB__)}`;
+  observeScriptInjection();
   document.querySelectorAll('[data-action]').forEach((element) => {
     /** 已确认是 HTML 按钮的测试操作元素。 */
     const button = /** @type {HTMLButtonElement} */ (element);
