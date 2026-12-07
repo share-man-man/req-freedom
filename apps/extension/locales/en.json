@@ -123,7 +123,8 @@
       "headerName": "header name",
       "requestBody": "request body modification"
     },
-    "invalidModifyRequestConfig": "Rule \"{{ruleId}}\" modify-request action requires at least one request header or a request body configuration."
+    "invalidModifyRequestConfig": "Rule \"{{ruleId}}\" modify-request action requires at least one request header or a request body configuration.",
+    "ruleSemanticInvalid": "Rule \"{{ruleId}}\" is invalid: {{reason}}"
   },
   "ruleEditor": {
     "titleNew": "New Rule",
@@ -205,14 +206,32 @@
       "redirectUrlRequired": "Redirect target cannot be empty",
       "redirectUrlAbsolute": "Redirect target must be an absolute address, e.g. http://127.0.0.1:4317/api/redirect-target.json",
       "insertScriptCodeRequired": "Injected code cannot be empty",
-      "mockStatusCodeRange": "Mock status code must be between 100 and 599",
+      "mockStatusCodeRange": "Mock status code must be an integer between 200 and 599",
       "sseEventsRequired": "An SSE mock requires at least one event",
       "dynamicMockFunctionRequired": "Dynamic mock function cannot be empty",
       "requestBodyContentRequired": "Request body content cannot be empty",
       "requestBodyFunctionRequired": "Request body function cannot be empty",
       "patternUrlAbsolute": "Exact matching requires a complete HTTP(S) URL, such as https://example.com/api/users. URL-encode spaces.",
       "requestHeaderNameRequired": "Request header name cannot be empty",
-      "modifyRequestEmpty": "Add at least one request header or enable request body rewriting"
+      "modifyRequestEmpty": "Add at least one request header or enable request body rewriting",
+      "actionChannelMismatch": "Actions must match the rule's execution channel",
+      "duplicateActionType": "A rule cannot contain duplicate action types",
+      "insertScriptMustBeStandalone": "Insert script must be used alone and cannot be combined with other actions",
+      "insertScriptMethodInvalid": "Insert script matches top-level GET navigations; include GET or select All methods",
+      "patternAsciiOnly": "Network-layer (DNR) match patterns only support ASCII characters; URL-encode or punycode non-ASCII text",
+      "bodyMatchChannelInvalid": "Body match is only available for page-patch rules without Insert script",
+      "redirectCaptureGroupOutOfRange": "Redirect target references a capture group that does not exist in the regex pattern",
+      "injectParamsEmpty": "Add at least one query parameter with a non-empty key",
+      "modifyHeadersEmpty": "Add at least one header modification",
+      "headerNameRequired": "Header name cannot be empty",
+      "headerNameInvalid": "Header name contains invalid HTTP token characters",
+      "headerValueInvalid": "Header value cannot contain line breaks, null bytes, or non-Latin-1 characters",
+      "dnrAppendHeaderUnsupported": "Appending request headers in the network layer (DNR) only supports standard multi-value headers; use Set for custom headers",
+      "mockStatusTextInvalid": "Mock status text cannot contain line breaks, null bytes, or non-Latin-1 characters",
+      "mockDelayInvalid": "Mock delay must be a non-negative finite number",
+      "mockPassthroughRequiresDynamic": "\"Use the real response\" is only available in dynamic mock mode",
+      "mockSseConfigInvalid": "SSE mocks must use static mode, status 200, no passthrough, valid events, and cannot loop in manual mode",
+      "delayConfigInvalid": "Throttle preset must be valid and latency/bandwidth values must be non-negative finite numbers"
     },
     "matchTester": {
       "trigger": "Test match",

@@ -123,7 +123,8 @@
       "headerName": "헤더 이름",
       "requestBody": "요청 본문 수정"
     },
-    "invalidModifyRequestConfig": "규칙 \"{{ruleId}}\"의 요청 수정에는 요청 헤더 또는 요청 본문 중 하나 이상이 필요합니다."
+    "invalidModifyRequestConfig": "규칙 \"{{ruleId}}\"의 요청 수정에는 요청 헤더 또는 요청 본문 중 하나 이상이 필요합니다.",
+    "ruleSemanticInvalid": "규칙 \"{{ruleId}}\"이(가) 올바르지 않습니다: {{reason}}"
   },
   "ruleEditor": {
     "titleNew": "새 규칙",
@@ -206,13 +207,31 @@
       "redirectUrlRequired": "리디렉션 대상은 비워 둘 수 없습니다",
       "redirectUrlAbsolute": "리디렉션 대상은 절대 주소여야 합니다. 예: http://127.0.0.1:4317/api/redirect-target.json",
       "insertScriptCodeRequired": "삽입 코드는 비워 둘 수 없습니다",
-      "mockStatusCodeRange": "Mock 상태 코드는 100~599 사이여야 합니다",
+      "mockStatusCodeRange": "Mock 상태 코드는 200에서 599 사이의 정수여야 합니다",
       "dynamicMockFunctionRequired": "동적 Mock 함수는 비워 둘 수 없습니다",
       "requestBodyContentRequired": "요청 본문은 비워 둘 수 없습니다",
       "requestBodyFunctionRequired": "요청 본문 함수는 비워 둘 수 없습니다",
       "patternUrlAbsolute": "완전 일치에는 https://example.com/api/users 같은 전체 HTTP(S) URL이 필요합니다. 공백은 URL 인코딩하세요.",
       "requestHeaderNameRequired": "요청 헤더 이름을 입력해 주세요",
-      "modifyRequestEmpty": "요청 헤더를 하나 이상 추가하거나 요청 본문 수정을 활성화해 주세요"
+      "modifyRequestEmpty": "요청 헤더를 하나 이상 추가하거나 요청 본문 수정을 활성화해 주세요",
+      "actionChannelMismatch": "동작 유형이 규칙의 실행 채널과 일치하지 않습니다",
+      "duplicateActionType": "하나의 규칙에 중복된 동작 유형을 포함할 수 없습니다",
+      "insertScriptMustBeStandalone": "스크립트 삽입은 단독으로만 사용할 수 있으며 다른 동작과 조합할 수 없습니다",
+      "insertScriptMethodInvalid": "스크립트 삽입은 페이지의 GET 탐색과 일치하므로 GET을 포함하거나 전체를 선택해야 합니다",
+      "patternAsciiOnly": "네트워크 계층(DNR) 일치 패턴은 ASCII 문자만 지원합니다. 비 ASCII 문자는 URL 인코딩하거나 Punycode로 변환하세요",
+      "bodyMatchChannelInvalid": "본문 일치는 스크립트 삽입이 없는 페이지 패치 규칙에서만 사용할 수 있습니다",
+      "redirectCaptureGroupOutOfRange": "리디렉션 대상이 정규식에 존재하지 않는 캡처 그룹을 참조합니다",
+      "injectParamsEmpty": "비어 있지 않은 키를 가진 쿼리 매개변수를 하나 이상 추가하세요",
+      "modifyHeadersEmpty": "헤더 수정 항목을 하나 이상 추가하세요",
+      "headerNameRequired": "헤더 이름은 비워 둘 수 없습니다",
+      "headerNameInvalid": "헤더 이름에 올바르지 않은 HTTP 토큰 문자가 포함되어 있습니다",
+      "headerValueInvalid": "헤더 값에는 줄 바꿈, NULL 문자 또는 비 Latin-1 문자를 포함할 수 없습니다",
+      "dnrAppendHeaderUnsupported": "네트워크 계층(DNR) 요청 헤더 추가는 허용된 표준 헤더만 지원합니다. 사용자 지정 헤더는 설정을 사용하세요",
+      "mockStatusTextInvalid": "Mock 상태 텍스트에는 줄 바꿈, NULL 문자 또는 비 Latin-1 문자를 포함할 수 없습니다",
+      "mockDelayInvalid": "Mock 지연 시간은 0 이상의 유한한 숫자여야 합니다",
+      "mockPassthroughRequiresDynamic": "\"실제 응답 사용\"은 동적 Mock 모드에서만 사용할 수 있습니다",
+      "mockSseConfigInvalid": "SSE Mock은 정적 모드, 상태 코드 200, 패스스루 비활성화, 유효한 이벤트여야 하며 수동 모드에서는 반복할 수 없습니다",
+      "delayConfigInvalid": "제한 프리셋이 올바르고 지연 시간/대역폭 값은 0 이상의 유한한 숫자여야 합니다"
     },
     "matchTester": {
       "trigger": "일치 테스트",

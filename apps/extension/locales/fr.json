@@ -123,7 +123,8 @@
       "headerName": "nom de l’en-tête",
       "requestBody": "modification du corps de requête"
     },
-    "invalidModifyRequestConfig": "L'action modify-request de la règle « {{ruleId}} » nécessite au moins un en-tête ou une configuration de corps."
+    "invalidModifyRequestConfig": "L'action modify-request de la règle « {{ruleId}} » nécessite au moins un en-tête ou une configuration de corps.",
+    "ruleSemanticInvalid": "La règle « {{ruleId}} » est invalide : {{reason}}"
   },
   "ruleEditor": {
     "titleNew": "Nouvelle règle",
@@ -206,13 +207,31 @@
       "redirectUrlRequired": "La cible de redirection ne peut pas être vide",
       "redirectUrlAbsolute": "La cible doit être une adresse absolue, p. ex. http://127.0.0.1:4317/api/redirect-target.json",
       "insertScriptCodeRequired": "Le code injecté ne peut pas être vide",
-      "mockStatusCodeRange": "Le code d’état du mock doit être compris entre 100 et 599",
+      "mockStatusCodeRange": "Le code de statut du mock doit être un entier compris entre 200 et 599",
       "dynamicMockFunctionRequired": "La fonction de mock dynamique ne peut pas être vide",
       "requestBodyContentRequired": "Le corps de la requête ne peut pas être vide",
       "requestBodyFunctionRequired": "La fonction du corps ne peut pas être vide",
       "patternUrlAbsolute": "La correspondance exacte nécessite une URL HTTP(S) complète, comme https://example.com/api/users. Encodez les espaces dans l’URL.",
       "requestHeaderNameRequired": "Le nom de l'en-tête ne peut pas être vide",
-      "modifyRequestEmpty": "Ajoutez au moins un en-tête de requête ou activez la modification du corps"
+      "modifyRequestEmpty": "Ajoutez au moins un en-tête de requête ou activez la modification du corps",
+      "actionChannelMismatch": "Les actions doivent correspondre au canal d'exécution de la règle",
+      "duplicateActionType": "Une règle ne peut pas contenir de types d'action en double",
+      "insertScriptMustBeStandalone": "L'injection de script doit être utilisée seule et ne peut pas être combinée avec d'autres actions",
+      "insertScriptMethodInvalid": "L'injection de script cible les navigations GET ; incluez GET ou sélectionnez Toutes",
+      "patternAsciiOnly": "Les motifs de la couche réseau (DNR) acceptent uniquement les caractères ASCII ; encodez en URL ou Punycode",
+      "bodyMatchChannelInvalid": "La correspondance du corps n'est disponible que pour les règles de patch de page sans injection de script",
+      "redirectCaptureGroupOutOfRange": "La cible de redirection référence un groupe de capture absent de l'expression régulière",
+      "injectParamsEmpty": "Ajoutez au moins un paramètre de requête avec une clé non vide",
+      "modifyHeadersEmpty": "Ajoutez au moins une modification d'en-tête",
+      "headerNameRequired": "Le nom d'en-tête ne peut pas être vide",
+      "headerNameInvalid": "Le nom d'en-tête contient des caractères de jeton HTTP invalides",
+      "headerValueInvalid": "La valeur d'en-tête ne peut pas contenir de retours à la ligne, d'octets nuls ou de caractères hors Latin-1",
+      "dnrAppendHeaderUnsupported": "L'ajout d'en-têtes de requête via DNR ne prend en charge que les en-têtes standard autorisés ; utilisez Définir pour les en-têtes personnalisés",
+      "mockStatusTextInvalid": "Le texte de statut du mock ne peut pas contenir de retours à la ligne, d'octets nuls ou de caractères hors Latin-1",
+      "mockDelayInvalid": "Le délai du mock doit être un nombre fini non négatif",
+      "mockPassthroughRequiresDynamic": "« Utiliser la vraie réponse » n'est disponible qu'en mode mock dynamique",
+      "mockSseConfigInvalid": "Un mock SSE exige le mode statique, le statut 200, pas de passthrough, des événements valides et aucune boucle en mode manuel",
+      "delayConfigInvalid": "Le préréglage de limitation doit être valide et la latence/bande passante doivent être des nombres finis non négatifs"
     },
     "matchTester": {
       "trigger": "Tester la correspondance",

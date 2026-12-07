@@ -2,16 +2,28 @@
 export enum RuleValidationCode {
   /** 未选择任何动作。 */
   ActionsRequired = 'actionsRequired',
+  /** 动作类型与规则执行通道不匹配。 */
+  ActionChannelMismatch = 'actionChannelMismatch',
+  /** 规则内存在重复的动作类型。 */
+  DuplicateActionType = 'duplicateActionType',
+  /** 脚本注入必须单独使用，不能与其他动作组合。 */
+  InsertScriptMustBeStandalone = 'insertScriptMustBeStandalone',
+  /** 脚本注入按页面 GET 导航匹配，限定方法时必须包含 GET。 */
+  InsertScriptMethodInvalid = 'insertScriptMethodInvalid',
   /** 规则名称为空。 */
   NameRequired = 'nameRequired',
   /** URL 匹配内容为空。 */
   PatternRequired = 'patternRequired',
+  /** DNR 网络层匹配内容包含非 ASCII 字符。 */
+  PatternAsciiOnly = 'patternAsciiOnly',
   /** 完全相等匹配的 URL 不是完整绝对 HTTP(S) 地址。 */
   PatternUrlAbsolute = 'patternUrlAbsolute',
   /** URL 匹配正则语法错误。 */
   PatternRegexInvalid = 'patternRegexInvalid',
   /** 改写请求体时包含了无请求体方法（GET / HEAD 或全部方法）。 */
   BodyMethodsRequired = 'bodyMethodsRequired',
+  /** 请求体匹配仅适用于不含脚本注入的页面补丁规则。 */
+  BodyMatchChannelInvalid = 'bodyMatchChannelInvalid',
   /** 请求体匹配值为空。 */
   BodyMatchValueRequired = 'bodyMatchValueRequired',
   /** 请求体匹配正则语法错误。 */
@@ -24,14 +36,38 @@ export enum RuleValidationCode {
   RedirectUrlRequired = 'redirectUrlRequired',
   /** 非正则重定向目标地址不是绝对 HTTP(S) 地址。 */
   RedirectUrlAbsolute = 'redirectUrlAbsolute',
+  /** 正则重定向引用了超出捕获组数量的反向引用。 */
+  RedirectCaptureGroupOutOfRange = 'redirectCaptureGroupOutOfRange',
+  /** 参数注入未配置任何有效参数。 */
+  InjectParamsEmpty = 'injectParamsEmpty',
+  /** DNR Header 改写未配置任何修改项。 */
+  ModifyHeadersEmpty = 'modifyHeadersEmpty',
+  /** DNR Header 名称为空。 */
+  HeaderNameRequired = 'headerNameRequired',
+  /** Header 名称不符合 HTTP token 规范。 */
+  HeaderNameInvalid = 'headerNameInvalid',
+  /** Header 值包含换行、空字符或非 Latin-1 字符。 */
+  HeaderValueInvalid = 'headerValueInvalid',
+  /** DNR 请求头追加使用了不在浏览器白名单中的名称。 */
+  DnrAppendHeaderUnsupported = 'dnrAppendHeaderUnsupported',
   /** 注入脚本/样式代码为空。 */
   InsertScriptCodeRequired = 'insertScriptCodeRequired',
-  /** Mock 状态码超出合法 HTTP 状态码范围。 */
+  /** Mock 状态码超出合法 HTTP 状态码范围或不是整数。 */
   MockStatusCodeRange = 'mockStatusCodeRange',
+  /** Mock 状态说明包含非法字符。 */
+  MockStatusTextInvalid = 'mockStatusTextInvalid',
+  /** Mock 延迟不是非负有限数字。 */
+  MockDelayInvalid = 'mockDelayInvalid',
+  /** Mock 基于真实响应开关未配合动态模式使用。 */
+  MockPassthroughRequiresDynamic = 'mockPassthroughRequiresDynamic',
+  /** SSE Mock 组合配置或事件字段不合法。 */
+  MockSseConfigInvalid = 'mockSseConfigInvalid',
   /** SSE Mock 未配置任何事件。 */
   SseEventsRequired = 'sseEventsRequired',
   /** 动态 Mock 函数代码为空。 */
   DynamicMockFunctionRequired = 'dynamicMockFunctionRequired',
+  /** 网络限速档位或延迟/带宽数值不合法。 */
+  DelayConfigInvalid = 'delayConfigInvalid',
   /** 页面请求改写中存在空请求头名称。 */
   RequestHeaderNameRequired = 'requestHeaderNameRequired',
   /** 页面请求改写既未配置请求头也未开启请求体改写。 */
@@ -120,6 +156,8 @@ export enum ConfigExportErrorCode {
   HeadersMustBeArray = 'headersMustBeArray',
   /** Header 修改项的目标或操作不合法。 */
   InvalidHeaderTargetOrOperation = 'invalidHeaderTargetOrOperation',
+  /** 规则未通过统一语义校验（复用 `RuleValidationCode` 错误文案）。 */
+  RuleSemanticInvalid = 'ruleSemanticInvalid',
 }
 
 /** 配置导入错误中用于定位字段的标签键，与扩展端 `configTransfer.label.*` 一一对应。 */

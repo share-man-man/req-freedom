@@ -3,11 +3,12 @@ import {
   BodyMatchType,
   DEFAULT_MOCK_RESPONSE_MODE,
   DEFAULT_MOCK_STATUS,
-  HTTP_STATUS_MAX,
-  HTTP_STATUS_MIN,
   HttpMethod,
   isForbiddenPageResponseHeader,
   isPlainRecord,
+  isValidHttpHeaderName,
+  isValidHttpHeaderValue,
+  isValidHttpStatusCode,
   MatchType,
   MockBodyType,
   RuleActionType,
@@ -108,7 +109,12 @@ function filterMockResponseHeaders(headers: Record<string, string>): Record<stri
   /** 安全响应头。 */
   const result: Record<string, string> = {};
   for (const [name, value] of Object.entries(headers)) {
-    if (!HAR_BLOCKED_RESPONSE_HEADERS.has(name.toLowerCase()) && !isForbiddenPageResponseHeader(name)) {
+    if (
+      !HAR_BLOCKED_RESPONSE_HEADERS.has(name.toLowerCase()) &&
+      !isForbiddenPageResponseHeader(name) &&
+      isValidHttpHeaderName(name) &&
+      isValidHttpHeaderValue(value)
+    ) {
       result[name] = value;
     }
   }
@@ -216,13 +222,10 @@ export function parseHarRules(content: string): RuleImportCandidate[] {
     if (SENSITIVE_QUERY_PATTERN.test(requestUrl.search)) {
       warnings.push(RuleImportWarningCode.SensitiveQuery);
     }
-    /** HAR 响应状态码。 */
-    const statusCode =
-      typeof response.status === 'number' &&
-      response.status >= HTTP_STATUS_MIN &&
-      response.status <= HTTP_STATUS_MAX
-        ? response.status
-        : DEFAULT_MOCK_STATUS;
+    /** HAR 响应状态码（过滤 1xx 与非整数，对齐 Fetch Response 构造约束）。 */
+    const statusCode = isValidHttpStatusCode(response.status)
+      ? response.status
+      : DEFAULT_MOCK_STATUS;
     /** HAR 响应头。 */
     const responseHeaders = filterMockResponseHeaders(parseHarHeaders(response.headers));
     /** 用于生成规则名的路径。 */

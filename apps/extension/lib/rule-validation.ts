@@ -35,7 +35,7 @@ const SCOPE_NOUN_KEYS: Record<Exclude<RuleScopeType, RuleScopeType.AllTabs>, str
  * @param issue 核心层返回的同步校验问题
  * @returns 带锚点字段与本地化消息的校验错误
  */
-function formatRuleValidationIssue(t: TFunction, issue: RuleValidationIssue): ValidationError {
+export function formatRuleValidationIssue(t: TFunction, issue: RuleValidationIssue): ValidationError {
   if (issue.code === RuleValidationCode.ScopeTargetRequired && issue.scopeType) {
     return {
       field: issue.field,

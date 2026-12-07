@@ -191,4 +191,32 @@ describe('parseHarRules', () => {
     expect(() => parseHarRules('{invalid')).toThrow(RuleImportErrorCode.HarJsonInvalid);
     expect(() => parseHarRules('{"log":{}}')).toThrow(RuleImportErrorCode.HarStructureInvalid);
   });
+
+  it('将 1xx 状态码回落为 200 并过滤 HTTP/2 伪头与非 Latin-1 响应头', () => {
+    /** 包含 101 状态码与非法响应头的 HAR 文档。 */
+    const har = {
+      log: {
+        entries: [
+          {
+            request: { method: 'GET', url: 'https://api.example.com/upgrade' },
+            response: {
+              status: 101,
+              headers: [
+                { name: ':status', value: '101' },
+                { name: 'X-Invalid', value: '中文' },
+                { name: 'X-Valid', value: 'ok' },
+              ],
+              content: { mimeType: 'text/plain', text: 'switched' },
+            },
+          },
+        ],
+      },
+    };
+    /** 解析出的单条候选动作。 */
+    const action = parseHarRules(JSON.stringify(har))[0]?.rule.actions[0];
+    expect(action).toMatchObject({
+      statusCode: 200,
+      responseHeaders: { 'X-Valid': 'ok' },
+    });
+  });
 });

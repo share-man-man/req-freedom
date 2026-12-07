@@ -123,7 +123,8 @@
       "headerName": "Header 名稱",
       "requestBody": "請求體改寫"
     },
-    "invalidModifyRequestConfig": "規則「{{ruleId}}」的請求改寫至少需要設定請求頭或請求體之一。"
+    "invalidModifyRequestConfig": "規則「{{ruleId}}」的請求改寫至少需要設定請求頭或請求體之一。",
+    "ruleSemanticInvalid": "規則「{{ruleId}}」不合法：{{reason}}"
   },
   "ruleEditor": {
     "titleNew": "新建規則",
@@ -206,13 +207,31 @@
       "redirectUrlRequired": "重定向目標不能為空",
       "redirectUrlAbsolute": "重定向目標需為絕對地址，如 http://127.0.0.1:4317/api/redirect-target.json",
       "insertScriptCodeRequired": "注入程式碼不能為空",
-      "mockStatusCodeRange": "Mock 狀態碼需在 100 - 599 之間",
+      "mockStatusCodeRange": "Mock 狀態碼須為 200 - 599 之間的整數",
       "dynamicMockFunctionRequired": "動態 Mock 函式不能為空",
       "requestBodyContentRequired": "請求體內容不能為空",
       "requestBodyFunctionRequired": "請求體函式不能為空",
       "patternUrlAbsolute": "完全相等比對需填寫完整的 HTTP(S) URL，例如 https://example.com/api/users；空格請使用 URL 編碼",
       "requestHeaderNameRequired": "請求頭名稱不能為空",
-      "modifyRequestEmpty": "請求改寫至少需要新增一條請求頭或開啟改寫請求體"
+      "modifyRequestEmpty": "請求改寫至少需要新增一條請求頭或開啟改寫請求體",
+      "actionChannelMismatch": "動作類型與規則執行通道不符",
+      "duplicateActionType": "同一規則不可包含重複的動作類型",
+      "insertScriptMustBeStandalone": "指令碼注入必須單獨使用，不可與其他動作組合",
+      "insertScriptMethodInvalid": "指令碼注入依頁面 GET 導覽比對，限定方法時須包含 GET 或選擇全部",
+      "patternAsciiOnly": "網路層（DNR）比對內容僅支援 ASCII 字元；非 ASCII 字元請先進行 URL 編碼或 Punycode 轉換",
+      "bodyMatchChannelInvalid": "請求主體比對僅適用於不含指令碼注入的頁面修補規則",
+      "redirectCaptureGroupOutOfRange": "重新導向目標引用了正規表示式中不存在的擷取群組編號",
+      "injectParamsEmpty": "參數注入至少需要新增一個非空參數",
+      "modifyHeadersEmpty": "Header 修改至少需要新增一筆修改項目",
+      "headerNameRequired": "Header 名稱不可為空",
+      "headerNameInvalid": "Header 名稱包含無效的 HTTP 字元",
+      "headerValueInvalid": "Header 值不可包含換行、空字元或非 Latin-1 字元",
+      "dnrAppendHeaderUnsupported": "網路層（DNR）請求標頭「附加」僅支援白名單內的標準標頭，自訂標頭請改用「設定」",
+      "mockStatusTextInvalid": "Mock 狀態說明不可包含換行、空字元或非 Latin-1 字元",
+      "mockDelayInvalid": "Mock 延遲必須是非負有限數字",
+      "mockPassthroughRequiresDynamic": "「基於真實回應」僅在動態 Mock 模式下可用",
+      "mockSseConfigInvalid": "SSE Mock 須為靜態模式、狀態碼 200、關閉基於真實回應、事件有效且手動模式不可循環",
+      "delayConfigInvalid": "限速設定檔或延遲、頻寬數值無效，須為非負有限數字"
     },
     "matchTester": {
       "trigger": "命中測試",

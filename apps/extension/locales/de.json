@@ -123,7 +123,8 @@
       "headerName": "Headername",
       "requestBody": "Request-Body-Änderung"
     },
-    "invalidModifyRequestConfig": "Die Aktion modify-request der Regel „{{ruleId}}“ erfordert mindestens einen Request-Header oder eine Body-Konfiguration."
+    "invalidModifyRequestConfig": "Die Aktion modify-request der Regel „{{ruleId}}“ erfordert mindestens einen Request-Header oder eine Body-Konfiguration.",
+    "ruleSemanticInvalid": "Regel „{{ruleId}}“ ist ungültig: {{reason}}"
   },
   "ruleEditor": {
     "titleNew": "Neue Regel",
@@ -206,13 +207,31 @@
       "redirectUrlRequired": "Weiterleitungsziel darf nicht leer sein",
       "redirectUrlAbsolute": "Das Ziel muss eine absolute Adresse sein, z. B. http://127.0.0.1:4317/api/redirect-target.json",
       "insertScriptCodeRequired": "Eingefügter Code darf nicht leer sein",
-      "mockStatusCodeRange": "Mock-Statuscode muss zwischen 100 und 599 liegen",
+      "mockStatusCodeRange": "Mock-Statuscode muss eine ganze Zahl zwischen 200 und 599 sein",
       "dynamicMockFunctionRequired": "Dynamische Mock-Funktion darf nicht leer sein",
       "requestBodyContentRequired": "Request-Body darf nicht leer sein",
       "requestBodyFunctionRequired": "Request-Body-Funktion darf nicht leer sein",
       "patternUrlAbsolute": "Exakter Abgleich erfordert eine vollständige HTTP(S)-URL, z. B. https://example.com/api/users. Leerzeichen müssen URL-kodiert sein.",
       "requestHeaderNameRequired": "Der Header-Name darf nicht leer sein",
-      "modifyRequestEmpty": "Mindestens einen Request-Header hinzufügen oder Request-Body-Änderung aktivieren"
+      "modifyRequestEmpty": "Mindestens einen Request-Header hinzufügen oder Request-Body-Änderung aktivieren",
+      "actionChannelMismatch": "Aktionen müssen zum Ausführungskanal der Regel passen",
+      "duplicateActionType": "Eine Regel darf keine doppelten Aktionstypen enthalten",
+      "insertScriptMustBeStandalone": "Skript-Injektion muss einzeln verwendet werden und lässt sich nicht mit anderen Aktionen kombinieren",
+      "insertScriptMethodInvalid": "Skript-Injektion gilt für GET-Seitenaufrufe; GET einschließen oder Alle auswählen",
+      "patternAsciiOnly": "Netzwerkschicht-Muster (DNR) unterstützen nur ASCII-Zeichen; Nicht-ASCII bitte URL- oder Punycode-kodieren",
+      "bodyMatchChannelInvalid": "Body-Abgleich ist nur für Seiten-Patch-Regeln ohne Skript-Injektion verfügbar",
+      "redirectCaptureGroupOutOfRange": "Das Weiterleitungsziel verweist auf eine nicht vorhandene Erfassungsgruppe im Regex",
+      "injectParamsEmpty": "Mindestens einen Abfrageparameter mit nicht leerem Schlüssel hinzufügen",
+      "modifyHeadersEmpty": "Mindestens eine Header-Änderung hinzufügen",
+      "headerNameRequired": "Header-Name darf nicht leer sein",
+      "headerNameInvalid": "Header-Name enthält ungültige HTTP-Token-Zeichen",
+      "headerValueInvalid": "Header-Wert darf keine Zeilenumbrüche, Nullbytes oder Nicht-Latin-1-Zeichen enthalten",
+      "dnrAppendHeaderUnsupported": "Das Anhängen von Request-Headern über DNR unterstützt nur freigegebene Standard-Header; für eigene Header „Setzen“ verwenden",
+      "mockStatusTextInvalid": "Mock-Statustext darf keine Zeilenumbrüche, Nullbytes oder Nicht-Latin-1-Zeichen enthalten",
+      "mockDelayInvalid": "Mock-Verzögerung muss eine nicht negative endliche Zahl sein",
+      "mockPassthroughRequiresDynamic": "„Echte Antwort verwenden“ ist nur im dynamischen Mock-Modus verfügbar",
+      "mockSseConfigInvalid": "SSE-Mocks erfordern statischen Modus, Status 200, kein Passthrough, gültige Events und keine Schleife im manuellen Modus",
+      "delayConfigInvalid": "Drosselungs-Preset muss gültig sein und Latenz/Bandbreite müssen nicht negative endliche Zahlen sein"
     },
     "matchTester": {
       "trigger": "Übereinstimmung testen",

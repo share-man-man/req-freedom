@@ -14,6 +14,36 @@ describe('config-transfer 本地化适配层', () => {
       .toThrow('configTransfer.invalidJson');
     expect(() => parseConfigurationExport(translate, '[]'))
       .toThrow('configTransfer.mustBeObject:{"label":"configTransfer.label.configRoot"}');
+
+    /** 触发统一规则语义校验失败的配置文本。 */
+    const invalidRuleConfig = JSON.stringify({
+      schemaVersion: CONFIG_EXPORT_SCHEMA_VERSION,
+      exportedAt: '2026-08-12T00:00:00.000Z',
+      enabled: true,
+      groups: [
+        {
+          id: 'g1',
+          name: 'Group',
+          enabled: true,
+          updatedAt: '2026-08-12T00:00:00.000Z',
+          rules: [
+            {
+              id: 'r-ascii',
+              name: 'Non ASCII DNR',
+              enabled: true,
+              channel: 'dnr',
+              methods: ['GET'],
+              matchType: 'contains',
+              pattern: '/api/中文',
+              actions: [{ type: 'block' }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(() => parseConfigurationExport(translate, invalidRuleConfig)).toThrow(
+      'configTransfer.ruleSemanticInvalid:{"ruleId":"r-ascii","reason":"ruleEditor.validation.patternAsciiOnly"}',
+    );
   });
 
   it('正常解析并返回 Request Lab 配置 fixture', () => {

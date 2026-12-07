@@ -123,7 +123,8 @@
       "headerName": "Header 名称",
       "requestBody": "请求体改写"
     },
-    "invalidModifyRequestConfig": "规则「{{ruleId}}」的请求改写至少需要配置请求头或请求体之一。"
+    "invalidModifyRequestConfig": "规则「{{ruleId}}」的请求改写至少需要配置请求头或请求体之一。",
+    "ruleSemanticInvalid": "规则「{{ruleId}}」不合法：{{reason}}"
   },
   "ruleEditor": {
     "titleNew": "新建规则",
@@ -205,14 +206,32 @@
       "redirectUrlRequired": "重定向目标不能为空",
       "redirectUrlAbsolute": "重定向目标需为绝对地址，如 http://127.0.0.1:4317/api/redirect-target.json",
       "insertScriptCodeRequired": "注入代码不能为空",
-      "mockStatusCodeRange": "Mock 状态码需在 100 - 599 之间",
+      "mockStatusCodeRange": "Mock 状态码需为 200 - 599 之间的整数",
       "sseEventsRequired": "SSE Mock 至少需要一条事件",
       "dynamicMockFunctionRequired": "动态 Mock 函数不能为空",
       "requestBodyContentRequired": "请求体内容不能为空",
       "requestBodyFunctionRequired": "请求体函数不能为空",
       "patternUrlAbsolute": "完全相等匹配需填写完整的 HTTP(S) URL，例如 https://example.com/api/users；空格请使用 URL 编码",
       "requestHeaderNameRequired": "请求头名称不能为空",
-      "modifyRequestEmpty": "请求改写至少需要添加一条请求头或开启改写请求体"
+      "modifyRequestEmpty": "请求改写至少需要添加一条请求头或开启改写请求体",
+      "actionChannelMismatch": "动作类型与规则执行通道不匹配",
+      "duplicateActionType": "同一规则不能包含重复的动作类型",
+      "insertScriptMustBeStandalone": "脚本注入必须单独使用，不能与其他动作组合",
+      "insertScriptMethodInvalid": "脚本注入按页面 GET 导航匹配，限定方法时需包含 GET 或选择全部",
+      "patternAsciiOnly": "网络层（DNR）匹配内容仅支持 ASCII 字符；中文等请先进行 URL 编码或 Punycode 转换",
+      "bodyMatchChannelInvalid": "请求体匹配仅适用于不含脚本注入的页面补丁规则",
+      "redirectCaptureGroupOutOfRange": "重定向目标引用了正则中不存在的捕获组编号",
+      "injectParamsEmpty": "参数注入至少需要添加一个非空参数",
+      "modifyHeadersEmpty": "Header 改写至少需要添加一条修改项",
+      "headerNameRequired": "Header 名称不能为空",
+      "headerNameInvalid": "Header 名称包含非法的 HTTP 字符",
+      "headerValueInvalid": "Header 值不能包含换行、空字符或非 Latin-1 字符",
+      "dnrAppendHeaderUnsupported": "网络层（DNR）请求头「追加」仅支持白名单内的标准头，自定义头请改用「设置」",
+      "mockStatusTextInvalid": "Mock 状态说明不能包含换行、空字符或非 Latin-1 字符",
+      "mockDelayInvalid": "Mock 延迟必须是非负有限数字",
+      "mockPassthroughRequiresDynamic": "「基于真实响应」仅在动态 Mock 模式下可用",
+      "mockSseConfigInvalid": "SSE Mock 须为静态模式、状态码 200、关闭基于真实响应、事件合法且手动模式不可循环",
+      "delayConfigInvalid": "限速档位或延迟、带宽数值不合法，需为非负有限数字"
     },
     "matchTester": {
       "trigger": "命中测试",

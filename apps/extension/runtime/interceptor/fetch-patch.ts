@@ -93,8 +93,10 @@ function createThrottledMockResponse(
   mockRule: MockResponseAction,
   delayRule: DelayAction | undefined,
 ): Response {
+  /** 204 / 205 / 304 等空体状态码在 Fetch Response 构造器中必须传入 null，否则会抛出 TypeError。 */
+  const responseBody = NULL_BODY_STATUSES.has(mockRule.statusCode) ? null : body;
   /** 包装状态码、自定义响应头与响应体的 Mock 响应。 */
-  const response = new Response(body, {
+  const response = new Response(responseBody, {
     status: mockRule.statusCode,
     statusText: mockRule.statusText,
     headers: toBrowserHeaders(buildMockResponseHeaders(mockRule)),

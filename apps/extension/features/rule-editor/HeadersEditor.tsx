@@ -75,7 +75,13 @@ export default function HeadersEditor({ value, onChange }: HeadersEditorProps) {
           return item;
         }
         /** 应用补丁后的新行。 */
-        const next = { ...item, ...patch };
+        const next: HeaderModification = { ...item, ...patch };
+        // Chrome DNR 禁止 remove 携带 value，切回 set / append 时补回空字符串。
+        if (next.operation === HeaderOperation.Remove) {
+          delete next.value;
+        } else if (next.value === undefined) {
+          next.value = '';
+        }
         if (
           isRequestAppend(next) &&
           next.header.trim() !== '' &&

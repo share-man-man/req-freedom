@@ -10,9 +10,6 @@ import {
 /** 正则元字符匹配模式（`*` 除外，由通配模式按需替换）。 */
 const REGEXP_SPECIAL_CHARS_WITHOUT_STAR = /[.+?^${}()|[\]\\]/g;
 
-/** 重定向目标中引用正则捕获组（`\1` ~ `\9`）的模式。 */
-const REGEX_CAPTURING_REF_PATTERN = /\\[1-9]/;
-
 /** `tryParseJson` 的解析结果判别联合。 */
 export type JsonParseResult =
   | {
@@ -126,6 +123,80 @@ export function getActionChannel(type: RuleActionType): RuleExecutionChannel {
 }
 
 /**
+ * 提取 DNR `regexSubstitution` 模板中未转义的最大捕获组引用编号（`\1` ~ `\9`）。
+ *
+ * 遇到 `\\` 时视为字面量反斜杠，避免把 `\\1` 误判为捕获组引用。
+ * @param template 重定向目标模板
+ * @returns 最大捕获组编号；未引用任何捕获组时返回 0
+ */
+export function getMaxRegexCaptureRef(template: string): number {
+  /** 已发现的最大捕获组引用编号。 */
+  let maxRef = 0;
+  for (let index = 0; index < template.length - 1; index += 1) {
+    if (template[index] !== '\\') {
+      continue;
+    }
+    /** 反斜杠后的下一个字符。 */
+    const next = template[index + 1] ?? '';
+    if (next >= '1' && next <= '9') {
+      maxRef = Math.max(maxRef, Number(next));
+    }
+    // 跳过已消费的转义字符（包含 `\\` 自身）。
+    index += 1;
+  }
+  return maxRef;
+}
+
+/**
+ * 统计正则表达式源码中的捕获组数量（忽略转义括号、字符类与非捕获分组）。
+ * @param pattern 正则表达式源码
+ * @returns 捕获组总数
+ */
+export function countRegexCaptureGroups(pattern: string): number {
+  /** 累计捕获组数量。 */
+  let count = 0;
+  /** 当前是否处于 `[...]` 字符类内部。 */
+  let inCharClass = false;
+  for (let index = 0; index < pattern.length; index += 1) {
+    /** 当前扫描字符。 */
+    const char = pattern[index];
+    if (char === '\\') {
+      index += 1;
+      continue;
+    }
+    if (inCharClass) {
+      if (char === ']') {
+        inCharClass = false;
+      }
+      continue;
+    }
+    if (char === '[') {
+      inCharClass = true;
+      continue;
+    }
+    if (char !== '(') {
+      continue;
+    }
+    if (pattern[index + 1] !== '?') {
+      count += 1;
+      continue;
+    }
+    /** `(?` 后的第三个字符，用于识别命名捕获组。 */
+    const qualifier = pattern[index + 2];
+    if (qualifier === '<') {
+      /** `(?<` 后的字符，排除后行断言 `(?<=` 与 `(?<!`。 */
+      const lookbehindMarker = pattern[index + 3];
+      if (lookbehindMarker !== '=' && lookbehindMarker !== '!') {
+        count += 1;
+      }
+    } else if (qualifier === 'P' && pattern[index + 3] === '<') {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
  * 判断规则中的重定向动作是否引用了正则捕获组（如 `\1`）。
  * @param rule 规则或包含动作列表的草稿
  * @returns 需要浏览器正则引擎支持捕获组时返回 true
@@ -134,6 +205,6 @@ export function ruleRequiresRegexCapturing(rule: Pick<Rule, 'actions'>): boolean
   return rule.actions.some(
     (action) =>
       action.type === RuleActionType.Redirect &&
-      REGEX_CAPTURING_REF_PATTERN.test(action.redirectUrl),
+      getMaxRegexCaptureRef(action.redirectUrl) > 0,
   );
 }

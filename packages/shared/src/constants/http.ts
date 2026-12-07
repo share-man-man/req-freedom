@@ -1,7 +1,7 @@
 import { MockBodyType } from '../enums/rule';
 
-/** 合法 HTTP 响应状态码下限。 */
-export const HTTP_STATUS_MIN = 100;
+/** 合法 HTTP Mock 响应状态码下限（Fetch `new Response` 仅接受 200-599，1xx 会抛 RangeError）。 */
+export const HTTP_STATUS_MIN = 200;
 
 /** 合法 HTTP 响应状态码上限。 */
 export const HTTP_STATUS_MAX = 599;

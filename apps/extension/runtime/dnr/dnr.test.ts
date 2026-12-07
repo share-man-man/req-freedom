@@ -81,4 +81,29 @@ describe('toDnrRules', () => {
 
     expect(compiled?.dnrRule.condition.tabIds).toEqual([7, 8]);
   });
+
+  it('ModifyHeaders 的 remove 不输出 value，set / append 缺省补齐空串并 trim 头名', () => {
+    /** 编译包含 remove 残留值与 set 缺省值的规则结果。 */
+    const [compiled] = toDnrRules(
+      rule([
+        {
+          type: RuleActionType.ModifyHeaders,
+          headers: [
+            { target: HeaderTarget.Request, operation: HeaderOperation.Remove, header: ' X-Drop ', value: 'stale' },
+            { target: HeaderTarget.Request, operation: HeaderOperation.Set, header: ' X-Empty ' },
+            { target: HeaderTarget.Response, operation: HeaderOperation.Append, header: 'X-Tag', value: 'v1' },
+          ],
+        },
+      ]),
+      10,
+    );
+
+    expect(compiled?.dnrRule.action.requestHeaders).toEqual([
+      { header: 'X-Drop', operation: 'remove' },
+      { header: 'X-Empty', operation: 'set', value: '' },
+    ]);
+    expect(compiled?.dnrRule.action.responseHeaders).toEqual([
+      { header: 'X-Tag', operation: 'append', value: 'v1' },
+    ]);
+  });
 });

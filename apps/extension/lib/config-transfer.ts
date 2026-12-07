@@ -1,9 +1,10 @@
 import type { TFunction } from 'i18next';
-import type { ConfigurationExport } from '@req-freedom/shared';
+import { ConfigExportErrorCode, type ConfigurationExport } from '@req-freedom/shared';
 import {
   ConfigExportError,
   parseConfigurationExport as parseConfigurationExportCore,
 } from '@req-freedom/core';
+import { formatRuleValidationIssue } from './rule-validation';
 
 /**
  * 把核心层抛出的结构化配置导入错误格式化为当前语言的提示文案。
@@ -12,6 +13,11 @@ import {
  * @returns 面向用户的本地化错误消息
  */
 function formatConfigExportError(t: TFunction, error: ConfigExportError): string {
+  if (error.code === ConfigExportErrorCode.RuleSemanticInvalid && error.validationIssue) {
+    /** 复用统一规则校验文案格式化后的具体失败原因。 */
+    const reason = formatRuleValidationIssue(t, error.validationIssue).message;
+    return t(`configTransfer.${error.code}`, { ...error.params, reason });
+  }
   /** 需要嵌入错误文案的本地化字段标签。 */
   const label = error.label
     ? t(`configTransfer.label.${error.label.key}`, error.label.params)

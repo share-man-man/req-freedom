@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { MockResponseAction, ModifyRequestAction } from '@req-freedom/shared';
 import {
+  BodyMatchType,
   CONFIG_EXPORT_SCHEMA_VERSION,
   ConfigExportErrorCode,
   ConfigExportLabelKey,
   HeaderOperation,
+  HeaderTarget,
   HttpMethod,
+  InsertScriptCodeType,
+  InsertScriptTiming,
   LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE,
   MatchType,
   MockResponseDelivery,
@@ -14,6 +18,7 @@ import {
   RequestBodySourceMode,
   RuleActionType,
   RuleExecutionChannel,
+  RuleValidationCode,
   SseEndBehavior,
   SseSendMode,
 } from '@req-freedom/shared';
@@ -308,5 +313,164 @@ describe('Request Lab 配置 fixture', () => {
 
     expect(parsed.schemaVersion).toBe(CONFIG_EXPORT_SCHEMA_VERSION);
     expect(parsed.groups).toHaveLength(requestLabConfiguration.groups.length);
+  });
+});
+
+describe('parseConfigurationExport 复用统一规则语义校验', () => {
+  /**
+   * 构造只含单条可定制规则的配置文档。
+   * @param ruleOverrides 覆盖默认 DNR 拦截规则的字段
+   * @returns 可序列化配置对象
+   */
+  function singleRuleConfig(ruleOverrides: Record<string, unknown>): Record<string, unknown> {
+    return {
+      schemaVersion: CONFIG_EXPORT_SCHEMA_VERSION,
+      exportedAt: '2026-08-12T00:00:00.000Z',
+      enabled: true,
+      groups: [
+        {
+          id: 'g1',
+          name: 'Group',
+          enabled: true,
+          updatedAt: '2026-08-12T00:00:00.000Z',
+          rules: [
+            {
+              id: 'r1',
+              name: 'Rule 1',
+              enabled: true,
+              channel: RuleExecutionChannel.Dnr,
+              methods: [HttpMethod.Get],
+              matchType: MatchType.Contains,
+              pattern: '/api/test',
+              actions: [{ type: RuleActionType.Block }],
+              ...ruleOverrides,
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  it('拦截 Equals 非绝对 URL、非正则 Redirect 非绝对 URL、非 ASCII DNR pattern 与非白名单 append', () => {
+    /** 各种预期通过 RuleSemanticInvalid 透传的非法规则用例。 */
+    const cases: Array<[Record<string, unknown>, RuleValidationCode]> = [
+      [{ matchType: MatchType.Equals, pattern: '/api/relative' }, RuleValidationCode.PatternUrlAbsolute],
+      [{ pattern: '/api/中文' }, RuleValidationCode.PatternAsciiOnly],
+      [
+        { actions: [{ type: RuleActionType.Redirect, redirectUrl: '/relative' }] },
+        RuleValidationCode.RedirectUrlAbsolute,
+      ],
+      [
+        {
+          matchType: MatchType.Regex,
+          pattern: '^https://example.com/(.*)$',
+          actions: [{ type: RuleActionType.Redirect, redirectUrl: 'https://other.test/\\2' }],
+        },
+        RuleValidationCode.RedirectCaptureGroupOutOfRange,
+      ],
+      [
+        {
+          actions: [
+            {
+              type: RuleActionType.ModifyHeaders,
+              headers: [
+                { target: HeaderTarget.Request, operation: HeaderOperation.Append, header: 'X-Custom', value: '1' },
+              ],
+            },
+          ],
+        },
+        RuleValidationCode.DnrAppendHeaderUnsupported,
+      ],
+      [{ actions: [{ type: RuleActionType.InjectParams, params: {} }] }, RuleValidationCode.InjectParamsEmpty],
+      [
+        { actions: [{ type: RuleActionType.Block }, { type: RuleActionType.Block }] },
+        RuleValidationCode.DuplicateActionType,
+      ],
+      [
+        {
+          channel: RuleExecutionChannel.PagePatch,
+          methods: [HttpMethod.Post],
+          actions: [
+            {
+              type: RuleActionType.ModifyRequest,
+              body: { sourceMode: RequestBodySourceMode.Static, mode: RequestBodyMode.Replace, content: '   ' },
+            },
+          ],
+        },
+        RuleValidationCode.RequestBodyContentRequired,
+      ],
+    ];
+    for (const [overrides, expectedCode] of cases) {
+      /** 捕获到的统一语义错误。 */
+      const error = expectConfigError(JSON.stringify(singleRuleConfig(overrides)));
+      expect(error.code).toBe(ConfigExportErrorCode.RuleSemanticInvalid);
+      expect(error.validationIssue?.code).toBe(expectedCode);
+    }
+  });
+
+  it('拒绝 1xx / 小数 Mock 状态码以及 InsertScript 携带 bodyMatch', () => {
+    for (const statusCode of [100, 199, 200.5]) {
+      /** 捕获到的非法 Mock 状态码错误。 */
+      const error = expectConfigError(
+        JSON.stringify(
+          singleRuleConfig({
+            channel: RuleExecutionChannel.PagePatch,
+            actions: [{ type: RuleActionType.MockResponse, mode: MockResponseMode.Static, statusCode, body: '' }],
+          }),
+        ),
+      );
+      expect(error.code).toBe(ConfigExportErrorCode.InvalidMockConfig);
+    }
+
+    /** 携带 bodyMatch 的脚本注入规则错误。 */
+    const scriptBodyMatchError = expectConfigError(
+      JSON.stringify(
+        singleRuleConfig({
+          channel: RuleExecutionChannel.PagePatch,
+          bodyMatch: { type: BodyMatchType.Contains, value: 'needle' },
+          actions: [
+            {
+              type: RuleActionType.InsertScript,
+              codeType: InsertScriptCodeType.JavaScript,
+              timing: InsertScriptTiming.DocumentEnd,
+              code: 'console.log(1)',
+            },
+          ],
+        }),
+      ),
+    );
+    expect(scriptBodyMatchError.code).toBe(ConfigExportErrorCode.BodyMatchChannelInvalid);
+  });
+
+  it('导入时清理名称与匹配内容首尾空白，并兼容剥离历史 remove 项残留的 value', () => {
+    /** 含首尾空白与历史 remove value 的配置。 */
+    const parsed = parseConfigurationExport(
+      JSON.stringify(
+        singleRuleConfig({
+          name: '  Header Rule  ',
+          pattern: '  /api/headers  ',
+          actions: [
+            {
+              type: RuleActionType.ModifyHeaders,
+              headers: [
+                { target: HeaderTarget.Request, operation: HeaderOperation.Remove, header: ' X-Old ', value: 'legacy' },
+                { target: HeaderTarget.Response, operation: HeaderOperation.Set, header: ' X-New ', value: '  keep  ' },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+    /** 解析并归一化后的规则。 */
+    const rule = parsed.groups[0]?.rules[0];
+    expect(rule?.name).toBe('Header Rule');
+    expect(rule?.pattern).toBe('/api/headers');
+    expect(rule?.actions[0]).toEqual({
+      type: RuleActionType.ModifyHeaders,
+      headers: [
+        { target: HeaderTarget.Request, operation: HeaderOperation.Remove, header: 'X-Old' },
+        { target: HeaderTarget.Response, operation: HeaderOperation.Set, header: 'X-New', value: '  keep  ' },
+      ],
+    });
   });
 });

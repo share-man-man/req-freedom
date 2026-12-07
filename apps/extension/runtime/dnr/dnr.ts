@@ -77,11 +77,21 @@ function toDnrHeaderInfos(
 ): Browser.declarativeNetRequest.ModifyHeaderInfo[] {
   return headers
     .filter((item) => item.target === target)
-    .map((item) => ({
-      header: item.header,
-      operation: toDnrHeaderOperation(item.operation),
-      ...(item.value === undefined ? {} : { value: resolveDynamicVariables(item.value) }),
-    }));
+    .map((item) => {
+      /** 去除首尾空白后的 Header 名称。 */
+      const header = item.header.trim();
+      /** Chrome DNR 对应的 Header 操作枚举。 */
+      const operation = toDnrHeaderOperation(item.operation);
+      // Chrome DNR 禁止 remove 携带 value，且要求 set / append 必须提供字符串 value。
+      if (item.operation === HeaderOperation.Remove) {
+        return { header, operation };
+      }
+      return {
+        header,
+        operation,
+        value: resolveDynamicVariables(item.value ?? ''),
+      };
+    });
 }
 
 /**

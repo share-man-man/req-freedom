@@ -9,13 +9,17 @@ import {
   InsertScriptCodeType,
   InsertScriptTiming,
   MatchType,
+  MockResponseDelivery,
   MockResponseMode,
+  NetworkThrottlePreset,
   RequestBodyMode,
   RequestBodySourceMode,
   RuleActionType,
   RuleExecutionChannel,
   RuleScopeType,
   RuleValidationCode,
+  SseEndBehavior,
+  SseSendMode,
 } from '@req-freedom/shared';
 import { filterRulesByBody, filterRulesByScope, findMatchedRules, isAllUrlsRule } from '../engine';
 import {
@@ -38,7 +42,7 @@ function draft(overrides: Partial<Rule> = {}): Rule {
     id: 'global-rule',
     name: '  规则名称  ',
     enabled: true,
-    channel: RuleExecutionChannel.PagePatch,
+    channel: RuleExecutionChannel.Dnr,
     matchType: MatchType.Wildcard,
     pattern: ALL_URLS_PATTERN,
     methods: [],
@@ -139,11 +143,37 @@ describe('normalizeRuleDraft', () => {
     expect(rule).toEqual(original);
   });
 
+  it('归一化 Header 修改项时移除 remove 残留的 value 并为 set / append 补齐空串', () => {
+    /** 包含 remove 残留值与 set 缺省值的规则草稿。 */
+    const rule = draft({
+      actions: [
+        {
+          type: RuleActionType.ModifyHeaders,
+          headers: [
+            { target: HeaderTarget.Request, operation: HeaderOperation.Remove, header: ' X-Old ', value: 'stale' },
+            { target: HeaderTarget.Request, operation: HeaderOperation.Set, header: ' X-New ' },
+          ],
+        },
+      ],
+    });
+    expect(normalizeRuleDraft(rule).actions[0]).toEqual({
+      type: RuleActionType.ModifyHeaders,
+      headers: [
+        { target: HeaderTarget.Request, operation: HeaderOperation.Remove, header: 'X-Old' },
+        { target: HeaderTarget.Request, operation: HeaderOperation.Set, header: 'X-New', value: '' },
+      ],
+    });
+  });
+
   it.each([BodyMatchType.Contains, BodyMatchType.Regex, BodyMatchType.GraphQlOperation])(
     '按请求体条件 %s 决定是否 trim',
     (type) => {
       /** 包含有意义空白的请求体条件。 */
-      const rule = draft({ bodyMatch: { type, value: '  GetUsers  ' } });
+      const rule = draft({
+        channel: RuleExecutionChannel.PagePatch,
+        actions: [{ type: RuleActionType.MockResponse, mode: MockResponseMode.Static, statusCode: 200, body: 'ok' }],
+        bodyMatch: { type, value: '  GetUsers  ' },
+      });
       expect(normalizeRuleDraft(rule).bodyMatch?.value).toBe(
         type === BodyMatchType.GraphQlOperation ? 'GetUsers' : '  GetUsers  ',
       );
@@ -171,6 +201,7 @@ describe('validateRuleDraft & validateRulePatternSync', () => {
     /** 同时限定方法、请求体和标签页的全部 URL 规则。 */
     const rule = normalizeRuleDraft(
       draft({
+        channel: RuleExecutionChannel.PagePatch,
         methods: [HttpMethod.Post],
         bodyMatch: { type: BodyMatchType.Contains, value: 'needle' },
         scope: { type: RuleScopeType.Tab, targets: [{ id: 7, label: 'test tab' }] },
@@ -206,6 +237,7 @@ describe('validateRuleDraft & validateRulePatternSync', () => {
     /** 全部 URL 请求体改写规则。 */
     const rule = normalizeRuleDraft(
       draft({
+        channel: RuleExecutionChannel.PagePatch,
         scope: { type: RuleScopeType.Tab, targets: [{ id: 7, label: 'test tab' }] },
         actions: [
           {
@@ -232,6 +264,7 @@ describe('validateRuleDraft & validateRulePatternSync', () => {
     /** 仅改请求头的规则允许配合 GET 方法保存。 */
     const headerOnlyRule = normalizeRuleDraft(
       draft({
+        channel: RuleExecutionChannel.PagePatch,
         matchType: MatchType.Contains,
         pattern: '/api/items',
         methods: [HttpMethod.Get],
@@ -244,13 +277,21 @@ describe('validateRuleDraft & validateRulePatternSync', () => {
       }),
     );
     expect(validateRuleDraft(headerOnlyRule)).toBeNull();
-    expect(validateRuleDraft(draft({ actions: [{ type: RuleActionType.ModifyRequest }] }))).toEqual({
+    expect(
+      validateRuleDraft(
+        draft({
+          channel: RuleExecutionChannel.PagePatch,
+          actions: [{ type: RuleActionType.ModifyRequest }],
+        }),
+      ),
+    ).toEqual({
       field: 'action:modify-request',
       code: RuleValidationCode.ModifyRequestEmpty,
     });
     expect(
       validateRuleDraft(
         draft({
+          channel: RuleExecutionChannel.PagePatch,
           actions: [
             {
               type: RuleActionType.ModifyRequest,
@@ -315,6 +356,239 @@ describe('validateRuleDraft & validateRulePatternSync', () => {
       code: RuleValidationCode.ScopeTargetRequired,
       scopeType: RuleScopeType.Window,
     });
+  });
+
+  it('校验通道一致性、重复动作与脚本注入独立性/方法约束', () => {
+    expect(
+      validateRuleDraft(draft({ channel: RuleExecutionChannel.PagePatch, actions: [{ type: RuleActionType.Block }] })),
+    ).toEqual({ field: 'actions', code: RuleValidationCode.ActionChannelMismatch });
+
+    expect(
+      validateRuleDraft(draft({ actions: [{ type: RuleActionType.Block }, { type: RuleActionType.Block }] })),
+    ).toEqual({ field: 'actions', code: RuleValidationCode.DuplicateActionType });
+
+    /** 同时含脚本注入与 Mock 的非法组合规则。 */
+    const mixedScript = draft({
+      channel: RuleExecutionChannel.PagePatch,
+      actions: [
+        {
+          type: RuleActionType.InsertScript,
+          codeType: InsertScriptCodeType.JavaScript,
+          timing: InsertScriptTiming.DocumentEnd,
+          code: 'console.log(1)',
+        },
+        { type: RuleActionType.MockResponse, mode: MockResponseMode.Static, statusCode: 200, body: '{}' },
+      ],
+    });
+    expect(validateRuleDraft(mixedScript)).toEqual({
+      field: 'actions',
+      code: RuleValidationCode.InsertScriptMustBeStandalone,
+    });
+
+    /** 排除了 GET 的脚本注入规则。 */
+    const postOnlyScript = draft({
+      channel: RuleExecutionChannel.PagePatch,
+      methods: [HttpMethod.Post],
+      actions: [
+        {
+          type: RuleActionType.InsertScript,
+          codeType: InsertScriptCodeType.JavaScript,
+          timing: InsertScriptTiming.DocumentEnd,
+          code: 'console.log(1)',
+        },
+      ],
+    });
+    expect(validateRuleDraft(postOnlyScript)).toEqual({
+      field: 'methods',
+      code: RuleValidationCode.InsertScriptMethodInvalid,
+    });
+  });
+
+  it('对齐浏览器 DNR 限制：纯 ASCII pattern、Header 校验、append 白名单、空参数与正则捕获组', () => {
+    expect(
+      validateRulePatternSync({
+        channel: RuleExecutionChannel.Dnr,
+        matchType: MatchType.Contains,
+        pattern: '/api/用户',
+      }),
+    ).toEqual({ field: 'pattern', code: RuleValidationCode.PatternAsciiOnly });
+
+    expect(
+      validateRulePatternSync({
+        channel: RuleExecutionChannel.PagePatch,
+        matchType: MatchType.Contains,
+        pattern: '/api/用户',
+      }),
+    ).toBeNull();
+
+    expect(
+      validateRuleDraft(draft({ actions: [{ type: RuleActionType.InjectParams, params: { '  ': '1' } }] })),
+    ).toEqual({ field: 'action:inject-params', code: RuleValidationCode.InjectParamsEmpty });
+
+    expect(
+      validateRuleDraft(draft({ actions: [{ type: RuleActionType.ModifyHeaders, headers: [] }] })),
+    ).toEqual({ field: 'action:modify-headers', code: RuleValidationCode.ModifyHeadersEmpty });
+
+    expect(
+      validateRuleDraft(
+        draft({
+          actions: [
+            {
+              type: RuleActionType.ModifyHeaders,
+              headers: [{ target: HeaderTarget.Request, operation: HeaderOperation.Set, header: '  ', value: '1' }],
+            },
+          ],
+        }),
+      ),
+    ).toEqual({ field: 'action:modify-headers', code: RuleValidationCode.HeaderNameRequired });
+
+    expect(
+      validateRuleDraft(
+        draft({
+          actions: [
+            {
+              type: RuleActionType.ModifyHeaders,
+              headers: [{ target: HeaderTarget.Request, operation: HeaderOperation.Set, header: 'Bad Header', value: '1' }],
+            },
+          ],
+        }),
+      ),
+    ).toEqual({ field: 'action:modify-headers', code: RuleValidationCode.HeaderNameInvalid });
+
+    expect(
+      validateRuleDraft(
+        draft({
+          actions: [
+            {
+              type: RuleActionType.ModifyHeaders,
+              headers: [{ target: HeaderTarget.Request, operation: HeaderOperation.Set, header: 'X-Test', value: 'a\r\nb' }],
+            },
+          ],
+        }),
+      ),
+    ).toEqual({ field: 'action:modify-headers', code: RuleValidationCode.HeaderValueInvalid });
+
+    expect(
+      validateRuleDraft(
+        draft({
+          actions: [
+            {
+              type: RuleActionType.ModifyHeaders,
+              headers: [{ target: HeaderTarget.Request, operation: HeaderOperation.Append, header: 'X-Custom', value: '1' }],
+            },
+          ],
+        }),
+      ),
+    ).toEqual({ field: 'action:modify-headers', code: RuleValidationCode.DnrAppendHeaderUnsupported });
+
+    expect(
+      validateRuleDraft(
+        draft({
+          actions: [
+            {
+              type: RuleActionType.ModifyHeaders,
+              headers: [{ target: HeaderTarget.Request, operation: HeaderOperation.Append, header: 'Cookie', value: 'a=1' }],
+            },
+          ],
+        }),
+      ),
+    ).toBeNull();
+
+    // 非正则重定向在主机位含动态变量时应先替换再校验 URL。
+    expect(
+      validateRuleDraft(
+        draft({
+          actions: [{ type: RuleActionType.Redirect, redirectUrl: 'https://{{randomString(6)}}.example.com/ok' }],
+        }),
+      ),
+    ).toBeNull();
+
+    // 正则重定向引用不存在的捕获组时报错；字面量 \\2 放行。
+    expect(
+      validateRuleDraft(
+        draft({
+          matchType: MatchType.Regex,
+          pattern: '^https://example.com/(.*)$',
+          actions: [{ type: RuleActionType.Redirect, redirectUrl: 'https://other.test/\\2' }],
+        }),
+      ),
+    ).toEqual({ field: 'action:redirect', code: RuleValidationCode.RedirectCaptureGroupOutOfRange });
+    expect(
+      validateRuleDraft(
+        draft({
+          matchType: MatchType.Regex,
+          pattern: '^https://example.com/(.*)$',
+          actions: [{ type: RuleActionType.Redirect, redirectUrl: 'https://other.test/\\1/\\\\2' }],
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('对齐 Fetch 补丁限制：拒绝 1xx/小数/NaN 状态码、非法 Header 值、SSE 冲突与非法 Delay 数值', () => {
+    for (const statusCode of [100, 199, 200.5, Number.NaN, 600]) {
+      expect(
+        validateRuleDraft(
+          draft({
+            channel: RuleExecutionChannel.PagePatch,
+            actions: [{ type: RuleActionType.MockResponse, mode: MockResponseMode.Static, statusCode, body: '' }],
+          }),
+        ),
+      ).toEqual({ field: 'action:mock-response', code: RuleValidationCode.MockStatusCodeRange });
+    }
+
+    expect(
+      validateRuleDraft(
+        draft({
+          channel: RuleExecutionChannel.PagePatch,
+          actions: [
+            {
+              type: RuleActionType.MockResponse,
+              mode: MockResponseMode.Static,
+              statusCode: 200,
+              body: '',
+              responseHeaders: { 'X-Msg': '中文' },
+            },
+          ],
+        }),
+      ),
+    ).toEqual({ field: 'action:mock-response', code: RuleValidationCode.HeaderValueInvalid });
+
+    expect(
+      validateRuleDraft(
+        draft({
+          channel: RuleExecutionChannel.PagePatch,
+          actions: [
+            {
+              type: RuleActionType.MockResponse,
+              mode: MockResponseMode.Static,
+              delivery: MockResponseDelivery.Sse,
+              statusCode: 200,
+              body: '',
+              sseSendMode: SseSendMode.Manual,
+              sseEndBehavior: SseEndBehavior.Loop,
+              sseEvents: [{ data: 'hi' }],
+            },
+          ],
+        }),
+      ),
+    ).toEqual({ field: 'action:mock-response', code: RuleValidationCode.MockSseConfigInvalid });
+
+    expect(
+      validateRuleDraft(
+        draft({
+          channel: RuleExecutionChannel.PagePatch,
+          actions: [
+            {
+              type: RuleActionType.Delay,
+              throttlePreset: NetworkThrottlePreset.Custom,
+              latencyMs: -1,
+              downloadKbps: 0,
+              uploadKbps: 0,
+            },
+          ],
+        }),
+      ),
+    ).toEqual({ field: 'action:delay', code: RuleValidationCode.DelayConfigInvalid });
   });
 });
 

@@ -1,4 +1,16 @@
-import { APPENDABLE_REQUEST_HEADERS } from '../constants/http';
+import { APPENDABLE_REQUEST_HEADERS, HTTP_STATUS_MAX, HTTP_STATUS_MIN } from '../constants/http';
+
+/** RFC 9110 HTTP Header 名称（token）合法字符模式。 */
+const HTTP_HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+/** HTTP Header 值与 statusText 禁止包含的控制字符（NUL / CR / LF）。 */
+const HTTP_HEADER_VALUE_FORBIDDEN_PATTERN = /[\0\r\n]/;
+
+/** 非 Latin-1（超出 Fetch ByteString 范围 `U+0000..U+00FF`）字符模式。 */
+const NON_LATIN1_PATTERN = /[^\u0000-\u00ff]/;
+
+/** 非 ASCII（超出 `U+0000..U+007F`，会被 Chrome DNR `urlFilter`/`regexFilter` 拒绝）字符模式。 */
+const NON_ASCII_PATTERN = /[^\u0000-\u007f]/;
 
 /**
  * 浏览器 Fetch / XHR 规范禁止页面脚本修改的请求头名称（全部小写）。
@@ -80,4 +92,47 @@ export function isForbiddenPageResponseHeader(header: string): boolean {
   /** 去除首尾空白并转小写的响应头名称。 */
   const normalized = header.trim().toLowerCase();
   return normalized !== '' && FORBIDDEN_PAGE_RESPONSE_HEADERS.includes(normalized);
+}
+
+/**
+ * 判断字符串是否仅包含 ASCII 字符（Chrome DNR `urlFilter` / `regexFilter` 要求纯 ASCII）。
+ * @param value 待检查文本
+ * @returns 全部为 ASCII 字符时返回 true
+ */
+export function isAsciiString(value: string): boolean {
+  return !NON_ASCII_PATTERN.test(value);
+}
+
+/**
+ * 判断 HTTP Header 名称是否符合 RFC 9110 token 规范（对齐浏览器 `Headers` 与 DNR 校验）。
+ * @param header Header 名称
+ * @returns 去除首尾空白后非空且仅含合法 token 字符时返回 true
+ */
+export function isValidHttpHeaderName(header: string): boolean {
+  /** 去除首尾空白后的 Header 名称。 */
+  const trimmed = header.trim();
+  return trimmed !== '' && HTTP_HEADER_NAME_PATTERN.test(trimmed);
+}
+
+/**
+ * 判断 HTTP Header 值或 `statusText` 是否满足浏览器 ByteString 与无换行/空字符约束。
+ * @param value 待检查文本
+ * @returns 不含 NUL/CR/LF 且全部码点不超过 U+00FF 时返回 true
+ */
+export function isValidHttpHeaderValue(value: string): boolean {
+  return !HTTP_HEADER_VALUE_FORBIDDEN_PATTERN.test(value) && !NON_LATIN1_PATTERN.test(value);
+}
+
+/**
+ * 判断 HTTP Mock 响应状态码是否为浏览器 `new Response` 可接受的整数范围（200-599）。
+ * @param statusCode 待检查状态码
+ * @returns 为 `[HTTP_STATUS_MIN, HTTP_STATUS_MAX]` 内的整数时返回 true
+ */
+export function isValidHttpStatusCode(statusCode: unknown): statusCode is number {
+  return (
+    typeof statusCode === 'number' &&
+    Number.isInteger(statusCode) &&
+    statusCode >= HTTP_STATUS_MIN &&
+    statusCode <= HTTP_STATUS_MAX
+  );
 }

@@ -4,6 +4,7 @@ import type { Rule } from '@req-freedom/shared';
 import {
   ALL_URLS_PATTERN,
   MatchType,
+  MockResponseMode,
   RuleActionType,
   RuleExecutionChannel,
   RuleScopeType,
@@ -29,7 +30,7 @@ function draft(overrides: Partial<Rule> = {}): Rule {
     id: 'rule-1',
     name: '规则名称',
     enabled: true,
-    channel: RuleExecutionChannel.PagePatch,
+    channel: RuleExecutionChannel.Dnr,
     matchType: MatchType.Wildcard,
     pattern: ALL_URLS_PATTERN,
     methods: [],
@@ -95,8 +96,26 @@ describe('rule-validation 扩展端适配与浏览器 DNR 正则校验', () => {
     ).toBe('ruleEditor.validation.patternRegexInvalid');
     expect(await validateRuleForSave(translate, draft({ channel: RuleExecutionChannel.Dnr }))).toBeNull();
     expect(
-      await validateRuleForSave(translate, draft({ matchType: MatchType.Regex, pattern: '(?=api)' })),
+      await validateRuleForSave(
+        translate,
+        draft({
+          channel: RuleExecutionChannel.PagePatch,
+          matchType: MatchType.Regex,
+          pattern: '(?=api)',
+          actions: [
+            { type: RuleActionType.MockResponse, mode: MockResponseMode.Static, statusCode: 200, body: '{}' },
+          ],
+        }),
+      ),
     ).toBeNull();
+    expect(
+      (
+        await validateRuleForSave(
+          translate,
+          draft({ channel: RuleExecutionChannel.Dnr, matchType: MatchType.Regex, pattern: '/api/用户' }),
+        )
+      )?.message,
+    ).toBe('ruleEditor.validation.patternAsciiOnly');
     expect(regexSupport).not.toHaveBeenCalled();
   });
 

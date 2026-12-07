@@ -123,7 +123,8 @@
       "headerName": "ヘッダー名",
       "requestBody": "リクエストボディ変更"
     },
-    "invalidModifyRequestConfig": "ルール「{{ruleId}}」のリクエスト変更には、リクエストヘッダーまたはリクエストボディのいずれかが必要です。"
+    "invalidModifyRequestConfig": "ルール「{{ruleId}}」のリクエスト変更には、リクエストヘッダーまたはリクエストボディのいずれかが必要です。",
+    "ruleSemanticInvalid": "ルール「{{ruleId}}」は無効です：{{reason}}"
   },
   "ruleEditor": {
     "titleNew": "新しいルール",
@@ -206,13 +207,31 @@
       "redirectUrlRequired": "リダイレクト先は空にできません",
       "redirectUrlAbsolute": "リダイレクト先は絶対アドレスにしてください（例：http://127.0.0.1:4317/api/redirect-target.json）",
       "insertScriptCodeRequired": "注入コードは空にできません",
-      "mockStatusCodeRange": "モックのステータスコードは 100～599 の範囲にしてください",
+      "mockStatusCodeRange": "モックのステータスコードは 200 ～ 599 の整数で指定してください",
       "dynamicMockFunctionRequired": "動的モック関数は空にできません",
       "requestBodyContentRequired": "リクエストボディは空にできません",
       "requestBodyFunctionRequired": "リクエストボディ関数は空にできません",
       "patternUrlAbsolute": "完全一致には https://example.com/api/users のような完全な HTTP(S) URL が必要です。空白は URL エンコードしてください。",
       "requestHeaderNameRequired": "リクエストヘッダー名を入力してください",
-      "modifyRequestEmpty": "リクエストヘッダーを追加するか、リクエストボディの変更を有効にしてください"
+      "modifyRequestEmpty": "リクエストヘッダーを追加するか、リクエストボディの変更を有効にしてください",
+      "actionChannelMismatch": "アクションがルールの実行チャネルと一致しません",
+      "duplicateActionType": "同じルールに重複するアクション種別は設定できません",
+      "insertScriptMustBeStandalone": "スクリプト挿入は単独で使用する必要があり、他のアクションと組み合わせできません",
+      "insertScriptMethodInvalid": "スクリプト挿入はページの GET ナビゲーションに一致します。GET を含めるかすべてを選択してください",
+      "patternAsciiOnly": "ネットワーク層（DNR）の一致パターンは ASCII 文字のみ対応しています。非 ASCII 文字は URL エンコードまたは Punycode 変換してください",
+      "bodyMatchChannelInvalid": "ボディ一致はスクリプト挿入を含まないページパッチルールでのみ使用できます",
+      "redirectCaptureGroupOutOfRange": "リダイレクト先が正規表現に存在しないキャプチャグループを参照しています",
+      "injectParamsEmpty": "空でないキーを持つクエリパラメータを 1 つ以上追加してください",
+      "modifyHeadersEmpty": "ヘッダー変更を 1 つ以上追加してください",
+      "headerNameRequired": "ヘッダー名を入力してください",
+      "headerNameInvalid": "ヘッダー名に無効な HTTP トークン文字が含まれています",
+      "headerValueInvalid": "ヘッダー値に改行、NULL 文字、または非 Latin-1 文字は使用できません",
+      "dnrAppendHeaderUnsupported": "ネットワーク層（DNR）でのリクエストヘッダー「追加」は標準の複数値ヘッダーのみ対応です。カスタムヘッダーは「設定」を使用してください",
+      "mockStatusTextInvalid": "モックのステータステキストに改行、NULL 文字、または非 Latin-1 文字は使用できません",
+      "mockDelayInvalid": "モックの遅延は 0 以上の有限数値にしてください",
+      "mockPassthroughRequiresDynamic": "「実際のレスポンスを使用」は動的モックモードでのみ利用できます",
+      "mockSseConfigInvalid": "SSE モックは静的モード・ステータス 200・パススルー無効・有効なイベントが必要で、手動モードではループできません",
+      "delayConfigInvalid": "スロットリングプリセットと遅延・帯域幅の値が無効です。0 以上の有限数値を指定してください"
     },
     "matchTester": {
       "trigger": "一致をテスト",

@@ -6,6 +6,9 @@ import {
   DEFAULT_MOCK_RESPONSE_DELIVERY,
   DEFAULT_MOCK_STATUS,
   DEFAULT_PASSTHROUGH_MOCK_FUNCTION_CODE,
+  HTTP_STATUS_MAX,
+  HTTP_STATUS_MIN,
+  isValidHttpStatusCode,
   MockResponseDelivery,
   MockResponseMode,
   SseEndBehavior,
@@ -265,6 +268,9 @@ export function MockDeliveryControls({ action, onChange }: MockDeliveryControlsP
             <Input
               id={statusCodeId}
               type="number"
+              min={HTTP_STATUS_MIN}
+              max={HTTP_STATUS_MAX}
+              step={1}
               value={action.statusCode}
               onChange={(event) => onChange({ ...action, statusCode: Number(event.target.value) })}
             />
@@ -286,6 +292,11 @@ export function MockDeliveryControls({ action, onChange }: MockDeliveryControlsP
               onChange({
                 ...action,
                 passthrough: checked ? true : undefined,
+                // 开启后状态码输入框会隐藏；若此前输入了非法状态码则回退默认值，避免隐藏字段阻断保存。
+                statusCode:
+                  checked && !isValidHttpStatusCode(action.statusCode)
+                    ? DEFAULT_MOCK_STATUS
+                    : action.statusCode,
                 functionCode: swapDefaultMockFunctionCode(action.functionCode, checked),
               })
             }

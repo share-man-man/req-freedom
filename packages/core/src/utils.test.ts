@@ -7,8 +7,10 @@ import {
   RuleExecutionChannel,
 } from '@req-freedom/shared';
 import {
+  countRegexCaptureGroups,
   escapeRegExp,
   getActionChannel,
+  getMaxRegexCaptureRef,
   hasBodylessMethod,
   hasModifyRequestBody,
   isAbsoluteHttpUrl,
@@ -76,7 +78,7 @@ describe('core utils', () => {
     expect(hasModifyRequestBody([{ type: RuleActionType.ModifyRequest }])).toBe(false);
   });
 
-  it('ruleRequiresRegexCapturing 识别重定向目标中的捕获组引用', () => {
+  it('ruleRequiresRegexCapturing 与捕获组计数忽略转义反斜杠与非捕获分组', () => {
     expect(
       ruleRequiresRegexCapturing({
         actions: [{ type: RuleActionType.Redirect, redirectUrl: 'https://target.test/\\1' }],
@@ -84,8 +86,16 @@ describe('core utils', () => {
     ).toBe(true);
     expect(
       ruleRequiresRegexCapturing({
+        actions: [{ type: RuleActionType.Redirect, redirectUrl: 'https://target.test/\\\\1' }],
+      }),
+    ).toBe(false);
+    expect(
+      ruleRequiresRegexCapturing({
         actions: [{ type: RuleActionType.Redirect, redirectUrl: 'https://target.test/static' }],
       }),
     ).toBe(false);
+    expect(getMaxRegexCaptureRef('https://a.test/\\\\9/\\2/\\1')).toBe(2);
+    expect(countRegexCaptureGroups('^https://(?:a|b)/[(](?<id>\\d+)/\\((.*)\\)/(?<=x)(?!y)$')).toBe(2);
+    expect(countRegexCaptureGroups('^https://(?P<host>[^/]+)/(.*)$')).toBe(2);
   });
 });

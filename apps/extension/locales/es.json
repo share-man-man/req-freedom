@@ -123,7 +123,8 @@
       "headerName": "nombre del encabezado",
       "requestBody": "modificación del cuerpo de solicitud"
     },
-    "invalidModifyRequestConfig": "La acción modify-request de la regla \"{{ruleId}}\" requiere al menos una cabecera o una configuración de cuerpo."
+    "invalidModifyRequestConfig": "La acción modify-request de la regla \"{{ruleId}}\" requiere al menos una cabecera o una configuración de cuerpo.",
+    "ruleSemanticInvalid": "La regla \"{{ruleId}}\" no es válida: {{reason}}"
   },
   "ruleEditor": {
     "titleNew": "Nueva regla",
@@ -206,13 +207,31 @@
       "redirectUrlRequired": "El destino de redirección no puede estar vacío",
       "redirectUrlAbsolute": "El destino debe ser una dirección absoluta, p. ej. http://127.0.0.1:4317/api/redirect-target.json",
       "insertScriptCodeRequired": "El código inyectado no puede estar vacío",
-      "mockStatusCodeRange": "El código de estado simulado debe estar entre 100 y 599",
+      "mockStatusCodeRange": "El código de estado del mock debe ser un entero entre 200 y 599",
       "dynamicMockFunctionRequired": "La función de simulación dinámica no puede estar vacía",
       "requestBodyContentRequired": "El contenido del cuerpo no puede estar vacío",
       "requestBodyFunctionRequired": "La función de cuerpo no puede estar vacía",
       "patternUrlAbsolute": "La coincidencia exacta requiere una URL HTTP(S) completa, como https://example.com/api/users. Codifica los espacios en la URL.",
       "requestHeaderNameRequired": "El nombre de la cabecera no puede estar vacío",
-      "modifyRequestEmpty": "Añade al menos una cabecera de solicitud o activa la modificación del cuerpo"
+      "modifyRequestEmpty": "Añade al menos una cabecera de solicitud o activa la modificación del cuerpo",
+      "actionChannelMismatch": "Las acciones deben coincidir con el canal de ejecución de la regla",
+      "duplicateActionType": "Una regla no puede contener tipos de acción duplicados",
+      "insertScriptMustBeStandalone": "La inserción de scripts debe usarse sola y no puede combinarse con otras acciones",
+      "insertScriptMethodInvalid": "La inserción de scripts coincide con navegaciones GET; incluye GET o selecciona Todos",
+      "patternAsciiOnly": "Los patrones de capa de red (DNR) solo admiten caracteres ASCII; codifica en URL o Punycode los demás",
+      "bodyMatchChannelInvalid": "La coincidencia de cuerpo solo está disponible para reglas de parcheo de página sin inserción de scripts",
+      "redirectCaptureGroupOutOfRange": "El destino de redirección referencia un grupo de captura inexistente en la expresión regular",
+      "injectParamsEmpty": "Agrega al menos un parámetro de consulta con clave no vacía",
+      "modifyHeadersEmpty": "Agrega al menos una modificación de encabezado",
+      "headerNameRequired": "El nombre del encabezado no puede estar vacío",
+      "headerNameInvalid": "El nombre del encabezado contiene caracteres de token HTTP no válidos",
+      "headerValueInvalid": "El valor del encabezado no puede contener saltos de línea, bytes nulos ni caracteres fuera de Latin-1",
+      "dnrAppendHeaderUnsupported": "Agregar encabezados de solicitud en la capa de red (DNR) solo admite encabezados estándar multivalor; usa Establecer para los personalizados",
+      "mockStatusTextInvalid": "El texto de estado del mock no puede contener saltos de línea, bytes nulos ni caracteres fuera de Latin-1",
+      "mockDelayInvalid": "El retraso del mock debe ser un número finito no negativo",
+      "mockPassthroughRequiresDynamic": "\"Usar la respuesta real\" solo está disponible en el modo de mock dinámico",
+      "mockSseConfigInvalid": "Los mocks SSE requieren modo estático, estado 200, sin passthrough, eventos válidos y sin bucle en modo manual",
+      "delayConfigInvalid": "El ajuste de limitación debe ser válido y la latencia/ancho de banda deben ser números finitos no negativos"
     },
     "matchTester": {
       "trigger": "Probar coincidencia",
