@@ -7,9 +7,9 @@ req-freedom/
 ├── apps/
 │   ├── extension/          # 浏览器插件（WXT + React，MV3）
 │   │   ├── entrypoints/
-│   │   │   ├── background.ts            # 同步规则到 declarativeNetRequest、汇总命中日志
-│   │   │   ├── bridge.content.ts        # ISOLATED world，读 storage 并推送规则
-│   │   │   ├── interceptor.content.ts   # MAIN world，fetch/XHR 补丁（Mock、网络限速、改请求体）
+│   │   │   ├── background/              # 同步规则到 declarativeNetRequest、汇总命中日志
+│   │   │   ├── bridge.content/          # ISOLATED world，读 storage 并推送规则
+│   │   │   ├── interceptor.content/     # MAIN world，fetch/XHR 补丁（Mock、网络限速、改请求体）
 │   │   │   ├── popup/                   # 快速启停薄入口
 │   │   │   └── options/                 # 规则管理薄入口
 │   │   ├── runtime/                     # 扩展运行时（dnr / interceptor / background）
@@ -33,7 +33,7 @@ req-freedom/
                             │              │ storage.onChanged
                  onChanged  │              ▼
                             │      ┌────────────────────┐
-                            ▼      │ bridge.content.ts  │ (ISOLATED)
+                            ▼      │ bridge.content     │ (ISOLATED)
                   ┌──────────────┐ └────────┬───────────┘
                   │ background   │          │ MessagePort
                   └──────┬───────┘          ▼
