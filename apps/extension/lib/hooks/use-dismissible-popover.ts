@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
+/** 挂载在 `document.body` 的 Radix Portal 弹层容器选择器，用于避免气泡内点击 Select 等下拉项误触发外部关闭。 */
+const RADIX_PORTAL_CONTENT_SELECTOR =
+  '[data-radix-popper-content-wrapper], [data-radix-select-viewport]';
+
 /** 浮层相对视口的 fixed 定位坐标（右对齐于触发器下方）。 */
 interface PopoverFixedPosition {
   /** 浮层顶边距视口顶部的距离（px）。 */
@@ -28,6 +32,8 @@ interface UseDismissiblePopoverResult {
   contentRef: RefObject<HTMLDivElement | null>;
   /** Portal 模式下浮层的 fixed 坐标；未展开或非 Portal 模式时为 null。 */
   position: PopoverFixedPosition | null;
+  /** 幂等展开浮层。 */
+  openPopover: () => void;
   /** 切换浮层展开态。 */
   toggle: () => void;
   /** 显式收起浮层。 */
@@ -58,6 +64,11 @@ export function useDismissiblePopover(
   /** 最新的关闭回调引用，避免回调身份变化导致监听反复重绑。 */
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  /** 幂等展开浮层（重复调用不会反向关闭）。 */
+  const openPopover = useCallback((): void => {
+    setOpen(true);
+  }, []);
 
   /** 收起浮层并触发关闭回调。 */
   const close = useCallback((): void => {
@@ -99,38 +110,52 @@ export function useDismissiblePopover(
       window.addEventListener('scroll', updatePosition, true);
     }
 
-    /** 点击触发器与浮层之外时收起。 */
+    /** 点击触发器、浮层本体及 Radix Portal 子弹层之外时收起。 */
     const onPointerDown = (event: PointerEvent): void => {
       /** 本次点击的目标节点。 */
       const target = event.target as Node;
       if (triggerRef.current?.contains(target) || contentRef.current?.contains(target)) {
         return;
       }
+      /** 目标节点对应的元素（兼容点击落到文本节点的情况）。 */
+      const targetElement = target instanceof Element ? target : target.parentElement;
+      if (targetElement?.closest(RADIX_PORTAL_CONTENT_SELECTOR)) {
+        return;
+      }
       setOpen(false);
     };
 
     /**
-     * 捕获阶段处理 Esc 并阻断冒泡，避免内嵌在 Radix Dialog 中时连同对话框一起关闭。
+     * 在 `window` 捕获阶段处理 Esc 并阻断向下传播，确保早于 Radix Dialog 已注册在 `document`
+     * 上的捕获监听执行，避免收起浮层时连同外层对话框一并关闭；若浮层内另有 Radix Select 等
+     * Portal 菜单展开，则交由该子菜单优先消费本次 Esc。
      * @param event 键盘事件
      */
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        setOpen(false);
+      if (event.key !== 'Escape') {
+        return;
       }
+      /** 浮层内部若存在更高层级的 Radix Portal 弹层，保留本次 Esc 先关闭子弹层。 */
+      const hasNestedPortal = Boolean(document.querySelector(RADIX_PORTAL_CONTENT_SELECTOR));
+      if (hasNestedPortal) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
     };
 
     document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
       if (portal) {
         window.removeEventListener('resize', updatePosition);
         window.removeEventListener('scroll', updatePosition, true);
       }
       document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [offsetY, open, portal]);
 
-  return { open, triggerRef, contentRef, position, toggle, close };
+  return { open, triggerRef, contentRef, position, openPopover, toggle, close };
 }

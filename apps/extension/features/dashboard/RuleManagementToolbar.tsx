@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { FILTER_ALL, RuleExecutionChannel, RuleStatusFilter } from '@req-freedom/shared';
@@ -39,7 +40,10 @@ export function RuleManagementToolbar({
   channelFilter,
   onChannelFilterChange,
 }: RuleManagementToolbarProps) {
+  /** 国际化翻译函数。 */
   const { t } = useTranslation();
+  /** 搜索输入框 DOM ID。 */
+  const searchInputId = `${useId()}-rule-search`;
   /** 记忆化的各枚举展示名映射。 */
   const labels = useLabels();
 
@@ -49,9 +53,11 @@ export function RuleManagementToolbar({
       aria-label={t('dashboard.toolbar.ariaLabel')}
     >
       <div className="flex flex-wrap items-center gap-3">
-        <label className="relative min-w-64 flex-1">
+        <label htmlFor={searchInputId} className="relative min-w-64 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
+            id={searchInputId}
+            name="rule-search"
             value={searchQuery}
             onChange={(event) => onSearchQueryChange(event.target.value)}
             className="pl-9"

@@ -103,18 +103,19 @@ export function HoverHint({
     if (!position) {
       return undefined;
     }
-    /** 按 Esc 收起气泡（仅拦截气泡收起，不关闭外层对话框）。 */
+    /** 在 `window` 捕获阶段按 Esc 收起气泡，早于 Radix Dialog 的 `document` 捕获监听以免误关对话框。 */
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         event.stopPropagation();
         closeHint();
       }
     };
     window.addEventListener('scroll', closeHint, true);
-    document.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
       window.removeEventListener('scroll', closeHint, true);
-      document.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [position]);
 
@@ -127,7 +128,7 @@ export function HoverHint({
         aria-describedby={position ? bubbleId : undefined}
         disabled={disabled}
         className={cn(
-          'relative inline-flex shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'relative inline-flex shrink-0 items-center justify-center rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           className,
         )}
         onClick={onClick}

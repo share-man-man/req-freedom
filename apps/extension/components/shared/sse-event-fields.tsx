@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SseEvent } from '@req-freedom/shared';
 import { DEFAULT_SSE_EVENT_DELAY_MS } from '@req-freedom/shared';
@@ -29,12 +30,16 @@ export function SseEventFields({
   compact = false,
   onChange,
 }: SseEventFieldsProps) {
+  /** 国际化翻译函数。 */
   const { t } = useTranslation();
+  /** 控件 DOM ID 前缀。 */
+  const idPrefix = useId();
   /** 紧凑模式输入框样式。 */
   const inputClassName = compact ? 'h-7 min-w-0 px-2 text-[11px]' : undefined;
   return (
     <div className={`grid gap-1.5 ${compact ? 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5.5rem]' : 'grid-cols-2'}`}>
       <Input
+        id={`${idPrefix}-event`}
         value={value.event ?? ''}
         aria-label={t('ruleEditor.mockActionEditor.sseEventName')}
         placeholder={t('ruleEditor.mockActionEditor.sseEventName')}
@@ -43,6 +48,7 @@ export function SseEventFields({
         onChange={(event) => onChange({ event: event.target.value || undefined })}
       />
       <Input
+        id={`${idPrefix}-id`}
         value={value.id ?? ''}
         aria-label={t('ruleEditor.mockActionEditor.sseEventId')}
         placeholder={t('ruleEditor.mockActionEditor.sseEventId')}
@@ -51,6 +57,7 @@ export function SseEventFields({
         onChange={(event) => onChange({ id: event.target.value || undefined })}
       />
       <Input
+        id={`${idPrefix}-retry`}
         type="number"
         min={0}
         value={value.retryMs ?? ''}
@@ -64,6 +71,7 @@ export function SseEventFields({
       />
       {showDelay && (
         <Input
+          id={`${idPrefix}-delay`}
           type="number"
           min={0}
           value={value.delayMs ?? ''}

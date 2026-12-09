@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Input } from '@/components/ui/input';
 
@@ -15,7 +15,10 @@ interface GroupNameInputProps {
  * @param props 当前名称与提交回调
  */
 export function GroupNameInput({ value, onCommit }: GroupNameInputProps) {
+  /** 国际化翻译函数。 */
   const { t } = useTranslation();
+  /** 分组名称输入框 DOM ID。 */
+  const inputId = `${useId()}-group-name`;
   /** 输入框内的草稿文本。 */
   const [text, setText] = useState(value);
 
@@ -37,6 +40,9 @@ export function GroupNameInput({ value, onCommit }: GroupNameInputProps) {
 
   return (
     <Input
+      id={inputId}
+      name="group-name"
+      aria-label={t('app.groupNamePlaceholder')}
       value={text}
       onChange={(event) => setText(event.target.value)}
       onBlur={commit}

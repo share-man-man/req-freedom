@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
 /** FileDropZone 组件属性。 */
@@ -32,6 +32,8 @@ export function FileDropZone({
   onFileSelect,
   className,
 }: FileDropZoneProps) {
+  /** 隐藏文件输入框 DOM ID。 */
+  const fileInputId = `${useId()}-file`;
   /** 隐藏的文件输入元素引用。 */
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** 拖拽中的文件是否正悬停在区域上方。 */
@@ -67,8 +69,10 @@ export function FileDropZone({
   return (
     <>
       <input
+        id={fileInputId}
         ref={fileInputRef}
         type="file"
+        aria-label={title}
         accept={accept}
         className="hidden"
         onChange={handleFileChange}
