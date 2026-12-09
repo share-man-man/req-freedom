@@ -1,7 +1,14 @@
+import { useId } from 'react';
 import { ChevronLeft, ListFilter, RotateCcw, ScrollText, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { RuleGroup } from '@req-freedom/shared';
-import { FILTER_ALL, LoadStatus, RuleActionType, RuleHitOutcome } from '@req-freedom/shared';
+import type { RuleGroup, RuleHitAction } from '@req-freedom/shared';
+import {
+  DNR_ALL_ACTION_TYPES,
+  FILTER_ALL,
+  LoadStatus,
+  RuleActionType,
+  RuleHitOutcome,
+} from '@req-freedom/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -15,6 +22,12 @@ import { useLabels } from '@/lib/labels';
 import { EMPTY_HIT_LOG_FILTER } from '@/lib/rule-hit-view';
 import { HitRow, LOG_ROW_GRID } from './HitRow';
 import { useRequestLog } from './useRequestLog';
+
+/** 请求日志动作筛选下拉包含的全部 10 种动作（6 种 DNR 原生动作 + 4 种页面补丁动作）。 */
+const ALL_RULE_HIT_ACTIONS: readonly RuleHitAction[] = [
+  ...DNR_ALL_ACTION_TYPES,
+  ...Object.values(RuleActionType),
+];
 
 /** RequestLogPanel 组件属性。 */
 interface RequestLogPanelProps {
@@ -61,7 +74,10 @@ export default function RequestLogPanel({
   onBack,
   onJumpToRule,
 }: RequestLogPanelProps) {
+  /** 国际化翻译与语言实例。 */
   const { t, i18n } = useTranslation();
+  /** 关键字搜索框 DOM ID。 */
+  const searchInputId = `${useId()}-request-log-search`;
   /** 记忆化的各枚举展示名映射。 */
   const labels = useLabels();
   /** 请求日志的数据状态、筛选派生与操作方法。 */
@@ -113,9 +129,11 @@ export default function RequestLogPanel({
               ))}
             </SelectContent>
           </Select>
-          <label className="relative min-w-56 flex-1">
+          <label htmlFor={searchInputId} className="relative min-w-56 flex-1">
             <ListFilter className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
+              id={searchInputId}
+              name="request-log-search"
               value={filter.keyword}
               onChange={(event) =>
                 setFilter((previous) => ({ ...previous, keyword: event.target.value }))
@@ -130,7 +148,7 @@ export default function RequestLogPanel({
             onValueChange={(value) =>
               setFilter((previous) => ({
                 ...previous,
-                action: value === FILTER_ALL ? null : (value as RuleActionType),
+                action: value === FILTER_ALL ? null : (value as RuleHitAction),
               }))
             }
           >
@@ -139,7 +157,7 @@ export default function RequestLogPanel({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={FILTER_ALL}>{t('requestLog.actionAll')}</SelectItem>
-              {Object.values(RuleActionType).map((action) => (
+              {ALL_RULE_HIT_ACTIONS.map((action) => (
                 <SelectItem key={action} value={action}>
                   {labels.RULE_ACTION_TYPE_LABELS[action]}
                 </SelectItem>

@@ -24,6 +24,8 @@ interface RuleImportModalProps {
   configInitialContent: string;
   /** HAR 批量导入可选的现有分组。 */
   groups: GroupOption[];
+  /** cURL 导入为 DNR 规则时预分配的全局唯一 `dnr.id`。 */
+  nextDnrId: number;
   /** 切换当前导入 Tab 的回调。 */
   onTabChange: (tab: RuleImportTab) => void;
   /** 关闭弹窗的回调。 */
@@ -45,6 +47,7 @@ export function RuleImportModal({
   curlOnly,
   configInitialContent,
   groups,
+  nextDnrId,
   onTabChange,
   onClose,
   onImportConfig,
@@ -93,7 +96,11 @@ export function RuleImportModal({
           />
         )}
         {activeTab === RuleImportTab.Curl && (
-          <CurlImportDialog onCancel={onClose} onContinue={onContinueCurl} />
+          <CurlImportDialog
+            nextDnrId={nextDnrId}
+            onCancel={onClose}
+            onContinue={onContinueCurl}
+          />
         )}
         {activeTab === RuleImportTab.Har && (
           <HarImportDialog groups={groups} onCancel={onClose} onCommit={onCommitHar} />

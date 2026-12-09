@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -46,7 +46,10 @@ export default function KeyValueEditor({
   renderRowExtra,
   footer,
 }: KeyValueEditorProps) {
+  /** 国际化翻译函数。 */
   const { t } = useTranslation();
+  /** 控件 DOM ID 前缀。 */
+  const idPrefix = useId();
   /** 编辑中的行列表（允许键暂时为空，提交时过滤）。 */
   const [rows, setRows] = useState<KeyValueRow[]>(() =>
     Object.entries(initialValue ?? {}).map(([key, value]) => ({ key, value })),
@@ -100,12 +103,16 @@ export default function KeyValueEditor({
           <div className="w-full space-y-1.5" key={index}>
             <div className="flex w-full gap-2">
               <Input
+                id={`${idPrefix}-key-${index}`}
+                aria-label={resolvedKeyPlaceholder}
                 className="h-8 flex-1"
                 placeholder={resolvedKeyPlaceholder}
                 value={row.key}
                 onChange={(event) => handleRowChange(index, { key: event.target.value })}
               />
               <Input
+                id={`${idPrefix}-value-${index}`}
+                aria-label={resolvedValuePlaceholder}
                 className="h-8 flex-1"
                 placeholder={resolvedValuePlaceholder}
                 value={row.value}

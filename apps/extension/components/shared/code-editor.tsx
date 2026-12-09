@@ -28,14 +28,16 @@ export type CodeEditorLanguage = 'json' | 'javascript' | 'css' | 'text';
 interface CodeEditorProps {
   /** 受控的编辑器内容。 */
   value: string;
-  /** 内容变更回调。 */
-  onChange: (value: string) => void;
+  /** 内容变更回调；只读模式下可省略。 */
+  onChange?: (value: string) => void;
   /** 用于语法高亮与格式化的代码语言。 */
   language: CodeEditorLanguage;
   /** 空内容时显示的提示文字。 */
   placeholder?: string;
-  /** 是否禁止编辑与格式化。 */
+  /** 是否禁止编辑与格式化（应用禁用态置灰样式）。 */
   disabled?: boolean;
+  /** 是否以只读模式展示（禁止编辑并隐藏格式化按钮，保持正常对比度，适用于 JSON 预览）。 */
+  readOnly?: boolean;
   /** 附加到编辑器容器的样式类。 */
   className?: string;
   /** 编辑器的无障碍标签。 */
@@ -149,12 +151,15 @@ export function CodeEditor({
   language,
   placeholder,
   disabled = false,
+  readOnly = false,
   className,
   ariaLabel,
   headerStart,
   headerEnd,
 }: CodeEditorProps) {
   const { t } = useTranslation();
+  /** 是否禁止文档编辑（禁用态或只读态均不可修改）。 */
+  const isNonEditable = disabled || readOnly;
   /** 当前语言下各代码语言的展示名。 */
   const languageLabels = useLabels().CODE_EDITOR_LANGUAGE_LABELS;
   /** CodeMirror 挂载节点。 */
@@ -185,8 +190,8 @@ export function CodeEditor({
         ...CODE_EDITOR_BASE_EXTENSIONS,
         CODE_EDITOR_THEME,
         CODE_EDITOR_LANGUAGE_COMPARTMENT.of([]),
-        EditorState.readOnly.of(disabled),
-        EditorView.editable.of(!disabled),
+        EditorState.readOnly.of(isNonEditable),
+        EditorView.editable.of(!isNonEditable),
         EditorView.contentAttributes.of({ 'aria-label': ariaLabel ?? t('codeEditor.ariaLabel', { language: languageLabels[language] }) }),
         ...(placeholder ? [editorPlaceholder(placeholder)] : []),
         EditorView.updateListener.of((update) => {
@@ -196,7 +201,7 @@ export function CodeEditor({
           /** 更新后的编辑器内容。 */
           const nextValue = update.state.doc.toString();
           if (nextValue !== valueRef.current) {
-            onChangeRef.current(nextValue);
+            onChangeRef.current?.(nextValue);
           }
         }),
       ],
@@ -217,7 +222,7 @@ export function CodeEditor({
       view.destroy();
       viewRef.current = null;
     };
-  }, [ariaLabel, disabled, language, placeholder]);
+  }, [ariaLabel, isNonEditable, language, placeholder]);
 
   useEffect(() => {
     /** 当前编辑器视图。 */
@@ -234,7 +239,7 @@ export function CodeEditor({
   function handleFormat() {
     /** 当前编辑器视图。 */
     const view = viewRef.current;
-    if (!view || disabled) {
+    if (!view || isNonEditable) {
       return;
     }
     setFormatError(null);
@@ -269,8 +274,8 @@ export function CodeEditor({
         {/* 头部右上角：自定义内容（如动态变量提示）在前，格式化按钮在后 */}
         <div className="flex items-center gap-1">
           {headerEnd}
-          {/* 纯文本无可格式化的语法结构，隐藏格式化按钮 */}
-          {language !== 'text' && (
+          {/* 纯文本无可格式化的语法结构，只读预览无需修改操作，均隐藏格式化按钮 */}
+          {language !== 'text' && !readOnly && (
             <button
               type="button"
               className="rounded px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50"

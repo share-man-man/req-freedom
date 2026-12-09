@@ -1,5 +1,6 @@
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { RuleAction } from '@req-freedom/shared';
+import type { PagePatchAction } from '@req-freedom/shared';
 import {
   kilobitsPerSecondToKilobytesPerSecond,
   kilobytesPerSecondToKilobitsPerSecond,
@@ -22,9 +23,9 @@ import { useLabels } from '@/lib/labels';
 /** DelayActionEditor 组件属性。 */
 interface DelayActionEditorProps {
   /** 当前网络限速动作配置。 */
-  action: Extract<RuleAction, { type: RuleActionType.Delay }>;
+  action: Extract<PagePatchAction, { type: RuleActionType.Delay }>;
   /** 动作变更回调。 */
-  onChange: (action: RuleAction) => void;
+  onChange: (action: PagePatchAction) => void;
 }
 
 /**
@@ -32,7 +33,18 @@ interface DelayActionEditorProps {
  * @param props 限速动作配置与变更回调
  */
 export function DelayActionEditor({ action, onChange }: DelayActionEditorProps) {
+  /** 国际化翻译函数。 */
   const { t } = useTranslation();
+  /** 控件 DOM ID 前缀。 */
+  const idPrefix = useId();
+  /** 预设下拉 DOM ID。 */
+  const presetId = `${idPrefix}-preset`;
+  /** 延迟输入框 DOM ID。 */
+  const latencyId = `${idPrefix}-latency`;
+  /** 下行带宽输入框 DOM ID。 */
+  const downloadId = `${idPrefix}-download`;
+  /** 上行带宽输入框 DOM ID。 */
+  const uploadId = `${idPrefix}-upload`;
   /** 各枚举展示名映射。 */
   const labels = useLabels();
 
@@ -66,11 +78,11 @@ export function DelayActionEditor({ action, onChange }: DelayActionEditorProps) 
   return (
     <div className="grid grid-cols-2 gap-3">
       <div className="space-y-1">
-        <Label className="text-xs text-muted-foreground">
+        <Label htmlFor={presetId} className="text-xs text-muted-foreground">
           {t('ruleEditor.delayActionEditor.preset')}
         </Label>
         <Select value={action.throttlePreset} onValueChange={changePreset}>
-          <SelectTrigger>
+          <SelectTrigger id={presetId}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -83,10 +95,11 @@ export function DelayActionEditor({ action, onChange }: DelayActionEditorProps) 
         </Select>
       </div>
       <div className="space-y-1">
-        <Label className="text-xs text-muted-foreground">
+        <Label htmlFor={latencyId} className="text-xs text-muted-foreground">
           {t('ruleEditor.delayActionEditor.latency')}
         </Label>
         <Input
+          id={latencyId}
           type="number"
           min={0}
           value={action.latencyMs}
@@ -94,10 +107,11 @@ export function DelayActionEditor({ action, onChange }: DelayActionEditorProps) 
         />
       </div>
       <div className="space-y-1">
-        <Label className="text-xs text-muted-foreground">
+        <Label htmlFor={downloadId} className="text-xs text-muted-foreground">
           {t('ruleEditor.delayActionEditor.download', { unit: NETWORK_SPEED_DISPLAY_UNIT })}
         </Label>
         <Input
+          id={downloadId}
           type="number"
           min={0}
           step="0.1"
@@ -108,10 +122,11 @@ export function DelayActionEditor({ action, onChange }: DelayActionEditorProps) 
         />
       </div>
       <div className="space-y-1">
-        <Label className="text-xs text-muted-foreground">
+        <Label htmlFor={uploadId} className="text-xs text-muted-foreground">
           {t('ruleEditor.delayActionEditor.upload', { unit: NETWORK_SPEED_DISPLAY_UNIT })}
         </Label>
         <Input
+          id={uploadId}
           type="number"
           min={0}
           step="0.1"

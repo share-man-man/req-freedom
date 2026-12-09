@@ -1,16 +1,18 @@
+import { useId } from 'react';
 import { AlertTriangle, Check, ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { RuleImportCandidate } from '@req-freedom/core';
-import type { Rule } from '@req-freedom/shared';
+import type { PagePatchRule, Rule } from '@req-freedom/shared';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { summarizeRule } from '@/lib/rule-summary';
 import type { ValidationError } from '@/lib/rule-validation';
 import RuleEditor from '@/features/rule-editor/RuleEditor';
 
 /** HAR 批量候选的 UI 状态。 */
 export interface BatchCandidateState {
-  /** core 生成的候选元数据。 */
-  candidate: RuleImportCandidate;
+  /** core 生成的候选元数据（HAR 批量导入产出 `PagePatchRule`）。 */
+  candidate: RuleImportCandidate<PagePatchRule>;
   /** 是否导入。 */
   selected: boolean;
   /** 当前编辑中的规则草稿。 */
@@ -47,7 +49,12 @@ export function HarCandidateItem({
   onToggleExpanded,
   onRuleChange,
 }: HarCandidateItemProps) {
+  /** 国际化翻译函数。 */
   const { t } = useTranslation();
+  /** 候选规则名称输入框 DOM ID。 */
+  const nameInputId = `${useId()}-candidate-name`;
+  /** 通道安全的折叠头展示摘要，避免直接读取混合字段。 */
+  const summary = summarizeRule(t, item.rule);
 
   return (
     <div
@@ -75,11 +82,14 @@ export function HarCandidateItem({
             className={`size-4 shrink-0 transition-transform ${expanded ? '' : '-rotate-90'}`}
           />
           <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
-            {item.rule.methods[0]}
+            {summary.methodsCompactLabel}
           </span>
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.rule.name}</span>
-          <span className="max-w-72 truncate font-mono text-xs text-muted-foreground">
-            {item.rule.pattern}
+          <span
+            className="max-w-72 truncate font-mono text-xs text-muted-foreground"
+            title={summary.patternTitle}
+          >
+            {summary.patternText}
           </span>
           {(item.error || item.candidate.warnings.length > 0) && (
             <AlertTriangle
@@ -91,8 +101,9 @@ export function HarCandidateItem({
       {expanded && (
         <div className="border-t border-border">
           <div className="space-y-2 border-b border-border px-4 py-4">
-            <Label>{t('ruleEditor.name')}</Label>
+            <Label htmlFor={nameInputId}>{t('ruleEditor.name')}</Label>
             <Input
+              id={nameInputId}
               value={item.rule.name}
               aria-invalid={item.error?.field === 'name'}
               onChange={(event) => onRuleChange({ ...item.rule, name: event.target.value })}

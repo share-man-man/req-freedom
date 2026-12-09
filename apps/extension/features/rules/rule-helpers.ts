@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import type { Rule, RuleGroup } from '@req-freedom/shared';
 import { FILTER_ALL, RuleExecutionChannel, RuleStatusFilter } from '@req-freedom/shared';
 import { createRuleGroup, duplicateRule } from '@/lib/factories';
+import { getRuleSearchTokens } from '@/lib/rule-summary';
 
 /**
  * 无分组时新建规则用的「默认分组」占位 ID。
@@ -54,12 +55,13 @@ export function filterVisibleGroups(
     const matchingRules = group.rules.filter((rule) => {
       /** 规则通道是否命中筛选条件。 */
       const matchesChannel = channelFilter === FILTER_ALL || rule.channel === channelFilter;
-      /** 搜索词是否命中规则名称或匹配内容。 */
+      /** 搜索词是否命中规则名称、DNR ID、URL/域名/Header 等通道感知检索片段。 */
       const matchesRuleSearch =
         matchesGroupName ||
         !normalizedQuery ||
-        rule.name.toLocaleLowerCase().includes(normalizedQuery) ||
-        rule.pattern.toLocaleLowerCase().includes(normalizedQuery);
+        getRuleSearchTokens(rule).some((token) =>
+          token.toLocaleLowerCase().includes(normalizedQuery),
+        );
       return matchesChannel && matchesRuleSearch;
     });
     /** 空分组在无搜索、无通道筛选时保留；有筛选时仅展示含命中规则的分组。 */
@@ -141,8 +143,8 @@ export function duplicateRuleInGroups(
   if (!sourceRule) {
     return null;
   }
-  /** 换了新 ID 与副本名的规则拷贝。 */
-  const copy = duplicateRule(t, sourceRule);
+  /** 换了新 UUID、副本名与全局唯一 DNR ID 的规则拷贝。 */
+  const copy = duplicateRule(t, sourceRule, groups);
   return {
     ownerGroupId: owner.id,
     nextGroups: groups.map((group) =>

@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { FolderPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Input } from '@/components/ui/input';
@@ -48,15 +49,24 @@ export function HarTargetGroupCard({
 }: HarTargetGroupCardProps) {
   /** 国际化翻译函数。 */
   const { t } = useTranslation();
+  /** 控件 DOM ID 前缀。 */
+  const idPrefix = useId();
+  /** 目标分组下拉 DOM ID。 */
+  const groupSelectId = `${idPrefix}-group`;
+  /** 新建分组名称输入框 DOM ID。 */
+  const groupNameInputId = `${idPrefix}-group-name`;
+  /** 立即启用复选框 DOM ID。 */
+  const enableCheckboxId = `${idPrefix}-enable-immediately`;
   /** 是否选择了新建分组模式。 */
   const isNewGroup = targetGroupId === HAR_IMPORT_NEW_GROUP;
 
   return (
     <div className="grid grid-cols-2 gap-4 rounded-lg border border-border p-4">
       <div className="space-y-2">
-        <Label>{t('ruleImport.har.group')}</Label>
+        <Label htmlFor={groupSelectId}>{t('ruleImport.har.group')}</Label>
         <Select value={targetGroupId} onValueChange={onTargetGroupChange}>
           <SelectTrigger
+            id={groupSelectId}
             className={
               isNewGroup ? 'border-primary/40 bg-primary/5 text-primary' : undefined
             }
@@ -92,15 +102,17 @@ export function HarTargetGroupCard({
         </Select>
       </div>
       <div className="space-y-2">
-        <Label>{t('ruleImport.har.groupName')}</Label>
+        <Label htmlFor={groupNameInputId}>{t('ruleImport.har.groupName')}</Label>
         <Input
+          id={groupNameInputId}
           value={newGroupName}
           disabled={!isNewGroup}
           onChange={(event) => onNewGroupNameChange(event.target.value)}
         />
       </div>
-      <label className="col-span-2 flex items-center gap-2 text-sm">
+      <label htmlFor={enableCheckboxId} className="col-span-2 flex items-center gap-2 text-sm">
         <input
+          id={enableCheckboxId}
           type="checkbox"
           checked={enableImmediately}
           onChange={(event) => onEnableImmediatelyChange(event.target.checked)}

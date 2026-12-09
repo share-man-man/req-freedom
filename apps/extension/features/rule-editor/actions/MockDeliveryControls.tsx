@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { MockResponseAction, RuleAction } from '@req-freedom/shared';
+import type { MockResponseAction, PagePatchAction } from '@req-freedom/shared';
 import {
   DEFAULT_DYNAMIC_MOCK_FUNCTION_CODE,
   DEFAULT_MOCK_RESPONSE_DELIVERY,
@@ -32,7 +32,7 @@ interface MockDeliveryControlsProps {
   /** 当前返回值 Mock 动作配置。 */
   action: MockResponseAction;
   /** 动作变更回调。 */
-  onChange: (action: RuleAction) => void;
+  onChange: (action: PagePatchAction) => void;
 }
 
 /**

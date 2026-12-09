@@ -1,17 +1,15 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { CheckCircle2, FlaskConical, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { matchUrl } from '@req-freedom/core';
-import type { Rule } from '@req-freedom/shared';
-import { MatchType, RuleExecutionChannel } from '@req-freedom/shared';
+import type { PagePatchRule } from '@req-freedom/shared';
+import { MatchType } from '@req-freedom/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useDismissiblePopover } from '@/lib/hooks/use-dismissible-popover';
-import { toDnrCondition } from '@/runtime/dnr/dnr';
-import { matchDnrCondition } from '@/runtime/dnr/dnr-match';
-import { describeEffect, getActionGroups } from './describe-action';
+import { describeEffect } from './describe-action';
 
-/** 一次规则命中测试的结果。 */
+/** 一次页面补丁规则命中测试的结果。 */
 interface TestResult {
   /** 测试的 URL 是否命中该规则。 */
   matched: boolean;
@@ -19,32 +17,16 @@ interface TestResult {
   effect: string;
 }
 
-/** MatchTester 组件属性。 */
+/** `MatchTester` 组件属性。 */
 interface MatchTesterProps {
-  /** 当前规则草稿，用于命中判断与效果预览。 */
-  draft: Rule;
-}
-
-/**
- * 按规则所在通道判断测试 URL 是否命中。
- *
- * 两条通道的匹配语义并不相同，必须分别求值：DNR 通道由网络层执行编译后的 condition
- * （子串匹配、大小写不敏感、`*` 与 `^` 有特殊含义），页面补丁通道走 `core.matchUrl`
- * （通配模式首尾锚定、大小写敏感）。用单一匹配器预览会对通配规则给出与实际相反的答案。
- * @param rule 规则草稿
- * @param url 待测试的 URL
- * @returns 该通道下是否命中
- */
-function matchRuleUrl(rule: Rule, url: string): boolean {
-  return rule.channel === RuleExecutionChannel.Dnr
-    ? matchDnrCondition(toDnrCondition(rule), { url })
-    : matchUrl(url, rule.matchType, rule.pattern);
+  /** 当前页面补丁规则草稿，用于命中判断与效果预览。 */
+  draft: PagePatchRule;
 }
 
 /**
  * 根据 pattern 猜一个默认测试 URL 预填到测试框，并补全协议头。
  *
- * 只有正则匹配才需要剥离元字符（此时 . * 等是语法而非字面量）；
+ * 只有正则匹配才需要剥离元字符（此时 `.` `*` 等是语法而非字面量）；
  * 包含 / 相等 / 通配下这些字符是字面量，必须原样保留，否则预填 URL 反而不命中。
  * @param pattern 规则的匹配模式
  * @param matchType 匹配方式
@@ -64,11 +46,15 @@ function guessTestUrl(pattern: string, matchType: MatchType): string {
 }
 
 /**
- * 命中测试：匹配内容右侧的「测试」按钮，点开后弹出气泡，气泡内输入测试路径并执行命中判断。
+ * 页面补丁命中测试：匹配内容右侧的「测试」按钮，点开后弹出气泡，按 `core.matchUrl` 语义判定命中。
  * @param props 命中测试参数
+ * @returns 命中测试触发按钮与气泡元素
  */
 export function MatchTester({ draft }: MatchTesterProps) {
+  /** 国际化翻译函数。 */
   const { t } = useTranslation();
+  /** 测试 URL 输入框 DOM ID。 */
+  const testUrlInputId = `${useId()}-match-test-url`;
   /** 气泡展开状态、容器引用与切换方法（内置外部点击与捕获阶段 Esc 收起）。 */
   const { open, triggerRef, toggle } = useDismissiblePopover();
   /** 测试输入的 URL（首次按当前匹配模式预填）。 */
@@ -76,16 +62,15 @@ export function MatchTester({ draft }: MatchTesterProps) {
   /** 最近一次测试结果；null 表示尚未测试。 */
   const [result, setResult] = useState<TestResult | null>(null);
 
-  /** 用当前草稿对测试 URL 做命中判断并生成效果预览。 */
+  /** 用当前页面补丁草稿对测试 URL 做命中判断并生成效果预览。 */
   const handleTest = (): void => {
-    /** 测试 URL 是否命中草稿的匹配条件（按草稿所在通道的语义判定）。 */
-    const matched = matchRuleUrl(draft, testUrl);
+    /** 测试 URL 是否命中页面补丁的 URL 匹配条件。 */
+    const matched = matchUrl(testUrl, draft.matchType, draft.pattern);
     setResult({ matched, effect: matched ? describeEffect(t, draft) : '' });
   };
 
-  /** 当前判定采用的通道名称，复用工作台页签标题，避免为此单独引入文案。 */
-  const channelTitle =
-    getActionGroups(t).find((group) => group.channel === draft.channel)?.title ?? '';
+  /** 页面补丁通道名称。 */
+  const channelTitle = t('ruleEditor.actionGroup.pagePatch.title');
 
   return (
     <div ref={triggerRef} className="relative shrink-0">
@@ -101,13 +86,15 @@ export function MatchTester({ draft }: MatchTesterProps) {
       </Button>
       {open && (
         <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-md">
-          {/* 标明判定采用的通道语义：同一模式在两条通道下的命中范围并不相同 */}
           <div className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>{t('ruleEditor.matchTester.trigger')}</span>
             <span className="rounded bg-muted px-1.5 py-0.5 font-medium">{channelTitle}</span>
           </div>
           <div className="flex items-center gap-2">
             <Input
+              id={testUrlInputId}
+              name="match-test-url"
+              aria-label={t('ruleEditor.matchTester.placeholder')}
               autoFocus
               className="h-8 flex-1 font-mono text-xs"
               placeholder={t('ruleEditor.matchTester.placeholder')}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { FileJson, Terminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { normalizeRuleDraft, parseHarRules } from '@req-freedom/core';
@@ -18,6 +18,45 @@ import { HAR_IMPORT_NEW_GROUP, HarTargetGroupCard } from './HarTargetGroupCard';
 
 /** HAR 批量导入允许的文件扩展名。 */
 const HAR_IMPORT_ACCEPT = '.har,application/json';
+
+/**
+ * 深度比较两份可序列化规则值是否等价（忽略键序与值为 `undefined` 的属性，严格区分 `""` / `[]` 与缺失）。
+ * @param left 左侧值
+ * @param right 右侧值
+ * @returns 结构与值完全等价时返回 true
+ */
+function areJsonValuesEqual(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) {
+    return true;
+  }
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') {
+    return false;
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+      return false;
+    }
+    return left.every((item, index) => areJsonValuesEqual(item, right[index]));
+  }
+  /** 左侧对象的键值对记录。 */
+  const leftRecord = left as Record<string, unknown>;
+  /** 右侧对象的键值对记录。 */
+  const rightRecord = right as Record<string, unknown>;
+  /** 左侧对象中非 `undefined` 的键列表。 */
+  const leftKeys = Object.keys(leftRecord).filter((key) => leftRecord[key] !== undefined);
+  /** 右侧对象中非 `undefined` 的键数量。 */
+  const rightKeyCount = Object.keys(rightRecord).filter(
+    (key) => rightRecord[key] !== undefined,
+  ).length;
+  if (leftKeys.length !== rightKeyCount) {
+    return false;
+  }
+  return leftKeys.every(
+    (key) =>
+      Object.prototype.hasOwnProperty.call(rightRecord, key) &&
+      areJsonValuesEqual(leftRecord[key], rightRecord[key]),
+  );
+}
 
 /** HAR 批量保存参数。 */
 export interface HarImportCommit {
@@ -124,17 +163,49 @@ export function HarImportDialog({ groups, onCancel, onCommit }: HarImportDialogP
   };
 
   /**
-   * 更新指定候选。
+   * 切换指定候选的勾选状态；取消勾选时顺带清除其过期校验错误。
    * @param id 候选规则 ID
-   * @param patch 状态增量
    */
-  const updateItem = (id: string, patch: Partial<BatchCandidateState>): void => {
+  const handleToggleSelected = useCallback((id: string): void => {
     setItems((previous) =>
-      previous.map((item) =>
-        item.rule.id === id ? { ...item, ...patch, error: patch.error ?? null } : item,
-      ),
+      previous.map((item) => {
+        if (item.rule.id !== id) {
+          return item;
+        }
+        /** 切换后的勾选态。 */
+        const nextSelected = !item.selected;
+        return {
+          ...item,
+          selected: nextSelected,
+          error: nextSelected ? item.error : null,
+        };
+      }),
     );
-  };
+  }, []);
+
+  /**
+   * 稳定引用的候选规则更新回调；仅当规则内容实际变化时替换条目并清除过期错误，
+   * 避免嵌入编辑器挂载/同步触发无限重渲染或在展开失败项时瞬间抹掉 `item.error`。
+   * @param nextRule 编辑器或名称输入框回传的最新规则草稿
+   */
+  const handleRuleChange = useCallback((nextRule: Rule): void => {
+    setItems((previous) => {
+      /** 目标候选项在列表中的位置。 */
+      const index = previous.findIndex((item) => item.rule.id === nextRule.id);
+      if (index < 0) {
+        return previous;
+      }
+      /** 更新前的候选项状态。 */
+      const current = previous[index];
+      if (!current || areJsonValuesEqual(current.rule, nextRule)) {
+        return previous;
+      }
+      /** 仅替换发生实质变更的候选项的新数组。 */
+      const next = [...previous];
+      next[index] = { ...current, rule: nextRule, error: null };
+      return next;
+    });
+  }, []);
 
   /**
    * 校验全部选中规则并一次性提交。
@@ -283,11 +354,11 @@ export function HarImportDialog({ groups, onCancel, onCommit }: HarImportDialogP
                   item={item}
                   expanded={expandedId === item.rule.id}
                   targetGroupId={targetGroupId}
-                  onToggleSelected={() => updateItem(item.rule.id, { selected: !item.selected })}
+                  onToggleSelected={() => handleToggleSelected(item.rule.id)}
                   onToggleExpanded={() =>
                     setExpandedId(expandedId === item.rule.id ? null : item.rule.id)
                   }
-                  onRuleChange={(rule) => updateItem(item.rule.id, { rule })}
+                  onRuleChange={handleRuleChange}
                 />
               ))}
             </div>

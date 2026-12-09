@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
+  allocateNextDnrRuleId,
   createConfigurationExport,
   EMPTY_CONFIGURATION_HISTORY_STATUS,
   type ConfigurationHistoryStatus,
@@ -12,7 +14,9 @@ import {
   RuleExecutionChannel,
   RuleImportTab,
   RuleStatusFilter,
+  isDnrRule,
 } from '@req-freedom/shared';
+import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { useConfigPersistence } from '@/lib/hooks/use-config-persistence';
 import { useSetToggle } from '@/lib/hooks/use-set-toggle';
@@ -23,7 +27,12 @@ import {
   undoConfiguration,
   watchConfigurationHistory,
 } from '@/lib/configuration-history';
-import { createRuleGroup, createSampleRule, instantiateRuleTemplate } from '@/lib/factories';
+import {
+  createRuleGroup,
+  createSampleRule,
+  ensureUniqueDnrRuleId,
+  instantiateRuleTemplate,
+} from '@/lib/factories';
 import { fetchHitTabSummaries, sumHitRecords } from '@/lib/clients/rule-hit-client';
 import {
   getDnrIssues,
@@ -64,6 +73,14 @@ interface RuleDialogState {
   isNew: boolean;
 }
 
+/** 规则编辑弹窗当前的布局状态（由 `RuleEditor` 通过 `onLayoutChange` 同步）。 */
+interface RuleEditorLayoutState {
+  /** 当前展示的执行通道。 */
+  channel: RuleExecutionChannel;
+  /** 是否开启桌面宽屏分栏 JSON 预览。 */
+  splitPreview: boolean;
+}
+
 /**
  * Options 主界面：协调规则分组、统计/筛选工作台、请求日志、模板库与导入/编辑弹窗。
  * @returns Options 根界面元素
@@ -93,6 +110,42 @@ export default function App() {
   const [historyBusy, setHistoryBusy] = useState(false);
   /** 规则编辑对话框状态，null 表示关闭。 */
   const [ruleDialog, setRuleDialog] = useState<RuleDialogState | null>(null);
+  /** 规则编辑弹窗的动态宽度布局状态（关闭或重开时重置 `splitPreview`）。 */
+  const [editorLayout, setEditorLayout] = useState<RuleEditorLayoutState>({
+    channel: RuleExecutionChannel.Dnr,
+    splitPreview: false,
+  });
+
+  /**
+   * 打开规则编辑弹窗并按初始规则通道重置布局状态。
+   * @param nextDialog 新的弹窗状态
+   */
+  const openRuleDialog = useCallback((nextDialog: RuleDialogState): void => {
+    setEditorLayout({ channel: nextDialog.rule.channel, splitPreview: false });
+    setRuleDialog(nextDialog);
+  }, []);
+
+  /**
+   * 关闭规则编辑弹窗并重置分栏预览状态。
+   */
+  const closeRuleDialog = useCallback((): void => {
+    setRuleDialog(null);
+    setEditorLayout((previous) =>
+      previous.splitPreview ? { ...previous, splitPreview: false } : previous,
+    );
+  }, []);
+
+  /**
+   * 同步 `RuleEditor` 内部的通道切换与宽屏分栏 JSON 预览开关。
+   * @param nextLayout 最新的编辑器布局状态
+   */
+  const handleEditorLayoutChange = useCallback((nextLayout: RuleEditorLayoutState): void => {
+    setEditorLayout((previous) =>
+      previous.channel === nextLayout.channel && previous.splitPreview === nextLayout.splitPreview
+        ? previous
+        : nextLayout,
+    );
+  }, []);
   /** 模板库对话框的目标分组 ID；非 null 即打开。 */
   const [templateTargetGroupId, setTemplateTargetGroupId] = useState<string | null>(null);
   /** 当前导入弹窗展示的导入方式；null 表示关闭。 */
@@ -146,15 +199,21 @@ export default function App() {
       t,
     });
 
-  /** 配置导出、JSON 覆盖导入与 HAR 批量追加控制器。 */
-  const { transferMessage, handleExport, handleImport, handleCommitHarImport } =
-    useConfigurationTransfer({
-      groups,
-      setGroups,
-      resetCollapsedGroups: collapsedGroups.reset,
-      closeImportDialog: () => setRuleImportDialog(null),
-      t,
-    });
+  /** 配置导出、JSON 覆盖导入（含迁移提醒）与 HAR 批量追加控制器。 */
+  const {
+    transferMessage,
+    transferWarnings,
+    clearTransferWarnings,
+    handleExport,
+    handleImport,
+    handleCommitHarImport,
+  } = useConfigurationTransfer({
+    groups,
+    setGroups,
+    resetCollapsedGroups: collapsedGroups.reset,
+    closeImportDialog: () => setRuleImportDialog(null),
+    t,
+  });
 
   /**
    * 合并撤销与重做逻辑，在锁期内恢复配置快照并同步历史游标。
@@ -208,12 +267,14 @@ export default function App() {
    * @param targetGroupId 目标分组 ID
    */
   const handleSaveRule = (rule: Rule, targetGroupId: string): void => {
+    /** 落库前为 DNR 规则兜底确保内部数字 ID 全局唯一，防止外部修改或并发导入导致重号。 */
+    const ruleToSave = isDnrRule(rule) ? ensureUniqueDnrRuleId(rule, groups) : rule;
     /** 合并保存后的新分组与受影响分组 ID。 */
-    const { nextGroups, updatedGroupIds } = mergeSavedRule(groups, rule, targetGroupId, t);
+    const { nextGroups, updatedGroupIds } = mergeSavedRule(groups, ruleToSave, targetGroupId, t);
     /** 本次操作历史标签。 */
     const label = targetGroupId === DEFAULT_GROUP_SENTINEL || ruleDialog?.isNew ? t('app.newRule') : t('app.edit');
     void persist(nextGroups, label, updatedGroupIds);
-    setRuleDialog(null);
+    closeRuleDialog();
   };
 
   /** 所有分组内的规则总数。 */
@@ -235,6 +296,15 @@ export default function App() {
     ruleDialog?.groupId === DEFAULT_GROUP_SENTINEL
       ? [{ id: DEFAULT_GROUP_SENTINEL, name: t('group.autoDefaultName') }, ...groupOptions]
       : groupOptions;
+  /** cURL 导入为 DNR 规则时预分配的全局唯一数字 ID。 */
+  const nextDnrId = useMemo(() => allocateNextDnrRuleId(groups), [groups]);
+  /** 规则编辑弹窗按通道与分栏预览状态动态计算的宽度样式。 */
+  const editorDialogClassName =
+    editorLayout.channel === RuleExecutionChannel.Dnr
+      ? editorLayout.splitPreview
+        ? 'h-[82vh] max-w-4xl lg:w-[min(72rem,calc(100vw-2rem))] lg:max-w-none'
+        : 'h-[82vh] max-w-4xl'
+      : 'h-[82vh] max-w-3xl';
   /** 配置导入弹窗打开时才惰性序列化当前配置。 */
   const configImportInitialContent = useMemo(
     () =>
@@ -290,6 +360,34 @@ export default function App() {
                 {transferMessage}
               </p>
             )}
+            {transferWarnings.length > 0 && (
+              <div
+                role="status"
+                className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-xs leading-relaxed text-warning shadow-sm"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2 font-medium">
+                    <AlertTriangle className="size-4 shrink-0" />
+                    <span>{t('migration.importSummary', { count: transferWarnings.length })}</span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-6 shrink-0 text-warning hover:bg-warning/15 hover:text-warning"
+                    aria-label={t('dialog.close')}
+                    onClick={clearTransferWarnings}
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                  {transferWarnings.map((warning, index) => (
+                    <li key={`${index}-${warning}`}>{warning}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <RuleGroupList
               groups={groups}
               visibleGroups={visibleGroups}
@@ -301,7 +399,9 @@ export default function App() {
               onToggleGroup={(id) => void toggleGroup(id)}
               onRenameGroup={(id, name) => void persist(groups.map((item) => (item.id === id ? { ...item, name } : item)), t('app.edit'), [id])}
               onDeleteGroup={handleDeleteGroup}
-              onAddRule={(groupId) => setRuleDialog({ groupId, rule: createSampleRule(t), isNew: true })}
+              onAddRule={(groupId) =>
+                openRuleDialog({ groupId, rule: createSampleRule(t, groups), isNew: true })
+              }
               onOpenTemplates={setTemplateTargetGroupId}
               onImportCurl={(groupId) => {
                 setCurlTargetGroupId(groupId);
@@ -311,7 +411,7 @@ export default function App() {
               onEditRule={(rule) => {
                 /** 规则所属分组。 */
                 const owner = findRuleOwnerGroup(groups, rule.id);
-                if (owner) setRuleDialog({ groupId: owner.id, rule, isNew: false });
+                if (owner) openRuleDialog({ groupId: owner.id, rule, isNew: false });
               }}
               onDuplicateRule={(ruleId) => {
                 /** 复制结果。 */
@@ -342,20 +442,29 @@ export default function App() {
           /** 规则应归属的分组。 */
           const targetGroupId = templateTargetGroupId ?? DEFAULT_GROUP_SENTINEL;
           setTemplateTargetGroupId(null);
-          setRuleDialog({ groupId: targetGroupId, rule: instantiateRuleTemplate(t, template), isNew: true });
+          openRuleDialog({
+            groupId: targetGroupId,
+            rule: instantiateRuleTemplate(t, template, groups),
+            isNew: true,
+          });
         }}
       />
-      <Dialog open={ruleDialog !== null} onOpenChange={(open) => !open && setRuleDialog(null)}>
-        <DialogContent className="h-[82vh] max-w-3xl" onPointerDownOutside={(event) => event.preventDefault()}>
+      <Dialog open={ruleDialog !== null} onOpenChange={(open) => !open && closeRuleDialog()}>
+        <DialogContent
+          className={editorDialogClassName}
+          onPointerDownOutside={(event) => event.preventDefault()}
+        >
           {ruleDialog && (
             <RuleEditor
               key={ruleDialog.rule.id}
               rule={ruleDialog.rule}
               isNew={ruleDialog.isNew}
               groups={editorGroupOptions}
+              allGroups={groups}
               groupId={ruleDialog.groupId}
+              onLayoutChange={handleEditorLayoutChange}
               onSave={handleSaveRule}
-              onCancel={() => setRuleDialog(null)}
+              onCancel={closeRuleDialog}
             />
           )}
         </DialogContent>
@@ -365,6 +474,7 @@ export default function App() {
         curlOnly={curlTargetGroupId !== null}
         configInitialContent={configImportInitialContent}
         groups={groupOptions}
+        nextDnrId={nextDnrId}
         onTabChange={setRuleImportDialog}
         onClose={() => setRuleImportDialog(null)}
         onImportConfig={handleImport}
@@ -372,7 +482,7 @@ export default function App() {
           /** cURL 解析结果应落入的分组。 */
           const groupId = curlTargetGroupId ?? groups[0]?.id ?? DEFAULT_GROUP_SENTINEL;
           setRuleImportDialog(null);
-          setRuleDialog({ groupId, rule, isNew: true });
+          openRuleDialog({ groupId, rule, isNew: true });
         }}
         onCommitHar={handleCommitHarImport}
       />

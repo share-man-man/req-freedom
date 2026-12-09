@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { tryParseJson } from '@req-freedom/core';
-import type { MockResponseAction, RuleAction } from '@req-freedom/shared';
+import type { MockResponseAction, PagePatchAction } from '@req-freedom/shared';
 import {
   DEFAULT_MOCK_BODY_TYPE,
   MockBodyType,
@@ -41,7 +41,7 @@ interface MockActionEditorProps {
   /** 是否处于禁用预览态。 */
   disabled?: boolean;
   /** 动作变更回调。 */
-  onChange: (action: RuleAction) => void;
+  onChange: (action: PagePatchAction) => void;
 }
 
 /**

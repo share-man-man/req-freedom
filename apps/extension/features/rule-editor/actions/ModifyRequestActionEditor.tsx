@@ -1,7 +1,7 @@
 import { useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createDefaultRequestBody } from '@req-freedom/core';
-import type { RequestBodyModification, RuleAction } from '@req-freedom/shared';
+import type { PagePatchAction, RequestBodyModification } from '@req-freedom/shared';
 import {
   DEFAULT_DYNAMIC_REQUEST_BODY_FUNCTION_CODE,
   RequestBodyMode,
@@ -25,11 +25,11 @@ import PageRequestHeadersEditor from '../PageRequestHeadersEditor';
 /** ModifyRequestActionEditor 组件属性。 */
 interface ModifyRequestActionEditorProps {
   /** 当前请求改写动作配置。 */
-  action: Extract<RuleAction, { type: RuleActionType.ModifyRequest }>;
+  action: Extract<PagePatchAction, { type: RuleActionType.ModifyRequest }>;
   /** 是否处于禁用预览态。 */
   disabled?: boolean;
   /** 动作变更回调。 */
-  onChange: (action: RuleAction) => void;
+  onChange: (action: PagePatchAction) => void;
 }
 
 /**

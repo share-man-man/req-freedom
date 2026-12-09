@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { TFunction } from 'i18next';
-import { ruleRequiresRegexCapturing } from '@req-freedom/core';
-import type { Rule } from '@req-freedom/shared';
+import type { PagePatchRule } from '@req-freedom/shared';
 import { validateRulePattern } from '@/lib/rule-validation';
 
 /** 匹配内容输入的校验去抖时长（毫秒），避免连续输入时频繁报错。 */
@@ -18,27 +17,23 @@ interface UsePatternValidationResult {
 }
 
 /**
- * 输入停顿后检查匹配内容，失焦时立即检查；过期的异步结果不会覆盖当前输入。
+ * 页面补丁匹配内容即时校验：输入停顿后检查，失焦时立即检查；过期的异步结果不会覆盖当前输入。
  * @param t 当前语言下的翻译函数
- * @param draft 当前规则草稿
+ * @param draft 当前页面补丁规则草稿
  * @returns 当前错误、输入变更通知和失焦时的立即校验入口
  */
-export function usePatternValidation(t: TFunction, draft: Rule): UsePatternValidationResult {
+export function usePatternValidation(
+  t: TFunction,
+  draft: PagePatchRule,
+): UsePatternValidationResult {
   /** 初始空字段不报错，用户输入或离开字段后才开始校验。 */
   const [touched, setTouched] = useState(() => draft.pattern.trim().length > 0);
   /** 最近一次校验的输入标识及结果。 */
   const [result, setResult] = useState<{ key: string; issue: string | null } | null>(null);
   /** 失焦时需要立即检查的输入标识。 */
   const [immediateKey, setImmediateKey] = useState<string | null>(null);
-  /** 重定向目标引用捕获组时，需要同步重新检查浏览器的捕获支持。 */
-  const requireCapturing = ruleRequiresRegexCapturing(draft);
   /** 影响匹配内容校验的字段标识，避免动作正文等无关变化重复触发检查。 */
-  const key = JSON.stringify([
-    draft.pattern.trim(),
-    draft.matchType,
-    draft.channel,
-    requireCapturing,
-  ]);
+  const key = JSON.stringify([draft.pattern.trim(), draft.matchType]);
 
   useEffect(() => {
     if (!touched) {

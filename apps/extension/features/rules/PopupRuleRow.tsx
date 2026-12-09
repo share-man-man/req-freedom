@@ -9,7 +9,8 @@ import type {
   SseDebugSession,
   SseEvent,
 } from '@req-freedom/shared';
-import { formatRuleMethods, useLabels } from '@/lib/labels';
+import { formatDnrRegistrationIssue, useLabels } from '@/lib/labels';
+import { formatRuleMethodsSummary } from '@/lib/rule-summary';
 import { getManualSseMockAction, listVisibleSseDebugSessions } from '@/lib/sse-debug';
 import { Badge } from '@/components/ui/badge';
 import { HoverHint } from '@/components/ui/hover-hint';
@@ -96,7 +97,7 @@ export function PopupRuleRow({
   const sseConnectionsId = `popup-sse-connections-${rule.id}`;
   /** 右侧状态位的说明文本；无状态可表达时为空。 */
   const statusLabel = issue
-    ? t('popup.ruleNotRegistered', { message: issue.message })
+    ? t('popup.ruleNotRegistered', { message: formatDnrRegistrationIssue(t, issue) })
     : skipReason
       ? t('popup.ruleSkipped', {
           reason: labels.RULE_HIT_SKIP_REASON_LABELS[skipReason],
@@ -196,7 +197,7 @@ export function PopupRuleRow({
             variant={rule.enabled ? 'default' : 'muted'}
             className="shrink-0 px-1.5 py-0 text-[11px]"
           >
-            {formatRuleMethods(t, rule.methods)}
+            {formatRuleMethodsSummary(t, rule, true)}
           </Badge>
           {showSseAccordion && (
             <ChevronDown

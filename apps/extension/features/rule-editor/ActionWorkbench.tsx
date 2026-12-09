@@ -2,33 +2,32 @@ import { useId } from 'react';
 import { Check, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { actionFieldKey } from '@req-freedom/core';
-import type { RuleAction } from '@req-freedom/shared';
-import { RuleActionType, RuleExecutionChannel } from '@req-freedom/shared';
+import type { PagePatchAction, PagePatchActionType } from '@req-freedom/shared';
 import { InfoHint } from '@/components/ui/info-hint';
 import { useLabels } from '@/lib/labels';
 import { ActionEditor } from './actions/ActionEditor';
-import { describeAction, getActionDescriptions, getActionGroups } from './describe-action';
+import {
+  describeAction,
+  getActionDescriptions,
+  getPagePatchActionSelectionGroups,
+} from './describe-action';
 
-/** ActionWorkbench 组件属性。 */
+/** `ActionWorkbench` 组件属性（专用于页面补丁通道）。 */
 interface ActionWorkbenchProps {
-  /** 当前已勾选的动作类型列表。 */
-  selectedTypes: readonly RuleActionType[];
-  /** 全部动作的表单值表（单一数据源）。 */
-  actionValues: Readonly<Record<RuleActionType, RuleAction>>;
+  /** 当前已勾选的页面补丁动作类型列表。 */
+  selectedTypes: readonly PagePatchActionType[];
+  /** 全部页面补丁动作的表单值表（单一数据源）。 */
+  actionValues: Readonly<Record<PagePatchActionType, PagePatchAction>>;
   /** 当前聚焦、正在配置的动作类型。 */
-  focusedType: RuleActionType | null;
-  /** 左栏当前展示的动作页签。 */
-  channelTab: RuleExecutionChannel;
-  /** 切换动作页签的回调。 */
-  onChannelTab: (channel: RuleExecutionChannel) => void;
+  focusedType: PagePatchActionType | null;
   /** 勾选 / 取消动作的回调。 */
-  onToggle: (type: RuleActionType) => void;
+  onToggle: (type: PagePatchActionType) => void;
   /** 切换聚焦动作的回调。 */
-  onFocus: (type: RuleActionType) => void;
+  onFocus: (type: PagePatchActionType) => void;
   /** 动作字段更新回调。 */
-  onChange: (action: RuleAction) => void;
+  onChange: (action: PagePatchAction) => void;
   /** 删除动作的回调。 */
-  onRemove: (type: RuleActionType) => void;
+  onRemove: (type: PagePatchActionType) => void;
   /** 当前校验错误定位的字段 key。 */
   errorField?: string;
   /** 当前校验错误文案。 */
@@ -38,16 +37,15 @@ interface ActionWorkbenchProps {
 }
 
 /**
- * 动作工作台：左列把「选择器」与「动作浏览/配置 master」合二为一——按作用范围分组列出全部动作，
+ * 页面补丁动作工作台：左列把「选择器」与「动作浏览/配置 master」合二为一（已移除顶层双通道 Tab），
  * 单选与多选统一为仅点击表单控件本身才变更勾选态，点击任意行仅切换当前查看的选项（未勾选时右列以禁用态预览配置）。
  * @param props 工作台参数
+ * @returns 页面补丁动作工作台元素
  */
 export function ActionWorkbench({
   selectedTypes,
   actionValues,
   focusedType,
-  channelTab,
-  onChannelTab,
   onToggle,
   onFocus,
   onChange,
@@ -56,23 +54,18 @@ export function ActionWorkbench({
   errorMessage,
   registerField,
 }: ActionWorkbenchProps) {
+  /** 国际化翻译函数。 */
   const { t } = useTranslation();
   /** 各枚举展示名映射。 */
   const labels = useLabels();
-  /** 当前语言下的动作分组元信息。 */
-  const actionGroups = getActionGroups(t);
-  /** 当前语言下各动作的一句话说明。 */
+  /** 当前语言下的页面补丁动作选择分组。 */
+  const selectionGroups = getPagePatchActionSelectionGroups(t);
+  /** 当前语言下各页面补丁动作的一句话说明。 */
   const actionDescriptions = getActionDescriptions(t);
   /** 当前工作台实例的唯一标识，隔离批量编辑场景下不同规则的原生 radio 分组。 */
   const workbenchId = useId();
-  /** 当前 tab 对应的动作分组。 */
-  const currentGroup =
-    actionGroups.find((group) => group.channel === channelTab) ?? actionGroups[0];
-  /** 当前 tab 内聚焦的动作类型：优先沿用当前 tab 内的聚焦项（含未勾选预览），否则回退到当前 tab 首个已选动作。 */
-  const activeType =
-    focusedType && currentGroup.types.includes(focusedType)
-      ? focusedType
-      : selectedTypes.find((type) => currentGroup.types.includes(type)) ?? null;
+  /** 当前聚焦的动作类型：优先沿用聚焦项（含未勾选预览），否则回退到首个已选动作。 */
+  const activeType = focusedType ?? selectedTypes[0] ?? null;
   /** 当前聚焦项是否已勾选。 */
   const activeSelected = activeType !== null && selectedTypes.includes(activeType);
   /** 右列展示的动作表单值；未勾选时以禁用态预览同一份表单值。 */
@@ -82,46 +75,26 @@ export function ActionWorkbench({
     activeSelected && activeType && errorField === actionFieldKey(activeType)
       ? errorMessage
       : undefined;
+  /** 页面补丁通道标题（用于空状态引导与说明气泡）。 */
+  const groupTitle = t('ruleEditor.actionGroup.pagePatch.title');
 
   return (
     <div className="rounded-lg border border-border">
-      {/* 动作 tab：横跨整个面板作为标题头，网络层 / 页面内补丁二选一 */}
-      <div className="flex gap-1 border-b border-border px-2 pt-2">
-        {actionGroups.map((group) => {
-          /** 该通道是否为当前 tab。 */
-          const activeTab = group.channel === channelTab;
-          /** 选中动作落在「另一个（非当前）」通道时，用小圆点提示选择在别的 tab。 */
-          const hasSelection =
-            !activeTab && selectedTypes.some((type) => group.types.includes(type));
-          // 说明气泡的触发器是按钮，不能嵌在 tab 按钮内，故拆成「切换按钮 + 气泡」两个兄弟节点
-          return (
-            <div key={group.channel} className="relative flex items-center gap-1.5 pr-3">
-              <button
-                type="button"
-                onClick={() => onChannelTab(group.channel)}
-                className={`py-1.5 pl-3 text-xs font-medium transition-colors ${
-                  activeTab
-                    ? 'text-foreground'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {group.title}
-              </button>
-              <InfoHint contentClassName="space-y-1">
-                <span className="block">{group.hint}</span>
-                <span className="block text-muted-foreground">{group.note}</span>
-              </InfoHint>
-              {hasSelection && <span className="size-1.5 rounded-full bg-primary" />}
-              {activeTab && <span className="absolute inset-x-0 -bottom-px h-0.5 bg-primary" />}
-            </div>
-          );
-        })}
+      {/* 标题栏：仅保留页面补丁说明，执行通道已提升至 RuleEditor 顶层 */}
+      <div className="flex items-center gap-1.5 border-b border-border px-3 py-2">
+        <span className="text-xs font-medium text-foreground">{groupTitle}</span>
+        <InfoHint contentClassName="space-y-1">
+          <span className="block">{t('ruleEditor.actionGroup.pagePatch.hint')}</span>
+          <span className="block text-muted-foreground">
+            {t('ruleEditor.actionGroup.pagePatch.note')}
+          </span>
+        </InfoHint>
       </div>
-      {/* 双栏：左列该通道动作清单（选择器 + master），右列聚焦动作配置（detail） */}
+      {/* 双栏：左列动作清单（选择器 + master），右列聚焦动作配置（detail） */}
       <div className="grid grid-cols-[224px_1fr] gap-4 p-3">
         <div className="flex flex-col border-r border-border pr-3">
           <div className="flex flex-col gap-3">
-            {currentGroup.selectionGroups.map((selectionGroup, selectionGroupIndex) => (
+            {selectionGroups.map((selectionGroup, selectionGroupIndex) => (
               <div
                 key={selectionGroup.title}
                 role={selectionGroup.control === 'radio' ? 'radiogroup' : 'group'}
@@ -140,7 +113,7 @@ export function ActionWorkbench({
                     /** 该动作是否存在校验错误。 */
                     const hasError = selected && errorField === actionFieldKey(type);
                     /** 当前选择控件所属的原生 radio/checkbox name。 */
-                    const controlName = `${workbenchId}-action-choice-${currentGroup.channel}-${selectionGroupIndex}`;
+                    const controlName = `${workbenchId}-action-choice-page-patch-${selectionGroupIndex}`;
                     /** 当前选择控件的唯一 id。 */
                     const controlId = `${controlName}-${type}`;
                     /** 当前分组是否为可组合多选。 */
@@ -228,7 +201,7 @@ export function ActionWorkbench({
             ))}
           </div>
         </div>
-        {/* 右列：聚焦动作的参数编辑器（detail）；未勾选预览时表单置灰禁用，当前 tab 无聚焦项时给出引导 */}
+        {/* 右列：聚焦动作的参数编辑器（detail）；未勾选预览时表单置灰禁用，无聚焦项时给出引导 */}
         <div className="min-w-0">
           {activeAction ? (
             <ActionEditor
@@ -241,7 +214,7 @@ export function ActionWorkbench({
             />
           ) : (
             <div className="flex h-full min-h-[120px] items-center justify-center text-center text-xs text-muted-foreground">
-              {t('ruleEditor.selectActionHint', { groupTitle: currentGroup.title })}
+              {t('ruleEditor.selectActionHint', { groupTitle })}
             </div>
           )}
         </div>

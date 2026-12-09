@@ -1,10 +1,11 @@
 import { AlertTriangle, Copy, Pencil, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { isAllUrlsRule } from '@req-freedom/core';
-import type { DnrRegistrationIssue, Rule } from '@req-freedom/shared';
+import type { DnrRegistrationIssue, PagePatchRule, Rule } from '@req-freedom/shared';
+import { isPagePatchRule } from '@req-freedom/shared';
 import { Badge } from '@/components/ui/badge';
-import { formatRuleMethods, useLabels } from '@/lib/labels';
+import { formatDnrRegistrationIssue, useLabels } from '@/lib/labels';
 import { ACTION_BADGE_CLASS, CHANNEL_BADGE_CLASS } from '@/lib/rule-badges';
+import { summarizeRule } from '@/lib/rule-summary';
 
 /**
  * 规则「表头」与「数据行」共用的网格列模板，保证列对齐。
@@ -42,10 +43,10 @@ interface RuleRowCellsProps {
 }
 
 /**
- * 作用域徽标：规则限定了生效范围（非全部标签页）时展示，提示这条规则只在部分标签生效。
- * @param props 规则作用域
+ * 页面补丁作用域徽标：规则限定了生效范围（非全部标签页）时展示。
+ * @param props 页面补丁规则作用域
  */
-function ScopeBadge({ scope }: { scope: Rule['scope'] }) {
+function ScopeBadge({ scope }: { scope: PagePatchRule['scope'] }) {
   const { t } = useTranslation();
   /** 记忆化的各枚举展示名映射。 */
   const labels = useLabels();
@@ -90,21 +91,43 @@ export function RuleColumnsHeader() {
 
 /**
  * 规则行的信息单元格（名称 → 匹配串共 6 列），可交互行与拖拽预览共用同一份渲染，
- * 保证两者列内容与宽度天然一致。
+ * 按执行通道分别投影 DNR 与页面补丁摘要，不再混读旧字段。
  * @param props 规则数据与可选的 DNR 注册异常记录
  */
 export function RuleRowCells({ rule, issue }: RuleRowCellsProps) {
   const { t } = useTranslation();
   /** 记忆化的各枚举展示名映射。 */
   const labels = useLabels();
+  /** 通道感知的行展示摘要。 */
+  const summary = summarizeRule(t, rule);
+  /** 格式化后的 DNR 注册失败提示（存在异常时计算）。 */
+  const issueMessage = issue ? formatDnrRegistrationIssue(t, issue) : undefined;
 
   return (
     <>
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 items-center gap-1.5">
         <span className="truncate text-sm font-medium" title={rule.name}>
           {rule.name}
         </span>
-        <ScopeBadge scope={rule.scope} />
+        {summary.priority !== undefined && (
+          <Badge
+            variant="muted"
+            className="shrink-0 px-1.5 py-0 font-mono text-[10px]"
+            title={t('ruleList.priorityTitle', { priority: summary.priority })}
+          >
+            P{summary.priority}
+          </Badge>
+        )}
+        {summary.isSessionDnr && (
+          <Badge
+            variant="secondary"
+            className="shrink-0 border-transparent bg-amber-500/15 text-[var(--accent-amber)]"
+            title={t('ruleList.sessionBadgeTitle')}
+          >
+            {t('ruleList.sessionBadge')}
+          </Badge>
+        )}
+        {isPagePatchRule(rule) && <ScopeBadge scope={rule.scope} />}
       </div>
       <Badge
         variant="secondary"
@@ -113,41 +136,43 @@ export function RuleRowCells({ rule, issue }: RuleRowCellsProps) {
         {labels.RULE_EXECUTION_CHANNEL_LABELS[rule.channel]}
       </Badge>
       <div className="flex min-w-0 flex-wrap items-center gap-1 justify-self-start">
-        {rule.actions.map((action) => {
-          /** 该动作是否被浏览器拒绝、当前不会生效。 */
-          const rejected = issue?.actions.includes(action.type) ?? false;
+        {summary.actions.map((item) => {
+          /** 该动作是否被浏览器拒绝或因重号隔离、当前不会生效。 */
+          const rejected = issue?.action === item.action;
           return (
             <Badge
-              key={action.type}
+              key={item.action}
               variant="secondary"
               className={`whitespace-nowrap border-transparent ${
-                rejected ? REJECTED_ACTION_BADGE_CLASS : ACTION_BADGE_CLASS[action.type]
+                rejected ? REJECTED_ACTION_BADGE_CLASS : ACTION_BADGE_CLASS[item.action]
               }`}
-              title={rejected ? t('app.dnrRejected', { message: issue?.message ?? '' }) : undefined}
+              title={
+                rejected
+                  ? t('app.dnrRejected', { message: issueMessage ?? '' })
+                  : undefined
+              }
             >
               {rejected && <AlertTriangle className="size-3" />}
-              {labels.RULE_ACTION_TYPE_LABELS[action.type]}
+              {item.label}
             </Badge>
           );
         })}
       </div>
       <Badge variant="muted" className="justify-self-start whitespace-nowrap">
-        {isAllUrlsRule(rule)
-          ? t('ruleEditor.matchMode.allUrls')
-          : labels.MATCH_TYPE_LABELS[rule.matchType]}
+        {summary.matchModeLabel}
       </Badge>
       <Badge
         variant="outline"
         className="min-w-0 max-w-full justify-self-start truncate whitespace-nowrap font-mono"
-        title={formatRuleMethods(t, rule.methods)}
+        title={summary.methodsLabel}
       >
-        {formatRuleMethods(t, rule.methods)}
+        {summary.methodsLabel}
       </Badge>
       <code
         className="min-w-0 max-w-full justify-self-start truncate rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
-        title={rule.pattern}
+        title={summary.patternTitle}
       >
-        {rule.pattern}
+        {summary.patternText}
       </code>
     </>
   );

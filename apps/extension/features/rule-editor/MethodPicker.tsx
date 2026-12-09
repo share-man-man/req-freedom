@@ -1,13 +1,14 @@
 import { useTranslation } from 'react-i18next';
 import { hasModifyRequestBody, isAllUrlsRule } from '@req-freedom/core';
-import type { Rule } from '@req-freedom/shared';
+import type { PagePatchRule } from '@req-freedom/shared';
 import { BODY_HTTP_METHODS, HttpMethod, RuleActionType } from '@req-freedom/shared';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/cn';
 
 /** MethodPicker 组件属性。 */
 interface MethodPickerProps {
-  /** 当前规则草稿。 */
-  draft: Rule;
+  /** 当前页面补丁规则草稿。 */
+  draft: PagePatchRule;
   /** 单个方法切换回调。 */
   onToggle: (method: HttpMethod) => void;
   /** 选择「全部方法」（清空方法列表）回调。 */
@@ -44,21 +45,27 @@ export function MethodPicker({ draft, onToggle, onSelectAll }: MethodPickerProps
           <Button
             size="sm"
             variant={draft.methods.length === 0 ? 'default' : 'outline'}
+            className={cn('border', draft.methods.length === 0 && 'border-transparent')}
             onClick={onSelectAll}
           >
             {t('ruleEditor.methodPicker.all')}
           </Button>
         )}
-        {methods.map((method) => (
-          <Button
-            key={method}
-            size="sm"
-            variant={draft.methods.includes(method) ? 'default' : 'outline'}
-            onClick={() => onToggle(method)}
-          >
-            {method}
-          </Button>
-        ))}
+        {methods.map((method) => {
+          /** 该请求方法是否已选中。 */
+          const selected = draft.methods.includes(method);
+          return (
+            <Button
+              key={method}
+              size="sm"
+              variant={selected ? 'default' : 'outline'}
+              className={cn('border', selected && 'border-transparent')}
+              onClick={() => onToggle(method)}
+            >
+              {method}
+            </Button>
+          );
+        })}
       </div>
       {hasRequestBody && (
         <p className="mt-1.5 text-xs text-muted-foreground">

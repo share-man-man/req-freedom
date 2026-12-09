@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { RuleAction } from '@req-freedom/shared';
+import type { PagePatchAction } from '@req-freedom/shared';
 import { InsertScriptCodeType, InsertScriptTiming, RuleActionType } from '@req-freedom/shared';
 import { CodeEditor } from '@/components/shared/code-editor';
 import { Label } from '@/components/ui/label';
@@ -16,11 +16,11 @@ import { useLabels } from '@/lib/labels';
 /** InsertScriptActionEditor 组件属性。 */
 interface InsertScriptActionEditorProps {
   /** 当前脚本注入动作配置。 */
-  action: Extract<RuleAction, { type: RuleActionType.InsertScript }>;
+  action: Extract<PagePatchAction, { type: RuleActionType.InsertScript }>;
   /** 是否处于禁用预览态。 */
   disabled?: boolean;
   /** 动作变更回调。 */
-  onChange: (action: RuleAction) => void;
+  onChange: (action: PagePatchAction) => void;
 }
 
 /**

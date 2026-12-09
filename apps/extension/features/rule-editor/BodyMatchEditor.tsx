@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { BodyMatcher } from '@req-freedom/shared';
 import { BodyMatchType } from '@req-freedom/shared';
@@ -30,7 +31,10 @@ interface BodyMatchEditorProps {
  * @param props 请求体条件、校验标红与变更回调
  */
 export function BodyMatchEditor({ value, invalid, onChange }: BodyMatchEditorProps) {
+  /** 国际化翻译函数。 */
   const { t } = useTranslation();
+  /** 请求体匹配值输入框 DOM ID。 */
+  const valueInputId = `${useId()}-body-match-value`;
   /** 各枚举展示名映射。 */
   const labels = useLabels();
 
@@ -61,6 +65,8 @@ export function BodyMatchEditor({ value, invalid, onChange }: BodyMatchEditorPro
         </Select>
         {value && (
           <Input
+            id={valueInputId}
+            aria-label={labels.BODY_MATCH_VALUE_PLACEHOLDERS[value.type]}
             className="flex-1 font-mono text-xs"
             aria-invalid={invalid}
             placeholder={labels.BODY_MATCH_VALUE_PLACEHOLDERS[value.type]}
