@@ -118,6 +118,13 @@ describe('config-transfer 本地化适配层', () => {
         ruleId: 'r-dep',
       }),
     ).toBe('migration.dnrDeprecatedDomainsMigrated:{"ruleId":"r-dep"}');
+    expect(
+      formatMigrationWarning(translate, {
+        code: MigrationWarningCode.PagePatchMockDelayMigrated,
+        ruleId: 'r-delay',
+        delayMs: 300,
+      }),
+    ).toBe('migration.pagePatchMockDelayMigrated:{"ruleId":"r-delay","delayMs":300}');
   });
 
   it('正常解析并返回 Request Lab 配置 fixture', () => {

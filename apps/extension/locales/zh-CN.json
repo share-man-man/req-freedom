@@ -128,13 +128,18 @@
       "dnrRedirect": "规则「{{ruleId}}」的 DNR redirect",
       "dnrTransform": "规则「{{ruleId}}」的 DNR transform",
       "dnrQueryTransform": "规则「{{ruleId}}」的 DNR queryTransform",
-      "dnrResponseHeaderCondition": "规则「{{ruleId}}」的 DNR 响应头条件"
+      "dnrResponseHeaderCondition": "规则「{{ruleId}}」的 DNR 响应头条件",
+      "pagePatchRule": "规则「{{ruleId}}」的 pagePatch 配置",
+      "pagePatchCondition": "规则「{{ruleId}}」的页面补丁 condition",
+      "pagePatchAction": "规则「{{ruleId}}」的页面补丁 action"
     },
     "invalidModifyRequestConfig": "规则「{{ruleId}}」的请求改写至少需要配置请求头或请求体之一。",
     "ruleSemanticInvalid": "规则「{{ruleId}}」不合法：{{reason}}",
     "invalidDnrRuleStructure": "规则「{{ruleId}}」的 DNR 配置结构或字段类型不合法。",
     "legacyDnrFieldsNotAllowed": "v5 网络层规则「{{ruleId}}」不允许携带旧版混合字段（matchType / pattern / methods / actions / bodyMatch / scope）。",
-    "duplicateDnrRuleId": "同一规则集内存在重复的 DNR 规则 ID #{{id}}。"
+    "duplicateDnrRuleId": "同一规则集内存在重复的 DNR 规则 ID #{{id}}。",
+    "invalidPagePatchRuleStructure": "规则「{{ruleId}}」的页面补丁配置结构或字段类型不合法。",
+    "legacyPagePatchFieldsNotAllowed": "v6 页面补丁规则「{{ruleId}}」不允许携带旧版平铺字段（matchType / pattern / methods / actions / bodyMatch / scope）。"
   },
   "ruleEditor": {
     "titleNew": "新建规则",
@@ -271,7 +276,9 @@
       "dnrTabIdsEmpty": "tabIds 不能为空数组",
       "dnrTabIdInvalid": "标签页 ID 必须为不小于 -1 的安全整数（-1 表示非标签页请求）",
       "dnrResponseHeadersEmpty": "responseHeaders 条件列表不能为空数组",
-      "dnrResponseHeaderValuesEmpty": "响应头条件的 values 不能为空数组（匹配任意值请省略 values，匹配空值请添加 \"\"）"
+      "dnrResponseHeaderValuesEmpty": "响应头条件的 values 不能为空数组（匹配任意值请省略 values，匹配空值请添加 \"\"）",
+      "pagePatchMethodsEmpty": "methods 指定时不能为空数组（匹配全部方法请省略 methods）",
+      "pagePatchUnexpectedFields": "页面补丁配置包含与当前变体不匹配或不受支持的多余字段"
     },
     "matchTester": {
       "trigger": "命中测试",
@@ -348,13 +355,17 @@
       "responseHeadersHint": "留空时按响应体类型自动补充 Content-Type；显式配置 Content-Type 可覆盖默认值。",
       "responseHeadersPassthroughHint": "将覆盖或追加到服务端真实响应头之上；留空则完全沿用真实响应头。",
       "responseHeadersSseHint": "Content-Type 固定为 text/event-stream; charset=utf-8；自定义响应头仅对 fetch 客户端可见，原生 EventSource 不可读取。",
-      "forbiddenResponseHeaderWarning": "浏览器不允许通过页面内补丁写入 Set-Cookie / Set-Cookie2 到 Cookie 存储，XHR 也会按规范屏蔽读取。"
+      "forbiddenResponseHeaderWarning": "浏览器不允许通过页面内补丁写入 Set-Cookie / Set-Cookie2 到 Cookie 存储，XHR 也会按规范屏蔽读取。",
+      "statusTextLabel": "状态说明",
+      "statusTextPlaceholder": "如 OK、Not Found（留空省略）"
     },
     "delayActionEditor": {
       "preset": "网络档位",
       "latency": "延迟(ms)",
       "download": "下行({{unit}})",
-      "upload": "上行({{unit}})"
+      "upload": "上行({{unit}})",
+      "unitConversionHint": "按 {{unit}} 编辑，JSON 中以 kbps 持久化（1 {{unit}} = 8 kbps）；0 表示不限制。",
+      "presetOmitHint": "预设档位在 JSON 中仅保存 throttlePreset；编辑任一数值将切换为 custom（1 {{unit}} = 8 kbps）。"
     },
     "requestBodyActionEditor": {
       "sourceModeLabel": "内容来源",
@@ -601,6 +612,14 @@
         "advanced": "高级配置",
         "advancedHint": "展开后可配置区分大小写、资源类型、域名、标签页、响应头与优先级；关闭不会清空已填值。",
         "configuredCount": "已配 {{count}}"
+      }
+    },
+    "pagePatch": {
+      "allUrlsSerializedHint": "匹配全部 URL（落盘为 matchType: \"wildcard\"、pattern: \"*\"），仍受其他条件限制。",
+      "documentConditionHint": "文档注入按顶层页面 URL 匹配（target: \"document\"），不包含 methods 与 bodyMatch 字段。",
+      "jsonPreviewAriaLabel": "页面补丁规则只读预览",
+      "toolbar": {
+        "advancedHint": "展开后可配置请求体匹配（bodyMatch）、作用域（scope）与 Mock 状态说明（statusText）；关闭不会清空已填值。"
       }
     }
   },
@@ -992,7 +1011,8 @@
     "dnrUrlFilterInvalidPrefix": "规则 {{ruleId}} 的匹配模式「{{pattern}}」以 ||* 开头，Chrome DNR 不支持该前缀。",
     "dnrPatternNonAscii": "规则 {{ruleId}} 的匹配模式「{{pattern}}」含非 ASCII 字符，Chrome DNR 将拒绝注册。",
     "dnrDynamicVariablesRemoved": "规则 {{ruleId}} 的字段（{{fields}}）包含双花括号动态变量占位符，v5 起 DNR 不再解析动态变量而按字面量保留。",
-    "dnrDeprecatedDomainsMigrated": "规则 {{ruleId}} 中已废弃的 domains / excludedDomains 已自动迁移为 initiatorDomains / excludedInitiatorDomains。"
+    "dnrDeprecatedDomainsMigrated": "规则 {{ruleId}} 中已废弃的 domains / excludedDomains 已自动迁移为 initiatorDomains / excludedInitiatorDomains。",
+    "pagePatchMockDelayMigrated": "规则 {{ruleId}} 的 Mock 延迟（{{delayMs}} ms）已合并到同规则的 delay 动作中。"
   },
   "ruleList": {
     "sessionBadge": "会话",
@@ -1005,7 +1025,8 @@
     },
     "methods": {
       "excluded": "排除 {{methods}}",
-      "excludedShort": "≠ {{methods}}"
+      "excludedShort": "≠ {{methods}}",
+      "document": "文档"
     },
     "condition": {
       "allUrls": "全部请求",

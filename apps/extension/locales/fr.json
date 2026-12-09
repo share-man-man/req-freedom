@@ -128,13 +128,18 @@
       "dnrRedirect": "la redirection DNR de la règle « {{ruleId}} »",
       "dnrTransform": "la transformation DNR de la règle « {{ruleId}} »",
       "dnrQueryTransform": "le queryTransform DNR de la règle « {{ruleId}} »",
-      "dnrResponseHeaderCondition": "la condition d’en-tête de réponse DNR de la règle « {{ruleId}} »"
+      "dnrResponseHeaderCondition": "la condition d’en-tête de réponse DNR de la règle « {{ruleId}} »",
+      "pagePatchRule": "la configuration pagePatch de la règle « {{ruleId}} »",
+      "pagePatchCondition": "la condition de correctif de page de la règle « {{ruleId}} »",
+      "pagePatchAction": "l'action de correctif de page de la règle « {{ruleId}} »"
     },
     "invalidModifyRequestConfig": "L'action modify-request de la règle « {{ruleId}} » nécessite au moins un en-tête ou une configuration de corps.",
     "ruleSemanticInvalid": "La règle « {{ruleId}} » est invalide : {{reason}}",
     "invalidDnrRuleStructure": "La règle « {{ruleId}} » possède une structure ou un type de champ DNR invalide.",
     "legacyDnrFieldsNotAllowed": "La règle DNR v5 « {{ruleId}} » ne peut pas contenir d’anciens champs mixtes (matchType / pattern / methods / actions / bodyMatch / scope).",
-    "duplicateDnrRuleId": "ID de règle DNR #{{id}} en double dans le même ensemble de règles."
+    "duplicateDnrRuleId": "ID de règle DNR #{{id}} en double dans le même ensemble de règles.",
+    "invalidPagePatchRuleStructure": "La règle « {{ruleId}} » a une structure ou un type de champ de correctif de page invalide.",
+    "legacyPagePatchFieldsNotAllowed": "La règle de correctif de page v6 « {{ruleId}} » ne peut pas contenir d'anciens champs plats (matchType / pattern / methods / actions / bodyMatch / scope)."
   },
   "ruleEditor": {
     "titleNew": "Nouvelle règle",
@@ -271,7 +276,9 @@
       "dnrTabIdsEmpty": "tabIds ne peut pas être un tableau vide",
       "dnrTabIdInvalid": "L’ID d’onglet doit être un entier >= -1 (-1 représente les requêtes hors onglet)",
       "dnrResponseHeadersEmpty": "La liste de conditions responseHeaders ne peut pas être un tableau vide",
-      "dnrResponseHeaderValuesEmpty": "values d’en-tête de réponse ne peut pas être vide (omettez values pour vérifier la présence, ou ajoutez \"\" pour une valeur vide)"
+      "dnrResponseHeaderValuesEmpty": "values d’en-tête de réponse ne peut pas être vide (omettez values pour vérifier la présence, ou ajoutez \"\" pour une valeur vide)",
+      "pagePatchMethodsEmpty": "methods ne peut pas être un tableau vide (omettez methods pour correspondre à toutes les méthodes HTTP)",
+      "pagePatchUnexpectedFields": "La configuration de correctif de page contient des champs inattendus ou non pris en charge pour la variante actuelle"
     },
     "matchTester": {
       "trigger": "Tester la correspondance",
@@ -348,13 +355,17 @@
       "responseHeadersHint": "Vide par défaut, Content-Type est déduit du type de corps ; un Content-Type explicite remplace la valeur par défaut.",
       "responseHeadersPassthroughHint": "Remplace ou complète les en-têtes réels du serveur ; laissez vide pour les conserver intacts.",
       "responseHeadersSseHint": "Content-Type est fixé à text/event-stream; charset=utf-8. Les en-têtes personnalisés ne sont visibles que pour fetch, pas pour EventSource natif.",
-      "forbiddenResponseHeaderWarning": "Les correctifs de page ne peuvent pas écrire Set-Cookie / Set-Cookie2 dans les cookies du navigateur et XHR les masque par spécification."
+      "forbiddenResponseHeaderWarning": "Les correctifs de page ne peuvent pas écrire Set-Cookie / Set-Cookie2 dans les cookies du navigateur et XHR les masque par spécification.",
+      "statusTextLabel": "Texte de statut",
+      "statusTextPlaceholder": "ex. OK, Not Found (laisser vide pour omettre)"
     },
     "delayActionEditor": {
       "preset": "Profil réseau",
       "latency": "Latence (ms)",
       "download": "Téléchargement ({{unit}})",
-      "upload": "Envoi ({{unit}})"
+      "upload": "Envoi ({{unit}})",
+      "unitConversionHint": "Édité en {{unit}} et enregistré en JSON en kbps (1 {{unit}} = 8 kbps) ; 0 signifie illimité.",
+      "presetOmitHint": "Les préréglages n'enregistrent que throttlePreset en JSON ; modifier une valeur passe en custom (1 {{unit}} = 8 kbps)."
     },
     "requestBodyActionEditor": {
       "sourceModeLabel": "Source du contenu",
@@ -601,6 +612,14 @@
         "advanced": "Paramètres avancés",
         "advancedHint": "Affiche la casse, les types de ressources, domaines, onglets, en-têtes de réponse et priorité. Désactiver conserve les valeurs saisies.",
         "configuredCount": "{{count}} déf."
+      }
+    },
+    "pagePatch": {
+      "allUrlsSerializedHint": "Correspond à toutes les URL (sérialisé en matchType: \"wildcard\", pattern: \"*\") ; les autres conditions restent actives.",
+      "documentConditionHint": "L'injection dans le document cible l'URL de la page principale (target: \"document\") et n'inclut ni methods ni bodyMatch.",
+      "jsonPreviewAriaLabel": "Aperçu en lecture seule de la règle de correctif de page",
+      "toolbar": {
+        "advancedHint": "Affiche la correspondance du corps (bodyMatch), la portée (scope) et le texte de statut Mock (statusText) ; désactiver conserve les valeurs."
       }
     }
   },
@@ -992,7 +1011,8 @@
     "dnrUrlFilterInvalidPrefix": "Le motif « {{pattern}} » de la règle {{ruleId}} commence par ||*, préfixe rejeté par Chrome DNR.",
     "dnrPatternNonAscii": "Le motif « {{pattern}} » de la règle {{ruleId}} contient des caractères non ASCII et sera rejeté par Chrome DNR.",
     "dnrDynamicVariablesRemoved": "Les champs ({{fields}}) de la règle {{ruleId}} contiennent des espaces réservés de variables dynamiques ; depuis la v5, DNR les conserve de manière littérale.",
-    "dnrDeprecatedDomainsMigrated": "Les champs obsolètes domains / excludedDomains de la règle {{ruleId}} ont été migrés vers initiatorDomains / excludedInitiatorDomains."
+    "dnrDeprecatedDomainsMigrated": "Les champs obsolètes domains / excludedDomains de la règle {{ruleId}} ont été migrés vers initiatorDomains / excludedInitiatorDomains.",
+    "pagePatchMockDelayMigrated": "Le délai Mock ({{delayMs}} ms) de la règle {{ruleId}} a été fusionné dans l'action delay de la même règle."
   },
   "ruleList": {
     "sessionBadge": "Session",
@@ -1005,7 +1025,8 @@
     },
     "methods": {
       "excluded": "Sauf {{methods}}",
-      "excludedShort": "≠ {{methods}}"
+      "excludedShort": "≠ {{methods}}",
+      "document": "Document"
     },
     "condition": {
       "allUrls": "Toutes les requêtes",

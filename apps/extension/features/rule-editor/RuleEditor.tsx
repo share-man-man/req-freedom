@@ -45,6 +45,10 @@ import {
   type DnrDraftSlots,
 } from './dnr/useDnrRuleDraft';
 import { PagePatchRuleEditor } from './page-patch/PagePatchRuleEditor';
+import {
+  countConfiguredPagePatchAdvancedFields,
+  hasAdvancedPagePatchFieldError,
+} from './page-patch/page-patch-error-paths';
 import { FieldRow } from './shared/FieldRow';
 import { SegmentedControl, type SegmentedControlOption } from './shared/SegmentedControl';
 
@@ -259,11 +263,11 @@ export default function RuleEditor({
     onDraftChangeRef.current = onDraftChange;
   }, [onDraftChange]);
 
-  // 通知外层弹窗随通道与分栏 JSON 预览状态动态调整宽度。
+  // 通知外层弹窗随通道与分栏 JSON 预览状态动态调整宽度（DNR 与页面补丁双通道均支持）。
   useEffect(() => {
     onLayoutChange?.({
       channel: activeChannel,
-      splitPreview: activeChannel === RuleExecutionChannel.Dnr && !embedded && splitPreview,
+      splitPreview: !embedded && splitPreview,
     });
   }, [activeChannel, embedded, onLayoutChange, splitPreview]);
 
@@ -458,15 +462,28 @@ export default function RuleEditor({
     activeChannel === RuleExecutionChannel.PagePatch
       ? (pagePatchDraftRef.current ?? createDefaultPagePatchRule(effectiveBaseMeta))
       : null;
-  /** 是否在弹窗底栏左侧展示 DNR「高级配置」开关（仅非嵌入 DNR 通道展示）。 */
-  const showDnrAdvancedToggle =
+  /** 当前是否处于非嵌入 DNR 通道。 */
+  const isDnrActive =
     !embedded && activeChannel === RuleExecutionChannel.Dnr && initialDnrRule !== null;
-  /** 当前 DNR 规则的已配置高级字段数量（渲染期同步派生，SSR 首帧与实时编辑态均即时准确）。 */
-  const configuredDnrAdvancedCount =
-    showDnrAdvancedToggle && dnrSlots !== null ? countConfiguredAdvancedFields(dnrSlots) : 0;
-  /** 当前校验错误是否命中已收起的 DNR 高级字段。 */
-  const hasHiddenDnrAdvancedError =
-    showDnrAdvancedToggle && !showAllFields && hasAdvancedDnrFieldError(error);
+  /** 是否在弹窗底栏左侧展示「高级配置」开关（非嵌入态下双通道统一提供）。 */
+  const showAdvancedToggle = !embedded;
+  /** 当前规则已配置的高级字段数量（渲染期同步派生，双通道各自统计）。 */
+  const configuredAdvancedCount = isDnrActive
+    ? dnrSlots !== null
+      ? countConfiguredAdvancedFields(dnrSlots)
+      : 0
+    : isPagePatchRule(currentDraft)
+      ? countConfiguredPagePatchAdvancedFields(currentDraft)
+      : 0;
+  /** 当前校验错误是否命中已收起的高级字段。 */
+  const hasHiddenAdvancedError =
+    showAdvancedToggle &&
+    !showAllFields &&
+    (isDnrActive ? hasAdvancedDnrFieldError(error) : hasAdvancedPagePatchFieldError(error));
+  /** 当前通道对应的底栏「高级配置」说明气泡文案。 */
+  const advancedHintText = t(
+    isDnrActive ? 'ruleEditor.dnr.toolbar.advancedHint' : 'ruleEditor.pagePatch.toolbar.advancedHint',
+  );
 
   return (
     <div className={embedded ? 'min-w-0' : 'flex min-h-0 flex-1 flex-col overflow-hidden'}>
@@ -600,6 +617,11 @@ export default function RuleEditor({
             key="page-patch-editor"
             initialRule={initialPagePatchRule}
             baseMeta={effectiveBaseMeta}
+            embedded={embedded}
+            splitPreview={splitPreview}
+            onSplitPreviewChange={setSplitPreview}
+            showAllFields={showAllFields}
+            onShowAllFieldsChange={setShowAllFields}
             onDraftChange={handlePagePatchDraftChange}
             error={error}
             revealRequest={revealRequest}
@@ -613,41 +635,44 @@ export default function RuleEditor({
           data-rule-editor-footer=""
           className="shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-2"
         >
-          {/* 关键步骤：DNR「高级配置」开关归位于底栏左侧，右侧操作按钮独立 ml-auto 保证桌面与窄屏换行时均右对齐。 */}
-          {showDnrAdvancedToggle && (
+          {/* 关键步骤：双通道统一的「高级配置」开关归位于底栏左侧，右侧操作按钮独立 ml-auto 保持右对齐。 */}
+          {showAdvancedToggle && (
             <div
-              data-dnr-advanced-footer-control=""
+              data-advanced-footer-control=""
+              data-dnr-advanced-footer-control={isDnrActive ? '' : undefined}
               className="mr-auto flex min-w-0 items-center gap-1.5"
             >
               <Label
                 htmlFor={dnrAdvancedSwitchId}
                 className={`cursor-pointer whitespace-nowrap text-xs font-medium ${
-                  hasHiddenDnrAdvancedError ? 'text-destructive' : 'text-foreground'
+                  hasHiddenAdvancedError ? 'text-destructive' : 'text-foreground'
                 }`}
               >
                 {t('ruleEditor.dnr.toolbar.advanced')}
               </Label>
-              <InfoHint contentClassName="w-64">{t('ruleEditor.dnr.toolbar.advancedHint')}</InfoHint>
+              <InfoHint contentClassName="w-64">{advancedHintText}</InfoHint>
               <Switch
                 id={dnrAdvancedSwitchId}
                 checked={showAllFields}
                 onCheckedChange={setShowAllFields}
               />
-              {!showAllFields && configuredDnrAdvancedCount > 0 && (
+              {!showAllFields && configuredAdvancedCount > 0 && (
                 <Badge
                   variant="muted"
-                  data-dnr-advanced-count={configuredDnrAdvancedCount}
+                  data-advanced-count={configuredAdvancedCount}
+                  data-dnr-advanced-count={isDnrActive ? configuredAdvancedCount : undefined}
                   className="ml-0.5 shrink-0 px-1.5 py-0 text-[10px] font-medium text-primary"
                 >
                   {t('ruleEditor.dnr.toolbar.configuredCount', {
-                    count: configuredDnrAdvancedCount,
+                    count: configuredAdvancedCount,
                   })}
                 </Badge>
               )}
-              {hasHiddenDnrAdvancedError && (
+              {hasHiddenAdvancedError && (
                 <span
                   aria-hidden="true"
-                  data-dnr-advanced-error-dot=""
+                  data-advanced-error-dot=""
+                  data-dnr-advanced-error-dot={isDnrActive ? '' : undefined}
                   className="size-1.5 shrink-0 rounded-full bg-destructive"
                 />
               )}

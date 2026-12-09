@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type {
   DnrRule,
-  MockResponseAction,
   ModifyRequestAction,
   PagePatchRule,
+  RequestPagePatchRule,
+  SseMockResponseAction,
 } from '@req-freedom/shared';
 import {
   BodyMatchType,
@@ -20,8 +21,11 @@ import {
   LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE,
   MatchType,
   MigrationWarningCode,
+  MockBodyType,
   MockResponseDelivery,
   MockResponseMode,
+  NetworkThrottlePreset,
+  PagePatchTarget,
   RequestBodyMode,
   RequestBodySourceMode,
   RuleActionType,
@@ -30,10 +34,12 @@ import {
   RuleValidationCode,
   SseEndBehavior,
   SseSendMode,
+  getPagePatchActions,
   isDnrRule,
 } from '@req-freedom/shared';
 import configurationV4Complete from '../../../../apps/docs/docs/public/examples/configuration-v4.complete.json';
 import configurationV5Complete from '../../../../apps/docs/docs/public/examples/configuration-v5.complete.json';
+import configurationV6Complete from '../../../../apps/docs/docs/public/examples/configuration-v6.complete.json';
 import requestLabConfiguration from '../../../../fixtures/request-lab/req-freedom-config.json';
 import {
   ConfigExportError,
@@ -65,22 +71,23 @@ function configuration(actionOverrides: Record<string, unknown> = {}): Record<st
             name: 'SSE Mock',
             enabled: true,
             channel: RuleExecutionChannel.PagePatch,
-            methods: [],
-            matchType: MatchType.Contains,
-            pattern: '/events',
-            actions: [
-              {
-                type: RuleActionType.MockResponse,
-                mode: MockResponseMode.Static,
-                delivery: MockResponseDelivery.Sse,
-                statusCode: 200,
-                body: '',
-                sseEvents: [{ event: 'update', data: 'hello', id: '1', retryMs: 1000, delayMs: 50 }],
-                sseEndBehavior: SseEndBehavior.KeepOpen,
-                sseSendMode: SseSendMode.Manual,
-                ...actionOverrides,
+            pagePatch: {
+              target: PagePatchTarget.Request,
+              condition: {
+                matchType: MatchType.Contains,
+                pattern: '/events',
               },
-            ],
+              actions: [
+                {
+                  type: RuleActionType.MockResponse,
+                  delivery: MockResponseDelivery.Sse,
+                  sseEvents: [{ event: 'update', data: 'hello', id: '1', retryMs: 1000, delayMs: 50 }],
+                  sseEndBehavior: SseEndBehavior.KeepOpen,
+                  sseSendMode: SseSendMode.Manual,
+                  ...actionOverrides,
+                },
+              ],
+            },
           },
         ],
       },
@@ -130,10 +137,10 @@ function expectConfigError(content: string): ConfigExportError {
 }
 
 describe('createConfigurationExport & getConfigurationExportFileName', () => {
-  it('生成 schemaVersion=5 与合法文件名的导出快照', () => {
+  it('生成 schemaVersion=6 与合法文件名的导出快照', () => {
     /** 构造的导出快照。 */
     const exported = createConfigurationExport([], true);
-    expect(exported.schemaVersion).toBe(5);
+    expect(exported.schemaVersion).toBe(6);
     expect(exported.enabled).toBe(true);
     expect(exported.groups).toEqual([]);
     expect(getConfigurationExportFileName('2026-08-12T01:02:03.456Z')).toBe(
@@ -142,17 +149,17 @@ describe('createConfigurationExport & getConfigurationExportFileName', () => {
   });
 });
 
-describe('parseConfigurationExport SSE Mock（页面补丁零改动兼容）', () => {
+describe('parseConfigurationExport SSE Mock（v6 判别联合与旧版兼容）', () => {
   it('保留已校验的事件字段、空事件 ID 与缺省延迟语义', () => {
-    /** 解析后的页面补丁规则。 */
+    /** 解析后的请求级页面补丁规则。 */
     const rule = parseConfigurationExport(JSON.stringify(configuration())).groups[0]
-      ?.rules[0] as PagePatchRule;
+      ?.rules[0] as RequestPagePatchRule;
     /** 解析后的 SSE Mock 动作。 */
-    const action = rule.actions[0] as MockResponseAction;
+    const action = rule.pagePatch.actions[0] as SseMockResponseAction;
 
-    expect(action).toMatchObject({
+    expect(action).toEqual({
+      type: RuleActionType.MockResponse,
       delivery: MockResponseDelivery.Sse,
-      statusCode: 200,
       sseEndBehavior: SseEndBehavior.KeepOpen,
       sseSendMode: SseSendMode.Manual,
       sseEvents: [{ event: 'update', data: 'hello', id: '1', retryMs: 1000, delayMs: 50 }],
@@ -161,34 +168,67 @@ describe('parseConfigurationExport SSE Mock（页面补丁零改动兼容）', (
     /** 不应补写 delayMs 的 SSE Mock 动作。 */
     const resetRule = parseConfigurationExport(
       JSON.stringify(configuration({ sseEvents: [{ data: 'reset', id: '' }] })),
-    ).groups[0]?.rules[0] as PagePatchRule;
+    ).groups[0]?.rules[0] as RequestPagePatchRule;
     /** 对应动作。 */
-    const resetAction = resetRule.actions[0] as MockResponseAction;
-    expect(resetAction).toMatchObject({ sseEvents: [{ data: 'reset', id: '' }] });
-    expect(resetAction.sseEvents?.[0]).not.toHaveProperty('delayMs');
+    const resetAction = resetRule.pagePatch.actions[0] as SseMockResponseAction;
+    expect(resetAction.sseEvents).toEqual([{ data: 'reset', id: '' }]);
+    expect(resetAction.sseEvents[0]).not.toHaveProperty('delayMs');
   });
 
-  it('旧配置缺省为自动发送，并拒绝非法发送方式、动态 SSE、非 200 与空事件列表', () => {
+  it('旧配置缺省为自动发送并迁移为 v6，v6 拒绝非法发送方式、多余变体字段与空事件列表', () => {
     /** 不含发送方式的 v2 SSE 配置。 */
-    const legacyConfiguration = {
-      ...configuration({ sseSendMode: undefined }),
-      schemaVersion: 2,
-    };
+    const legacyConfiguration = singleRuleDoc(
+      {
+        id: 'rule',
+        name: 'SSE Mock',
+        enabled: true,
+        channel: RuleExecutionChannel.PagePatch,
+        methods: [],
+        matchType: MatchType.Contains,
+        pattern: '/events',
+        actions: [
+          {
+            type: RuleActionType.MockResponse,
+            mode: MockResponseMode.Static,
+            delivery: MockResponseDelivery.Sse,
+            statusCode: 200,
+            body: '',
+            sseEvents: [{ data: 'hello' }],
+            sseEndBehavior: SseEndBehavior.KeepOpen,
+          },
+        ],
+      },
+      2,
+    );
     /** 迁移后的页面补丁规则。 */
     const legacyRule = parseConfigurationExport(JSON.stringify(legacyConfiguration)).groups[0]
-      ?.rules[0] as PagePatchRule;
-    expect(legacyRule.actions[0]).toMatchObject({ sseSendMode: SseSendMode.Auto });
+      ?.rules[0] as RequestPagePatchRule;
+    expect(legacyRule.pagePatch.actions[0]).toEqual({
+      type: RuleActionType.MockResponse,
+      delivery: MockResponseDelivery.Sse,
+      sseSendMode: SseSendMode.Auto,
+      sseEndBehavior: SseEndBehavior.KeepOpen,
+      sseEvents: [{ data: 'hello' }],
+    });
 
     for (const overrides of [
       { sseSendMode: 'unknown' },
       { sseSendMode: SseSendMode.Manual, sseEndBehavior: SseEndBehavior.Loop },
-      { mode: MockResponseMode.Dynamic, functionCode: 'function mock() {}' },
-      { statusCode: 204 },
       { sseEvents: [] },
     ]) {
       /** 捕获到的结构化错误。 */
       const error = expectConfigError(JSON.stringify(configuration(overrides)));
       expect(error.code).toBe(ConfigExportErrorCode.InvalidMockConfig);
+    }
+
+    for (const overrides of [
+      { mode: MockResponseMode.Dynamic, functionCode: 'function mock() {}' },
+      { statusCode: 204 },
+    ]) {
+      /** v6 SSE 携带缓冲变体多余字段时必须被拒绝。 */
+      const error = expectConfigError(JSON.stringify(configuration(overrides)));
+      expect(error.code).toBe(ConfigExportErrorCode.RuleSemanticInvalid);
+      expect(error.validationIssue?.code).toBe(RuleValidationCode.PagePatchUnexpectedFields);
     }
   });
 });
@@ -200,7 +240,7 @@ describe('parseConfigurationExportWithReport 旧版 v2–v4 兼容迁移', () =>
       JSON.stringify(configurationV4Complete),
     );
 
-    expect(parsed.schemaVersion).toBe(5);
+    expect(parsed.schemaVersion).toBe(6);
     expect(parsed.groups).toHaveLength(configurationV4Complete.groups.length);
     /** 迁移后的 DNR 分组规则（原 3 条，因 rule-redirect-assets 含 2 个动作拆为 4 条）。 */
     const dnrRules = parsed.groups[0]?.rules ?? [];
@@ -228,7 +268,10 @@ describe('parseConfigurationExportWithReport 旧版 v2–v4 兼容迁移', () =>
         ruleId: 'rule-inject-query',
       }),
     );
-    expect(parsed.groups[1]).toEqual(configurationV4Complete.groups[1]);
+    expect(parsed.groups[1]?.rules).toHaveLength(configurationV4Complete.groups[1]!.rules.length);
+    expect((parsed.groups[1]?.rules[0] as PagePatchRule).pagePatch.target).toBe(
+      PagePatchTarget.Request,
+    );
   });
 
   it('导入 v3 modify-request-body 与 v4 含动态变量/window 作用域的旧 DNR 规则并返回对应 warnings', () => {
@@ -303,10 +346,10 @@ describe('parseConfigurationExportWithReport 旧版 v2–v4 兼容迁移', () =>
     const { configuration: parsed, warnings } = parseConfigurationExportWithReport(
       JSON.stringify(legacy),
     );
-    expect(parsed.schemaVersion).toBe(5);
+    expect(parsed.schemaVersion).toBe(6);
     /** 迁移后的页面补丁规则。 */
-    const pageRule = parsed.groups[0]?.rules[0] as PagePatchRule;
-    expect(pageRule.actions[0]).toEqual({
+    const pageRule = parsed.groups[0]?.rules[0] as RequestPagePatchRule;
+    expect(pageRule.pagePatch.actions[0]).toEqual({
       type: RuleActionType.ModifyRequest,
       body: {
         sourceMode: RequestBodySourceMode.Static,
@@ -406,15 +449,15 @@ describe('parseConfigurationExportWithReport 旧版 v2–v4 兼容迁移', () =>
 });
 
 describe('parseConfigurationExportWithReport v5 原生 DNR 协议', () => {
-  it('导入 Request Lab v5 fixture 零 warning、保留 9 条 DNR 规则与 RE2 前瞻正则并往返一致', () => {
+  it('导入 Request Lab v5 fixture 自动升至 v6、保留 9 条 DNR 规则与 RE2 前瞻正则', () => {
     /** 解析后的 Request Lab 配置与警告列表。 */
     const { configuration: parsed, warnings } = parseConfigurationExportWithReport(
       JSON.stringify(requestLabConfiguration),
     );
 
     expect(warnings).toEqual([]);
-    expect(parsed.schemaVersion).toBe(5);
-    expect(parsed).toEqual(requestLabConfiguration);
+    expect(parsed.schemaVersion).toBe(6);
+    expect(parsed.groups[0]).toEqual(requestLabConfiguration.groups[0]);
     /** DNR 分组下的全部规则。 */
     const dnrRules = parsed.groups[0]?.rules ?? [];
     expect(dnrRules).toHaveLength(9);
@@ -425,26 +468,30 @@ describe('parseConfigurationExportWithReport v5 原生 DNR 协议', () => {
     expect(invalidRegexRule.dnr.condition.regexFilter).toBe('/api/registration-probe(?=\\.json)');
   });
 
-  it('导入文档站 v5 完整示例零 warning、往返一致并覆盖全部 DNR 与页面补丁动作', () => {
+  it('导入文档站 v5 与 v6 完整示例零 warning，v6 往返一致并覆盖全部动作', () => {
     /** 解析后的 v5 完整示例配置与警告列表。 */
-    const { configuration: parsed, warnings } = parseConfigurationExportWithReport(
-      JSON.stringify(configurationV5Complete),
-    );
+    const migratedV5 = parseConfigurationExportWithReport(JSON.stringify(configurationV5Complete));
+    expect(migratedV5.warnings).toEqual([]);
+    expect(migratedV5.configuration.schemaVersion).toBe(6);
 
-    expect(warnings).toEqual([]);
-    expect(parsed.schemaVersion).toBe(5);
-    expect(parsed).toEqual(configurationV5Complete);
+    /** 解析后的 v6 完整示例配置与警告列表。 */
+    const { configuration: parsedV6, warnings: warningsV6 } = parseConfigurationExportWithReport(
+      JSON.stringify(configurationV6Complete),
+    );
+    expect(warningsV6).toEqual([]);
+    expect(parsedV6.schemaVersion).toBe(6);
+    expect(parsedV6).toEqual(configurationV6Complete);
 
     /** 示例覆盖的 DNR 动作类型集合。 */
     const dnrActions = new Set<DnrRuleActionType>();
     /** 示例覆盖的页面补丁动作类型集合。 */
     const pageActions = new Set<RuleActionType>();
-    for (const group of parsed.groups) {
+    for (const group of migratedV5.configuration.groups) {
       for (const rule of group.rules) {
         if (isDnrRule(rule)) {
           dnrActions.add(rule.dnr.action.type);
         } else {
-          for (const action of rule.actions) {
+          for (const action of getPagePatchActions(rule)) {
             pageActions.add(action.type);
           }
         }
@@ -454,7 +501,7 @@ describe('parseConfigurationExportWithReport v5 原生 DNR 协议', () => {
     expect([...pageActions].sort()).toEqual(Object.values(RuleActionType).sort());
 
     /** 显式保留 excludedResourceTypes: [] 的强制 HTTPS 规则。 */
-    const upgradeRule = parsed.groups[0]?.rules.find(
+    const upgradeRule = migratedV5.configuration.groups[0]?.rules.find(
       (item) => item.id === 'rule-upgrade-scheme',
     ) as DnrRule;
     expect(upgradeRule.dnr.condition.excludedResourceTypes).toEqual([]);
@@ -679,49 +726,162 @@ describe('parseConfigurationExportWithReport v5 原生 DNR 协议', () => {
     expect(parseConfigurationExport(JSON.stringify(crossPoolDup)).groups[0]?.rules).toHaveLength(2);
   });
 
-  it('v5 页面补丁仍拒绝 InsertScript 携带 bodyMatch 与 GET 改请求体', () => {
-    /** 携带 bodyMatch 的脚本注入规则。 */
-    const scriptWithBody = singleRuleDoc({
-      id: 'r-script',
-      name: 'Script',
-      enabled: true,
-      channel: RuleExecutionChannel.PagePatch,
-      methods: [HttpMethod.Get],
-      matchType: MatchType.Contains,
-      pattern: '/app',
-      bodyMatch: { type: BodyMatchType.Contains, value: 'x' },
-      actions: [
-        {
-          type: RuleActionType.InsertScript,
-          codeType: InsertScriptCodeType.JavaScript,
-          timing: InsertScriptTiming.DocumentEnd,
-          code: 'console.log(1)',
-        },
-      ],
-    });
+  it('v5 页面补丁仍拒绝 InsertScript 携带 bodyMatch 与 GET 改请求体，v6 拒绝旧平铺字段与跨变体多余键', () => {
+    /** v5 携带 bodyMatch 的脚本注入规则。 */
+    const scriptWithBody = singleRuleDoc(
+      {
+        id: 'r-script',
+        name: 'Script',
+        enabled: true,
+        channel: RuleExecutionChannel.PagePatch,
+        methods: [HttpMethod.Get],
+        matchType: MatchType.Contains,
+        pattern: '/app',
+        bodyMatch: { type: BodyMatchType.Contains, value: 'x' },
+        actions: [
+          {
+            type: RuleActionType.InsertScript,
+            codeType: InsertScriptCodeType.JavaScript,
+            timing: InsertScriptTiming.DocumentEnd,
+            code: 'console.log(1)',
+          },
+        ],
+      },
+      5,
+    );
     expect(expectConfigError(JSON.stringify(scriptWithBody)).code).toBe(
       ConfigExportErrorCode.BodyMatchChannelInvalid,
     );
 
-    /** GET 下配置请求体改写的页面补丁规则。 */
+    /** v5 Mock 携带 delayMs 时自动迁移合并进同规则 delay 动作并输出 warning。 */
+    const v5WithMockDelay = singleRuleDoc(
+      {
+        id: 'r-mock-delay',
+        name: 'Delayed Mock',
+        enabled: true,
+        channel: RuleExecutionChannel.PagePatch,
+        methods: [HttpMethod.Get],
+        matchType: MatchType.Contains,
+        pattern: '/api/slow',
+        actions: [
+          {
+            type: RuleActionType.MockResponse,
+            mode: MockResponseMode.Static,
+            statusCode: 200,
+            body: 'ok',
+            delayMs: 180,
+          },
+        ],
+      },
+      5,
+    );
+    /** 迁移结果。 */
+    const migratedDelay = parseConfigurationExportWithReport(JSON.stringify(v5WithMockDelay));
+    expect(migratedDelay.warnings).toEqual([
+      {
+        code: MigrationWarningCode.PagePatchMockDelayMigrated,
+        ruleId: 'r-mock-delay',
+        delayMs: 180,
+      },
+    ]);
+    expect(
+      (migratedDelay.configuration.groups[0]?.rules[0] as RequestPagePatchRule).pagePatch.actions[1],
+    ).toEqual({
+      type: RuleActionType.Delay,
+      throttlePreset: NetworkThrottlePreset.Custom,
+      latencyMs: 180,
+      downloadKbps: 0,
+      uploadKbps: 0,
+    });
+
+    /** v6 携带旧平铺字段被拒绝。 */
+    const v6Flat = singleRuleDoc({
+      id: 'r-v6-flat',
+      name: 'Flat',
+      enabled: true,
+      channel: RuleExecutionChannel.PagePatch,
+      pattern: '/api',
+      pagePatch: {
+        target: PagePatchTarget.Request,
+        condition: { matchType: MatchType.Contains, pattern: '/api' },
+        actions: [{ type: RuleActionType.Delay, throttlePreset: NetworkThrottlePreset.Fast3G }],
+      },
+    });
+    expect(expectConfigError(JSON.stringify(v6Flat)).code).toBe(
+      ConfigExportErrorCode.LegacyPagePatchFieldsNotAllowed,
+    );
+
+    /** v6 文档注入携带 methods 被拒绝。 */
+    const v6DocWithMethods = singleRuleDoc({
+      id: 'r-v6-doc',
+      name: 'Doc',
+      enabled: true,
+      channel: RuleExecutionChannel.PagePatch,
+      pagePatch: {
+        target: PagePatchTarget.Document,
+        condition: { matchType: MatchType.Contains, pattern: '/app', methods: [HttpMethod.Get] },
+        action: {
+          type: RuleActionType.InsertScript,
+          codeType: InsertScriptCodeType.Css,
+          timing: InsertScriptTiming.DocumentEnd,
+          code: 'body {}',
+        },
+      },
+    });
+    expect(expectConfigError(JSON.stringify(v6DocWithMethods)).validationIssue?.code).toBe(
+      RuleValidationCode.PagePatchUnexpectedFields,
+    );
+
+    /** v6 静态 Mock 携带已废弃 delayMs 被拒绝。 */
+    const v6MockDelayMs = singleRuleDoc({
+      id: 'r-v6-delayms',
+      name: 'DelayMs',
+      enabled: true,
+      channel: RuleExecutionChannel.PagePatch,
+      pagePatch: {
+        target: PagePatchTarget.Request,
+        condition: { matchType: MatchType.Contains, pattern: '/api' },
+        actions: [
+          {
+            type: RuleActionType.MockResponse,
+            delivery: MockResponseDelivery.Buffered,
+            mode: MockResponseMode.Static,
+            statusCode: 200,
+            bodyType: MockBodyType.Text,
+            body: 'ok',
+            delayMs: 100,
+          },
+        ],
+      },
+    });
+    expect(expectConfigError(JSON.stringify(v6MockDelayMs)).validationIssue?.code).toBe(
+      RuleValidationCode.PagePatchUnexpectedFields,
+    );
+
+    /** v6 GET 下配置请求体改写被拒绝。 */
     const getBody = singleRuleDoc({
       id: 'r-body',
       name: 'Body',
       enabled: true,
       channel: RuleExecutionChannel.PagePatch,
-      methods: [HttpMethod.Get],
-      matchType: MatchType.Contains,
-      pattern: '/api',
-      actions: [
-        {
-          type: RuleActionType.ModifyRequest,
-          body: {
-            sourceMode: RequestBodySourceMode.Static,
-            mode: RequestBodyMode.Replace,
-            content: '{}',
-          },
+      pagePatch: {
+        target: PagePatchTarget.Request,
+        condition: {
+          matchType: MatchType.Contains,
+          pattern: '/api',
+          methods: [HttpMethod.Get],
         },
-      ],
+        actions: [
+          {
+            type: RuleActionType.ModifyRequest,
+            body: {
+              sourceMode: RequestBodySourceMode.Static,
+              mode: RequestBodyMode.Replace,
+              content: '{}',
+            },
+          },
+        ],
+      },
     });
     expect(expectConfigError(JSON.stringify(getBody)).code).toBe(
       ConfigExportErrorCode.GetHeadCannotModifyBody,

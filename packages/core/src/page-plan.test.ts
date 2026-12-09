@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { PagePatchAction, PagePatchRule } from '@req-freedom/shared';
+import type { PagePatchRequestAction, RequestPagePatchRule } from '@req-freedom/shared';
 import {
   BodyMatchType,
   HeaderOperation,
-  HttpMethod,
   MatchType,
+  MockBodyType,
+  MockResponseDelivery,
   MockResponseMode,
+  NetworkThrottlePreset,
+  PagePatchTarget,
   RequestBodyMode,
   RequestBodySourceMode,
   RuleActionType,
@@ -16,41 +19,51 @@ import {
 import { resolvePagePlan, resolveSyncXhrSkippedHits, toSkippedHit } from './page-plan';
 
 /**
- * 构造一条页面补丁通道的测试规则。
+ * 构造一条请求级页面补丁通道的测试规则。
  * @param id 规则 ID
  * @param actions 规则动作
- * @returns 字段完整的业务规则
+ * @returns 字段完整的 v6 请求级页面补丁规则
  */
-function rule(id: string, actions: PagePatchAction[]): PagePatchRule {
+function rule(id: string, actions: PagePatchRequestAction[]): RequestPagePatchRule {
   return {
     id,
     name: id,
     enabled: true,
     channel: RuleExecutionChannel.PagePatch,
-    matchType: MatchType.Contains,
-    pattern: '/api',
-    methods: [] as HttpMethod[],
-    actions,
+    pagePatch: {
+      target: PagePatchTarget.Request,
+      condition: {
+        matchType: MatchType.Contains,
+        pattern: '/api',
+      },
+      actions,
+    },
   };
 }
 
 /** 短路 Mock（不发真实请求）。 */
 const SHORT_CIRCUIT_MOCK = rule('mock', [
-  { type: RuleActionType.MockResponse, mode: MockResponseMode.Static, statusCode: 200, statusText: 'OK', body: '{}' },
-] as PagePatchAction[]);
+  {
+    type: RuleActionType.MockResponse,
+    delivery: MockResponseDelivery.Buffered,
+    mode: MockResponseMode.Static,
+    statusCode: 200,
+    statusText: 'OK',
+    bodyType: MockBodyType.Json,
+    body: '{}',
+  },
+]);
 
 /** 基于真实响应的 Mock（仍会发真实请求）。 */
 const PASSTHROUGH_MOCK = rule('passthrough', [
   {
     type: RuleActionType.MockResponse,
+    delivery: MockResponseDelivery.Buffered,
     mode: MockResponseMode.Dynamic,
     passthrough: true,
-    statusCode: 200,
-    statusText: 'OK',
-    body: '',
     functionCode: 'function mock(req, res) { return res.json; }',
   },
-] as PagePatchAction[]);
+]);
 
 /** 仅改请求体的请求改写规则。 */
 const MODIFY_BODY = rule('modify-body', [
@@ -62,7 +75,7 @@ const MODIFY_BODY = rule('modify-body', [
       content: '{"a":1}',
     },
   },
-] as PagePatchAction[]);
+]);
 
 /** 仅改请求头的请求改写规则。 */
 const MODIFY_HEADERS = rule('modify-headers', [
@@ -70,7 +83,7 @@ const MODIFY_HEADERS = rule('modify-headers', [
     type: RuleActionType.ModifyRequest,
     headers: [{ operation: HeaderOperation.Set, header: 'X-Env', value: 'canary' }],
   },
-] as PagePatchAction[]);
+]);
 
 /** 同时改请求头和请求体的请求改写规则。 */
 const MODIFY_HEADERS_AND_BODY = rule('modify-both', [
@@ -83,12 +96,12 @@ const MODIFY_HEADERS_AND_BODY = rule('modify-both', [
       content: '{"b":2}',
     },
   },
-] as PagePatchAction[]);
+]);
 
 /** 网络限速规则。 */
 const DELAY = rule('delay', [
-  { type: RuleActionType.Delay, preset: 'fast-3g' },
-] as unknown as PagePatchAction[]);
+  { type: RuleActionType.Delay, throttlePreset: NetworkThrottlePreset.Fast3G },
+]);
 
 describe('resolvePagePlan', () => {
   it('基于真实响应的 Mock 下请求改写仍会执行并记一条命中', () => {
@@ -221,10 +234,16 @@ describe('resolveSyncXhrSkippedHits', () => {
 
   it('带请求体条件的规则不上报——同步路径读不到请求体，无从确认是否真的匹配', () => {
     /** 只在请求体命中时才生效的 Mock 规则。 */
-    const bodyMatched: PagePatchRule = {
+    const bodyMatched: RequestPagePatchRule = {
       ...SHORT_CIRCUIT_MOCK,
       id: 'body-matched',
-      bodyMatch: { type: BodyMatchType.Contains, value: 'x' },
+      pagePatch: {
+        ...SHORT_CIRCUIT_MOCK.pagePatch,
+        condition: {
+          ...SHORT_CIRCUIT_MOCK.pagePatch.condition,
+          bodyMatch: { type: BodyMatchType.Contains, value: 'x' },
+        },
+      },
     };
 
     expect(resolveSyncXhrSkippedHits([bodyMatched], 'https://x/api', 'POST', 1)).toEqual([]);

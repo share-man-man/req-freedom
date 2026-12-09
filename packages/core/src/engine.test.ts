@@ -1,48 +1,66 @@
 import { describe, expect, it } from 'vitest';
-import type { DnrRule, PagePatchRule, Rule } from '@req-freedom/shared';
+import type {
+  DnrRule,
+  DocumentPagePatchRule,
+  PagePatchRequestCondition,
+  PagePatchRule,
+  RequestPagePatchRule,
+  Rule,
+} from '@req-freedom/shared';
 import {
   DnrRuleActionType,
   HttpMethod,
+  InsertScriptCodeType,
+  InsertScriptTiming,
   MatchType,
+  MockBodyType,
+  MockResponseDelivery,
   MockResponseMode,
+  PagePatchTarget,
   RuleActionType,
   RuleExecutionChannel,
   isDnrRule,
   isPagePatchRule,
 } from '@req-freedom/shared';
-import { filterRulesByChannel, findMatchedRules } from './engine';
+import { filterRulesByChannel, findMatchedDocumentRules, findMatchedRules } from './engine';
 
 /**
- * 构造一条用于页面补丁匹配测试的规则。
+ * 构造一条用于请求级页面补丁匹配测试的规则。
  * @param id 规则 ID
  * @param matchType 匹配方式
  * @param pattern 匹配模式
- * @param overrides 需要覆盖的规则字段
- * @returns 字段完整的页面补丁规则
+ * @param options 可选的 `enabled` 与 `condition` 覆写
+ * @returns 字段完整的 v6 请求级页面补丁规则
  */
 function rule(
   id: string,
   matchType: MatchType,
   pattern: string,
-  overrides: Partial<PagePatchRule> = {},
-): PagePatchRule {
+  options: { enabled?: boolean; condition?: Partial<PagePatchRequestCondition> } = {},
+): RequestPagePatchRule {
   return {
     id,
     name: id,
-    enabled: true,
+    enabled: options.enabled ?? true,
     channel: RuleExecutionChannel.PagePatch,
-    matchType,
-    pattern,
-    methods: [] as HttpMethod[],
-    actions: [
-      {
-        type: RuleActionType.MockResponse,
-        mode: MockResponseMode.Static,
-        statusCode: 200,
-        body: '{}',
+    pagePatch: {
+      target: PagePatchTarget.Request,
+      condition: {
+        matchType,
+        pattern,
+        ...options.condition,
       },
-    ],
-    ...overrides,
+      actions: [
+        {
+          type: RuleActionType.MockResponse,
+          delivery: MockResponseDelivery.Buffered,
+          mode: MockResponseMode.Static,
+          statusCode: 200,
+          bodyType: MockBodyType.Json,
+          body: '{}',
+        },
+      ],
+    },
   };
 }
 
@@ -57,7 +75,7 @@ function matches(target: PagePatchRule, url: string, method = 'GET'): boolean {
   return findMatchedRules(url, method, [target]).length > 0;
 }
 
-describe('findMatchedRules', () => {
+describe('findMatchedRules & findMatchedDocumentRules', () => {
   it('Contains 按子串匹配', () => {
     /** 子串匹配测试规则。 */
     const target = rule('a', MatchType.Contains, '/api/users');
@@ -90,7 +108,7 @@ describe('findMatchedRules', () => {
     expect(matches(target, 'https://x.com/api')).toBe(false);
   });
 
-  it('methods 为空数组表示不限方法', () => {
+  it('省略 methods 表示不限方法', () => {
     /** 不限方法的测试规则。 */
     const target = rule('a', MatchType.Contains, '/api');
 
@@ -101,7 +119,9 @@ describe('findMatchedRules', () => {
 
   it('方法比较大小写不敏感', () => {
     /** 限定 POST 方法的测试规则。 */
-    const target = rule('a', MatchType.Contains, '/api', { methods: [HttpMethod.Post] });
+    const target = rule('a', MatchType.Contains, '/api', {
+      condition: { methods: [HttpMethod.Post] },
+    });
 
     expect(matches(target, 'https://x.com/api', 'post')).toBe(true);
     expect(matches(target, 'https://x.com/api', 'POST')).toBe(true);
@@ -115,14 +135,35 @@ describe('findMatchedRules', () => {
     expect(matches(target, 'https://x.com/api')).toBe(false);
   });
 
-  it('保持传入顺序返回全部命中规则', () => {
-    /** 首条命中规则。 */
+  it('保持传入顺序返回全部命中规则，且请求匹配与文档匹配互不串用', () => {
+    /** 首条请求规则。 */
     const first = rule('first', MatchType.Contains, '/api');
-    /** 次条命中规则。 */
+    /** 次条请求规则。 */
     const second = rule('second', MatchType.Contains, '/api');
+    /** 文档注入规则。 */
+    const docRule: DocumentPagePatchRule = {
+      id: 'doc-1',
+      name: 'Doc',
+      enabled: true,
+      channel: RuleExecutionChannel.PagePatch,
+      pagePatch: {
+        target: PagePatchTarget.Document,
+        condition: { matchType: MatchType.Contains, pattern: '/api' },
+        action: {
+          type: RuleActionType.InsertScript,
+          codeType: InsertScriptCodeType.Css,
+          timing: InsertScriptTiming.DocumentEnd,
+          code: 'body {}',
+        },
+      },
+    };
 
-    expect(findMatchedRules('https://x.com/api', 'GET', [first, second]).map((item) => item.id))
-      .toEqual(['first', 'second']);
+    expect(
+      findMatchedRules('https://x.com/api', 'GET', [first, docRule, second]).map((item) => item.id),
+    ).toEqual(['first', 'second']);
+    expect(
+      findMatchedDocumentRules('https://x.com/api', [first, docRule, second]).map((item) => item.id),
+    ).toEqual(['doc-1']);
   });
 });
 
@@ -156,7 +197,7 @@ describe('通道类型守卫与 filterRulesByChannel 重载收窄', () => {
     const pageOnly: PagePatchRule[] = filterRulesByChannel(mixed, RuleExecutionChannel.PagePatch);
 
     expect(dnrOnly.map((item) => item.dnr.id)).toEqual([1000]);
-    expect(pageOnly.map((item) => item.pattern)).toEqual(['/api']);
+    expect(pageOnly.map((item) => item.pagePatch.condition.pattern)).toEqual(['/api']);
   });
 });
 

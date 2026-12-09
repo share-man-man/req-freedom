@@ -12,9 +12,7 @@ import type {
   DnrRuleCondition,
   DnrUrlTransform,
   MigrationWarning,
-  PagePatchAction,
   PagePatchRule,
-  RequestBodyModification,
   RequestHeaderModification,
   Rule,
   RuleGroup,
@@ -28,6 +26,7 @@ import {
   CONFIG_EXPORT_SCHEMA_VERSION,
   ConfigExportErrorCode,
   ConfigExportLabelKey,
+  DEFAULT_MOCK_STATUS,
   DnrDomainType,
   DnrRequestMethod,
   DnrResourceType,
@@ -42,6 +41,7 @@ import {
   MockResponseDelivery,
   MockResponseMode,
   NetworkThrottlePreset,
+  PagePatchTarget,
   RequestBodyMode,
   RequestBodySourceMode,
   RuleActionType,
@@ -56,6 +56,7 @@ import {
   isPlainRecord,
   isValidHttpHeaderName,
   isValidHttpHeaderValue,
+  isValidHttpStatusCode,
   parseSseEvent,
 } from '@req-freedom/shared';
 import { normalizeDnrRuleDraft, trimDnrRuleFields } from '../dnr/normalize';
@@ -71,14 +72,23 @@ import {
   type LegacyHeaderModification,
 } from '../legacy-dnr';
 import {
+  LEGACY_PAGE_PATCH_FLAT_FIELDS,
+  type LegacyPagePatchAction,
+  type LegacyPagePatchRule,
+  type LegacyPageRequestBodyModification,
+  type LegacyPageRequestHeaderModification,
+} from '../legacy-page-patch';
+import {
   createMigratedModifyRequestAction,
   isLegacyModifyRequestBodyAction,
   migrateDeprecatedDnrDomains,
   migrateRuleGroups,
 } from '../migration';
+import { isAllUrlsRule } from '../engine';
 import {
   countRegexCaptureGroups,
   getMaxRegexCaptureRef,
+  hasBodylessMethod,
   isAbsoluteHttpUrl,
   tryParseJson,
 } from '../utils';
@@ -86,10 +96,17 @@ import { resolveDynamicVariables } from '../variables';
 import {
   isExactMatchUrl,
   normalizeRecordNames,
+  normalizeRuleDraft,
   trimRuleFields,
   validatePagePatchRuleDraft,
   type RuleValidationIssue,
 } from './rule-draft';
+
+/** 原生 `dnr: DnrNativeRule` 结构的起始 schema 版本。 */
+const DNR_NATIVE_SCHEMA_VERSION = 5;
+
+/** 合法历史页面补丁动作类型集合。 */
+const VALID_LEGACY_PAGE_PATCH_ACTION_TYPES = new Set<string>(Object.values(RuleActionType));
 
 /** 运行时待校验的普通对象。 */
 type UnknownRecord = Record<string, unknown>;
@@ -324,10 +341,10 @@ function parseSseEvents(value: unknown, ruleId: string): SseEvent[] {
  * @param ruleId 所属规则 ID
  * @returns 已通过结构守卫的请求体改写配置
  */
-function parseRequestBodyModification(
+function parseLegacyRequestBodyModification(
   record: UnknownRecord,
   ruleId: string,
-): RequestBodyModification {
+): LegacyPageRequestBodyModification {
   if (
     !Object.values(RequestBodySourceMode).includes(record.sourceMode as RequestBodySourceMode) ||
     !Object.values(RequestBodyMode).includes(record.mode as RequestBodyMode) ||
@@ -351,11 +368,11 @@ function parseRequestBodyModification(
 }
 
 /**
- * 校验页面补丁请求改写中的请求头修改项结构，移除 `remove` 操作的历史残留 `value`。
+ * 校验历史 v2–v5 页面补丁请求改写中的请求头修改项结构，移除 `remove` 操作的历史残留 `value`。
  * @param value 待校验数组
  * @returns 已通过结构守卫的请求头修改项
  */
-function parsePageRequestHeaders(value: unknown): RequestHeaderModification[] {
+function parseLegacyPageRequestHeaders(value: unknown): LegacyPageRequestHeaderModification[] {
   if (!Array.isArray(value)) {
     throw new ConfigExportError(ConfigExportErrorCode.HeadersMustBeArray);
   }
@@ -435,14 +452,18 @@ function parseLegacyDnrHeaders(value: unknown): LegacyHeaderModification[] {
  * @param index 动作下标
  * @returns 已通过结构守卫的页面补丁动作
  */
-function parsePagePatchAction(value: unknown, ruleId: string, index: number): PagePatchAction {
+function parseLegacyPagePatchAction(
+  value: unknown,
+  ruleId: string,
+  index: number,
+): LegacyPagePatchAction {
   /** 动作对象。 */
   const action = requireRecord(value, {
     key: ConfigExportLabelKey.NthActionInRule,
     params: { ruleId, n: index + 1 },
   });
   if (isLegacyModifyRequestBodyAction(action)) {
-    return createMigratedModifyRequestAction(parseRequestBodyModification(action, ruleId));
+    return createMigratedModifyRequestAction(parseLegacyRequestBodyModification(action, ruleId));
   }
   if (typeof action.type === 'string' && LEGACY_DNR_ACTION_TYPES.has(action.type)) {
     throw new ConfigExportError(ConfigExportErrorCode.ActionChannelMismatch, {
@@ -591,14 +612,14 @@ function parsePagePatchAction(value: unknown, ruleId: string, index: number): Pa
         code: requireString(action.code, { key: ConfigExportLabelKey.InsertScriptCode }),
       };
     case RuleActionType.ModifyRequest: {
-      /** 已通过结构守卫的页面请求头修改项列表。 */
+      /** 已通过结构守卫的历史页面请求头修改项列表。 */
       const headers =
-        action.headers === undefined ? undefined : parsePageRequestHeaders(action.headers);
-      /** 已通过结构守卫的请求体改写配置。 */
+        action.headers === undefined ? undefined : parseLegacyPageRequestHeaders(action.headers);
+      /** 已通过结构守卫的历史请求体改写配置。 */
       const body =
         action.body === undefined
           ? undefined
-          : parseRequestBodyModification(
+          : parseLegacyRequestBodyModification(
               requireRecord(action.body, { key: ConfigExportLabelKey.RequestBody }),
               ruleId,
             );
@@ -1296,19 +1317,208 @@ function parseV5DnrRule(
 }
 
 /**
- * 解析并校验一条 `PagePatchRule`（v2–v5 通用，100% 保持 v4 语义）。
+ * 校验历史 v2–v5 平铺页面补丁规则的语义约束（保持历史导入错误契约不变）。
+ * @param rule 已清理空白的历史页面补丁规则
+ * @returns 首个语义问题；合法时返回 `null`
+ */
+function validateLegacyPagePatchRule(rule: LegacyPagePatchRule): RuleValidationIssue | null {
+  if (rule.actions.length === 0) {
+    return { field: 'actions', code: RuleValidationCode.ActionsRequired };
+  }
+  /** 已出现的历史动作类型集合。 */
+  const seenActionTypes = new Set<string>();
+  for (const action of rule.actions) {
+    if (!VALID_LEGACY_PAGE_PATCH_ACTION_TYPES.has(action.type)) {
+      return { field: 'actions', code: RuleValidationCode.ActionChannelMismatch };
+    }
+    if (seenActionTypes.has(action.type)) {
+      return { field: 'actions', code: RuleValidationCode.DuplicateActionType };
+    }
+    seenActionTypes.add(action.type);
+  }
+  /** 是否包含脚本注入动作。 */
+  const hasInsertScript = seenActionTypes.has(RuleActionType.InsertScript);
+  if (hasInsertScript && rule.actions.length > 1) {
+    return { field: 'actions', code: RuleValidationCode.InsertScriptMustBeStandalone };
+  }
+  if (!rule.name.trim()) {
+    return { field: 'name', code: RuleValidationCode.NameRequired };
+  }
+  /** 去除首尾空白后的匹配内容。 */
+  const pattern = rule.pattern.trim();
+  if (!pattern) {
+    return { field: 'pattern', code: RuleValidationCode.PatternRequired };
+  }
+  if (rule.matchType === MatchType.Equals && !isExactMatchUrl(pattern)) {
+    return { field: 'pattern', code: RuleValidationCode.PatternUrlAbsolute };
+  }
+  if (rule.matchType === MatchType.Regex) {
+    try {
+      new RegExp(pattern);
+    } catch {
+      return { field: 'pattern', code: RuleValidationCode.PatternRegexInvalid };
+    }
+  }
+  if (hasInsertScript && rule.methods.length > 0 && !rule.methods.includes(HttpMethod.Get)) {
+    return { field: 'methods', code: RuleValidationCode.InsertScriptMethodInvalid };
+  }
+  /** 是否存在开启请求体改写的动作。 */
+  const modifiesRequestBody = rule.actions.some(
+    (action) => action.type === RuleActionType.ModifyRequest && action.body !== undefined,
+  );
+  if (
+    !(isAllUrlsRule(rule) && rule.methods.length === 0) &&
+    hasBodylessMethod(rule.methods) &&
+    modifiesRequestBody
+  ) {
+    return { field: 'methods', code: RuleValidationCode.BodyMethodsRequired };
+  }
+  if (rule.bodyMatch !== undefined) {
+    if (hasInsertScript) {
+      return { field: 'bodyMatch', code: RuleValidationCode.BodyMatchChannelInvalid };
+    }
+    if (!rule.bodyMatch.value.trim()) {
+      return { field: 'bodyMatch', code: RuleValidationCode.BodyMatchValueRequired };
+    }
+    if (rule.bodyMatch.type === BodyMatchType.Regex) {
+      try {
+        new RegExp(rule.bodyMatch.value);
+      } catch {
+        return { field: 'bodyMatch', code: RuleValidationCode.BodyMatchRegexInvalid };
+      }
+    }
+  }
+  if (
+    rule.scope !== undefined &&
+    rule.scope.type !== RuleScopeType.AllTabs &&
+    rule.scope.targets.length === 0
+  ) {
+    return {
+      field: 'scope',
+      code: RuleValidationCode.ScopeTargetRequired,
+      scopeType: rule.scope.type,
+    };
+  }
+  for (const action of rule.actions) {
+    /** 历史动作错误锚点。 */
+    const field = `action:${action.type}`;
+    if (action.type === RuleActionType.InsertScript && !action.code.trim()) {
+      return { field, code: RuleValidationCode.InsertScriptCodeRequired };
+    }
+    if (action.type === RuleActionType.MockResponse) {
+      if (!isValidHttpStatusCode(action.statusCode)) {
+        return { field, code: RuleValidationCode.MockStatusCodeRange };
+      }
+      if (action.statusText !== undefined && !isValidHttpHeaderValue(action.statusText)) {
+        return { field, code: RuleValidationCode.MockStatusTextInvalid };
+      }
+      if (
+        action.delayMs !== undefined &&
+        (typeof action.delayMs !== 'number' || !Number.isFinite(action.delayMs) || action.delayMs < 0)
+      ) {
+        return { field, code: RuleValidationCode.MockDelayInvalid };
+      }
+      if (action.passthrough === true && action.mode !== MockResponseMode.Dynamic) {
+        return { field, code: RuleValidationCode.MockPassthroughRequiresDynamic };
+      }
+      if (action.responseHeaders) {
+        for (const [name, value] of Object.entries(action.responseHeaders)) {
+          if (!name.trim()) {
+            continue;
+          }
+          if (!isValidHttpHeaderName(name)) {
+            return { field, code: RuleValidationCode.HeaderNameInvalid };
+          }
+          if (!isValidHttpHeaderValue(value)) {
+            return { field, code: RuleValidationCode.HeaderValueInvalid };
+          }
+        }
+      }
+      if (action.delivery === MockResponseDelivery.Sse) {
+        if (!action.sseEvents || action.sseEvents.length === 0) {
+          return { field, code: RuleValidationCode.SseEventsRequired };
+        }
+        if (
+          action.mode !== MockResponseMode.Static ||
+          action.passthrough === true ||
+          action.statusCode !== DEFAULT_MOCK_STATUS ||
+          (action.sseSendMode === SseSendMode.Manual &&
+            action.sseEndBehavior === SseEndBehavior.Loop) ||
+          action.sseEvents.some((event) => !parseSseEvent(event))
+        ) {
+          return { field, code: RuleValidationCode.MockSseConfigInvalid };
+        }
+      }
+      if (action.mode === MockResponseMode.Dynamic && !action.functionCode?.trim()) {
+        return { field, code: RuleValidationCode.DynamicMockFunctionRequired };
+      }
+    }
+    if (action.type === RuleActionType.Delay) {
+      if (
+        !Object.values(NetworkThrottlePreset).includes(action.throttlePreset) ||
+        !Number.isFinite(action.latencyMs) ||
+        action.latencyMs < 0 ||
+        !Number.isFinite(action.downloadKbps) ||
+        action.downloadKbps < 0 ||
+        !Number.isFinite(action.uploadKbps) ||
+        action.uploadKbps < 0
+      ) {
+        return { field, code: RuleValidationCode.DelayConfigInvalid };
+      }
+    }
+    if (action.type === RuleActionType.ModifyRequest) {
+      /** 请求头修改项列表。 */
+      const headers = action.headers ?? [];
+      for (const item of headers) {
+        if (!item.header.trim()) {
+          return { field, code: RuleValidationCode.RequestHeaderNameRequired };
+        }
+        if (!isValidHttpHeaderName(item.header)) {
+          return { field, code: RuleValidationCode.HeaderNameInvalid };
+        }
+        if (
+          item.operation !== HeaderOperation.Remove &&
+          !isValidHttpHeaderValue(item.value ?? '')
+        ) {
+          return { field, code: RuleValidationCode.HeaderValueInvalid };
+        }
+      }
+      if (headers.length === 0 && action.body === undefined) {
+        return { field, code: RuleValidationCode.ModifyRequestEmpty };
+      }
+      if (action.body) {
+        if (
+          action.body.sourceMode === RequestBodySourceMode.Static &&
+          !action.body.content.trim()
+        ) {
+          return { field, code: RuleValidationCode.RequestBodyContentRequired };
+        }
+        if (
+          action.body.sourceMode === RequestBodySourceMode.Dynamic &&
+          !action.body.functionCode?.trim()
+        ) {
+          return { field, code: RuleValidationCode.RequestBodyFunctionRequired };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * 解析并校验一条历史 v2–v5 平铺 `PagePatchRule`（随后交由 `migrateRuleGroups` 升至 v6）。
  * @param record 规则原始对象
  * @param id 已校验唯一的业务规则 ID
  * @param name 规则名称
  * @param enabled 规则开关
- * @returns 已校验并清理空白的 `PagePatchRule`
+ * @returns 已校验并清理空白的历史页面补丁规则
  */
-function parsePagePatchRule(
+function parseLegacyPagePatchRule(
   record: UnknownRecord,
   id: string,
   name: string,
   enabled: boolean,
-): PagePatchRule {
+): LegacyPagePatchRule {
   if (!Object.values(MatchType).includes(record.matchType as MatchType)) {
     throw new ConfigExportError(ConfigExportErrorCode.InvalidRuleBaseFields, { params: { id } });
   }
@@ -1331,29 +1541,495 @@ function parsePagePatchRule(
     record.bodyMatch === undefined ? undefined : parseBodyMatch(record.bodyMatch, id);
   /** 可选作用域条件。 */
   const scope = record.scope === undefined ? undefined : parseScope(record.scope, id);
-  /** 已通过结构守卫并完成 `modify-request-body` 迁移的动作列表。 */
-  const actions = record.actions.map((action, actionIndex) =>
-    parsePagePatchAction(action, id, actionIndex),
-  );
-  /** 清理空白后的页面补丁候选规则。 */
-  const normalized = trimRuleFields({
+  /** 清理空白并完成 `modify-request-body` 迁移的历史动作列表。 */
+  const actions = record.actions.map((rawAction, actionIndex): LegacyPagePatchAction => {
+    /** 已通过结构守卫的动作。 */
+    const parsed = parseLegacyPagePatchAction(rawAction, id, actionIndex);
+    if (parsed.type === RuleActionType.MockResponse && parsed.responseHeaders) {
+      /** 清理空白键名后的响应头映射。 */
+      const normalizedHeaders = normalizeRecordNames(parsed.responseHeaders);
+      const { responseHeaders: _unused, ...rest } = parsed;
+      return Object.keys(normalizedHeaders).length > 0
+        ? { ...rest, responseHeaders: normalizedHeaders }
+        : rest;
+    }
+    if (parsed.type === RuleActionType.ModifyRequest && parsed.headers) {
+      /** 清理头名空白后的请求头修改项。 */
+      const headers = parsed.headers.map((item) =>
+        item.operation === HeaderOperation.Remove
+          ? { operation: item.operation, header: item.header.trim() }
+          : { operation: item.operation, header: item.header.trim(), value: item.value ?? '' },
+      );
+      return {
+        type: parsed.type,
+        ...(headers.length > 0 ? { headers } : {}),
+        ...(parsed.body ? { body: parsed.body } : {}),
+      };
+    }
+    return parsed;
+  });
+  /** 清理空白后的历史页面补丁规则。 */
+  const normalized: LegacyPagePatchRule = {
     id,
-    name,
+    name: name.trim(),
     enabled,
     channel: RuleExecutionChannel.PagePatch,
     methods: record.methods as HttpMethod[],
     matchType: record.matchType as MatchType,
-    ...(bodyMatch ? { bodyMatch } : {}),
+    pattern: pattern.trim(),
+    ...(bodyMatch
+      ? {
+          bodyMatch:
+            bodyMatch.type === BodyMatchType.GraphQlOperation
+              ? { ...bodyMatch, value: bodyMatch.value.trim() }
+              : bodyMatch,
+        }
+      : {}),
     ...(scope ? { scope } : {}),
-    pattern,
     actions,
-  });
-  /** 统一页面补丁语义校验结果。 */
-  const issue = validatePagePatchRuleDraft(normalized);
+  };
+  /** 历史页面补丁语义校验结果。 */
+  const issue = validateLegacyPagePatchRule(normalized);
   if (issue) {
     throw toConfigExportError(issue, id);
   }
   return normalized;
+}
+
+/**
+ * 将源对象中除已处理键外的全部已定义属性复制到目标对象，交由统一校验器报告多余字段错误。
+ * @param source 原始输入对象
+ * @param target 构造中的输出对象
+ * @param handledKeys 已解析过的键名集合
+ */
+function copyUnexpectedDefinedKeys(
+  source: UnknownRecord,
+  target: UnknownRecord,
+  handledKeys: ReadonlySet<string>,
+): void {
+  for (const [key, entryValue] of Object.entries(source)) {
+    if (entryValue !== undefined && !handledKeys.has(key)) {
+      target[key] = entryValue;
+    }
+  }
+}
+
+/**
+ * 解析 v6 页面补丁请求改写中的请求头数组（保留 `remove.value` 与空数组供统一校验器拦截）。
+ * @param value 待校验数组
+ * @param ruleId 所属规则 ID
+ * @returns 已通过结构守卫的请求头修改项列表
+ */
+function parseV6PageRequestHeaders(value: unknown, ruleId: string): RequestHeaderModification[] {
+  if (!Array.isArray(value)) {
+    throw new ConfigExportError(ConfigExportErrorCode.HeadersMustBeArray, { params: { ruleId } });
+  }
+  return value.map((item) => {
+    /** 单条请求头修改对象。 */
+    const record = requireRecord(item, { key: ConfigExportLabelKey.HeaderModification });
+    if (
+      typeof record.header !== 'string' ||
+      !Object.values(HeaderOperation).includes(record.operation as HeaderOperation)
+    ) {
+      throw new ConfigExportError(ConfigExportErrorCode.InvalidHeaderTargetOrOperation, {
+        params: { ruleId },
+      });
+    }
+    if (record.value !== undefined && typeof record.value !== 'string') {
+      throw new ConfigExportError(ConfigExportErrorCode.InvalidHeaderTargetOrOperation, {
+        params: { ruleId },
+      });
+    }
+    return {
+      operation: record.operation as HeaderOperation,
+      header: record.header,
+      ...(record.value !== undefined ? { value: record.value } : {}),
+    } as RequestHeaderModification;
+  });
+}
+
+/**
+ * 解析 v6 页面补丁单条动作（严格校验字段类型，保留跨变体多余键交由统一校验器拦截）。
+ * @param value 待校验动作对象
+ * @param ruleId 所属规则 ID
+ * @param label 字段错误定位标签
+ * @returns 已通过基础类型守卫的动作记录
+ */
+function parseV6PagePatchAction(
+  value: unknown,
+  ruleId: string,
+  label: ConfigExportLabelDescriptor,
+): UnknownRecord {
+  /** 动作原始对象。 */
+  const record = requireRecord(value, label);
+  if (typeof record.type !== 'string') {
+    throw new ConfigExportError(ConfigExportErrorCode.InvalidActionType, { params: { ruleId } });
+  }
+  if (
+    Object.values(DnrRuleActionType).includes(record.type as DnrRuleActionType) ||
+    LEGACY_DNR_ACTION_TYPES.has(record.type)
+  ) {
+    throw new ConfigExportError(ConfigExportErrorCode.ActionChannelMismatch, {
+      params: { ruleId },
+    });
+  }
+  if (!Object.values(RuleActionType).includes(record.type as RuleActionType)) {
+    throw new ConfigExportError(ConfigExportErrorCode.InvalidActionType, { params: { ruleId } });
+  }
+  /** 输出副本（保留未知键用于严格判别校验）。 */
+  const result: UnknownRecord = { type: record.type };
+  switch (record.type as RuleActionType) {
+    case RuleActionType.MockResponse: {
+      if (
+        !Object.values(MockResponseDelivery).includes(record.delivery as MockResponseDelivery)
+      ) {
+        throw new ConfigExportError(ConfigExportErrorCode.InvalidMockConfig, {
+          params: { ruleId },
+        });
+      }
+      result.delivery = record.delivery;
+      if (record.responseHeaders !== undefined) {
+        result.responseHeaders = parseStringRecord(record.responseHeaders, {
+          key: ConfigExportLabelKey.MockResponseHeaders,
+        });
+      }
+      if (record.mode !== undefined) {
+        if (!Object.values(MockResponseMode).includes(record.mode as MockResponseMode)) {
+          throw new ConfigExportError(ConfigExportErrorCode.InvalidMockConfig, {
+            params: { ruleId },
+          });
+        }
+        result.mode = record.mode;
+      }
+      if (record.statusCode !== undefined) {
+        if (typeof record.statusCode !== 'number') {
+          throw new ConfigExportError(ConfigExportErrorCode.InvalidMockConfig, {
+            params: { ruleId },
+          });
+        }
+        result.statusCode = record.statusCode;
+      }
+      if (record.statusText !== undefined) {
+        if (typeof record.statusText !== 'string') {
+          throw new ConfigExportError(ConfigExportErrorCode.InvalidMockConfig, {
+            params: { ruleId },
+          });
+        }
+        result.statusText = record.statusText;
+      }
+      if (record.bodyType !== undefined) {
+        if (!Object.values(MockBodyType).includes(record.bodyType as MockBodyType)) {
+          throw new ConfigExportError(ConfigExportErrorCode.InvalidMockConfig, {
+            params: { ruleId },
+          });
+        }
+        result.bodyType = record.bodyType;
+      }
+      if (record.body !== undefined) {
+        if (typeof record.body !== 'string') {
+          throw new ConfigExportError(ConfigExportErrorCode.InvalidMockConfig, {
+            params: { ruleId },
+          });
+        }
+        result.body = record.body;
+      }
+      if (record.functionCode !== undefined) {
+        if (typeof record.functionCode !== 'string') {
+          throw new ConfigExportError(ConfigExportErrorCode.InvalidMockConfig, {
+            params: { ruleId },
+          });
+        }
+        result.functionCode = record.functionCode;
+      }
+      if (record.passthrough !== undefined) {
+        if (typeof record.passthrough !== 'boolean') {
+          throw new ConfigExportError(ConfigExportErrorCode.InvalidMockPassthrough, {
+            params: { ruleId },
+          });
+        }
+        result.passthrough = record.passthrough;
+      }
+      if (record.sseSendMode !== undefined) {
+        if (!Object.values(SseSendMode).includes(record.sseSendMode as SseSendMode)) {
+          throw new ConfigExportError(ConfigExportErrorCode.InvalidMockConfig, {
+            params: { ruleId },
+          });
+        }
+        result.sseSendMode = record.sseSendMode;
+      }
+      if (record.sseEndBehavior !== undefined) {
+        if (!Object.values(SseEndBehavior).includes(record.sseEndBehavior as SseEndBehavior)) {
+          throw new ConfigExportError(ConfigExportErrorCode.InvalidMockConfig, {
+            params: { ruleId },
+          });
+        }
+        result.sseEndBehavior = record.sseEndBehavior;
+      }
+      if (record.sseEvents !== undefined) {
+        result.sseEvents =
+          record.delivery === MockResponseDelivery.Sse
+            ? parseSseEvents(record.sseEvents, ruleId)
+            : record.sseEvents;
+      }
+      copyUnexpectedDefinedKeys(
+        record,
+        result,
+        new Set([
+          'type',
+          'delivery',
+          'responseHeaders',
+          'mode',
+          'statusCode',
+          'statusText',
+          'bodyType',
+          'body',
+          'functionCode',
+          'passthrough',
+          'sseSendMode',
+          'sseEndBehavior',
+          'sseEvents',
+        ]),
+      );
+      return result;
+    }
+    case RuleActionType.Delay: {
+      if (
+        !Object.values(NetworkThrottlePreset).includes(
+          record.throttlePreset as NetworkThrottlePreset,
+        )
+      ) {
+        throw new ConfigExportError(ConfigExportErrorCode.InvalidThrottlePreset, {
+          params: { ruleId },
+        });
+      }
+      result.throttlePreset = record.throttlePreset;
+      if (record.throttlePreset === NetworkThrottlePreset.Custom) {
+        result.latencyMs = requireNumber(record.latencyMs, {
+          key: ConfigExportLabelKey.NetworkLatency,
+        });
+        result.downloadKbps = requireNumber(record.downloadKbps, {
+          key: ConfigExportLabelKey.DownloadBandwidth,
+        });
+        result.uploadKbps = requireNumber(record.uploadKbps, {
+          key: ConfigExportLabelKey.UploadBandwidth,
+        });
+        copyUnexpectedDefinedKeys(
+          record,
+          result,
+          new Set(['type', 'throttlePreset', 'latencyMs', 'downloadKbps', 'uploadKbps']),
+        );
+      } else {
+        copyUnexpectedDefinedKeys(record, result, new Set(['type', 'throttlePreset']));
+      }
+      return result;
+    }
+    case RuleActionType.ModifyRequest: {
+      if (record.headers !== undefined) {
+        result.headers = parseV6PageRequestHeaders(record.headers, ruleId);
+      }
+      if (record.body !== undefined) {
+        /** 原始请求体改写对象。 */
+        const bodyRecord = requireRecord(record.body, {
+          key: ConfigExportLabelKey.RequestBody,
+        });
+        if (
+          !Object.values(RequestBodySourceMode).includes(
+            bodyRecord.sourceMode as RequestBodySourceMode,
+          )
+        ) {
+          throw new ConfigExportError(ConfigExportErrorCode.InvalidRequestBodyConfig, {
+            params: { ruleId },
+          });
+        }
+        /** 构造中的请求体对象。 */
+        const parsedBody: UnknownRecord = { sourceMode: bodyRecord.sourceMode };
+        if (bodyRecord.sourceMode === RequestBodySourceMode.Static) {
+          if (
+            !Object.values(RequestBodyMode).includes(bodyRecord.mode as RequestBodyMode) ||
+            typeof bodyRecord.content !== 'string'
+          ) {
+            throw new ConfigExportError(ConfigExportErrorCode.InvalidRequestBodyConfig, {
+              params: { ruleId },
+            });
+          }
+          parsedBody.mode = bodyRecord.mode;
+          parsedBody.content = bodyRecord.content;
+          copyUnexpectedDefinedKeys(bodyRecord, parsedBody, new Set(['sourceMode', 'mode', 'content']));
+        } else {
+          if (typeof bodyRecord.functionCode !== 'string') {
+            throw new ConfigExportError(ConfigExportErrorCode.InvalidRequestBodyConfig, {
+              params: { ruleId },
+            });
+          }
+          parsedBody.functionCode = bodyRecord.functionCode;
+          copyUnexpectedDefinedKeys(bodyRecord, parsedBody, new Set(['sourceMode', 'functionCode']));
+        }
+        result.body = parsedBody;
+      }
+      copyUnexpectedDefinedKeys(record, result, new Set(['type', 'headers', 'body']));
+      return result;
+    }
+    case RuleActionType.InsertScript: {
+      if (
+        !Object.values(InsertScriptCodeType).includes(record.codeType as InsertScriptCodeType) ||
+        !Object.values(InsertScriptTiming).includes(record.timing as InsertScriptTiming)
+      ) {
+        throw new ConfigExportError(ConfigExportErrorCode.InvalidInsertScriptConfig, {
+          params: { ruleId },
+        });
+      }
+      result.codeType = record.codeType;
+      result.timing = record.timing;
+      result.code = requireString(record.code, { key: ConfigExportLabelKey.InsertScriptCode });
+      copyUnexpectedDefinedKeys(record, result, new Set(['type', 'codeType', 'timing', 'code']));
+      return result;
+    }
+  }
+}
+
+/**
+ * 解析并校验一条 v6 `PagePatchRule`（禁止旧平铺字段与跨变体多余键）。
+ * @param record 规则原始对象
+ * @param id 已校验唯一的业务规则 ID
+ * @param name 规则名称
+ * @param enabled 规则开关
+ * @returns 已校验并归一化的 v6 `PagePatchRule`
+ */
+function parseV6PagePatchRule(
+  record: UnknownRecord,
+  id: string,
+  name: string,
+  enabled: boolean,
+): PagePatchRule {
+  if (LEGACY_PAGE_PATCH_FLAT_FIELDS.some((field) => record[field] !== undefined)) {
+    throw new ConfigExportError(ConfigExportErrorCode.LegacyPagePatchFieldsNotAllowed, {
+      params: { ruleId: id },
+    });
+  }
+  /** 原始 `pagePatch` 配置对象。 */
+  const pagePatchRecord = requireRecord(record.pagePatch, {
+    key: ConfigExportLabelKey.PagePatchRule,
+    params: { ruleId: id },
+  });
+  /** 页面补丁作用目标类型。 */
+  const target = pagePatchRecord.target;
+  if (target !== PagePatchTarget.Request && target !== PagePatchTarget.Document) {
+    throw new ConfigExportError(ConfigExportErrorCode.InvalidPagePatchRuleStructure, {
+      params: { ruleId: id },
+    });
+  }
+  /** 原始匹配条件对象。 */
+  const conditionRecord = requireRecord(pagePatchRecord.condition, {
+    key: ConfigExportLabelKey.PagePatchCondition,
+    params: { ruleId: id },
+  });
+  if (!Object.values(MatchType).includes(conditionRecord.matchType as MatchType)) {
+    throw new ConfigExportError(ConfigExportErrorCode.InvalidPagePatchRuleStructure, {
+      params: { ruleId: id },
+    });
+  }
+  /** 匹配内容。 */
+  const pattern = requireString(conditionRecord.pattern, {
+    key: ConfigExportLabelKey.RulePattern,
+    params: { id },
+  });
+  /** 可选作用域条件。 */
+  const scope =
+    conditionRecord.scope === undefined ? undefined : parseScope(conditionRecord.scope, id);
+  /** 构造中的条件对象（保留未知键供统一校验器拦截）。 */
+  const parsedCondition: UnknownRecord = {
+    matchType: conditionRecord.matchType,
+    pattern,
+    ...(scope ? { scope } : {}),
+  };
+  if (target === PagePatchTarget.Request) {
+    if (conditionRecord.methods !== undefined) {
+      if (
+        !Array.isArray(conditionRecord.methods) ||
+        !conditionRecord.methods.every((method) =>
+          Object.values(HttpMethod).includes(method as HttpMethod),
+        )
+      ) {
+        throw new ConfigExportError(ConfigExportErrorCode.InvalidRuleMethods, { params: { id } });
+      }
+      parsedCondition.methods = [...conditionRecord.methods];
+    }
+    if (conditionRecord.bodyMatch !== undefined) {
+      parsedCondition.bodyMatch = parseBodyMatch(conditionRecord.bodyMatch, id);
+    }
+    copyUnexpectedDefinedKeys(
+      conditionRecord,
+      parsedCondition,
+      new Set(['matchType', 'pattern', 'methods', 'bodyMatch', 'scope']),
+    );
+    if (!Array.isArray(pagePatchRecord.actions)) {
+      throw new ConfigExportError(ConfigExportErrorCode.RuleActionsRequired, { params: { id } });
+    }
+    /** 构造中的请求级 `pagePatch` 对象。 */
+    const parsedPagePatch: UnknownRecord = {
+      target,
+      condition: parsedCondition,
+      actions: pagePatchRecord.actions.map((item, actionIndex) =>
+        parseV6PagePatchAction(item, id, {
+          key: ConfigExportLabelKey.NthActionInRule,
+          params: { ruleId: id, n: actionIndex + 1 },
+        }),
+      ),
+    };
+    copyUnexpectedDefinedKeys(
+      pagePatchRecord,
+      parsedPagePatch,
+      new Set(['target', 'condition', 'actions']),
+    );
+    /** 轻量清理后的候选规则（保留空数组、`remove.value` 与多余键）。 */
+    const trimmed = trimRuleFields({
+      id,
+      name,
+      enabled,
+      channel: RuleExecutionChannel.PagePatch,
+      pagePatch: parsedPagePatch,
+    } as unknown as PagePatchRule);
+    /** 统一语义校验结果。 */
+    const issue = validatePagePatchRuleDraft(trimmed);
+    if (issue) {
+      throw toConfigExportError(issue, id);
+    }
+    return normalizeRuleDraft(trimmed);
+  }
+
+  copyUnexpectedDefinedKeys(
+    conditionRecord,
+    parsedCondition,
+    new Set(['matchType', 'pattern', 'scope']),
+  );
+  /** 构造中的文档级 `pagePatch` 对象。 */
+  const parsedPagePatch: UnknownRecord = {
+    target,
+    condition: parsedCondition,
+    action: parseV6PagePatchAction(pagePatchRecord.action, id, {
+      key: ConfigExportLabelKey.PagePatchAction,
+      params: { ruleId: id },
+    }),
+  };
+  copyUnexpectedDefinedKeys(
+    pagePatchRecord,
+    parsedPagePatch,
+    new Set(['target', 'condition', 'action']),
+  );
+  /** 轻量清理后的候选文档注入规则。 */
+  const trimmed = trimRuleFields({
+    id,
+    name,
+    enabled,
+    channel: RuleExecutionChannel.PagePatch,
+    pagePatch: parsedPagePatch,
+  } as unknown as PagePatchRule);
+  /** 统一语义校验结果。 */
+  const issue = validatePagePatchRuleDraft(trimmed);
+  if (issue) {
+    throw toConfigExportError(issue, id);
+  }
+  return normalizeRuleDraft(trimmed);
 }
 
 /**
@@ -1457,7 +2133,7 @@ function parseRule(
   ruleIds: Set<string>,
   schemaVersion: number,
   warnings: MigrationWarning[],
-): Rule | LegacyDnrRule {
+): Rule | LegacyDnrRule | LegacyPagePatchRule {
   /** 规则对象。 */
   const rule = requireRecord(value, {
     key: ConfigExportLabelKey.NthRuleInGroup,
@@ -1481,9 +2157,11 @@ function parseRule(
     params: { id },
   });
   if (rule.channel === RuleExecutionChannel.PagePatch) {
-    return parsePagePatchRule(rule, id, name, rule.enabled);
+    return schemaVersion >= CONFIG_EXPORT_SCHEMA_VERSION
+      ? parseV6PagePatchRule(rule, id, name, rule.enabled)
+      : parseLegacyPagePatchRule(rule, id, name, rule.enabled);
   }
-  return schemaVersion >= CONFIG_EXPORT_SCHEMA_VERSION
+  return schemaVersion >= DNR_NATIVE_SCHEMA_VERSION
     ? parseV5DnrRule(rule, id, name, rule.enabled, warnings)
     : parseLegacyDnrRule(rule, id, name, rule.enabled);
 }
@@ -1584,16 +2262,11 @@ export function parseConfigurationExportWithReport(
     parseRuleGroup(group, index, groupIds, ruleIds, schemaVersion, warnings),
   );
 
-  // 关键步骤 2：旧版本（v2–v4）统一迁移为 v5 结构；v5 检查同池 dnr.id 唯一性
-  /** 最终输出的 v5 规则分组列表。 */
+  // 关键步骤 2：v5+ 检查同池 dnr.id 唯一性；旧版本（v2–v5）统一迁移为 v6 结构
+  /** 最终输出的 v6 规则分组列表。 */
   let groups = parsedGroups;
-  if (schemaVersion < CONFIG_EXPORT_SCHEMA_VERSION) {
-    /** 历史分组迁移结果。 */
-    const migration = migrateRuleGroups(parsedGroups);
-    groups = migration.groups;
-    warnings.push(...migration.warnings);
-  } else {
-    /** v5 同规则集 `dnr.id` 唯一性检查结果。 */
+  if (schemaVersion >= DNR_NATIVE_SCHEMA_VERSION) {
+    /** 同规则集 `dnr.id` 唯一性检查结果。 */
     const uniqueness = validateDnrRuleIdUniqueness(groups, undefined, { mode: 'per-target' });
     /** 首个同池冲突。 */
     const firstConflict = uniqueness.conflicts[0];
@@ -1602,6 +2275,12 @@ export function parseConfigurationExportWithReport(
         params: { id: firstConflict.dnrId },
       });
     }
+  }
+  if (schemaVersion < CONFIG_EXPORT_SCHEMA_VERSION) {
+    /** 历史分组迁移结果。 */
+    const migration = migrateRuleGroups(parsedGroups);
+    groups = migration.groups;
+    warnings.push(...migration.warnings);
   }
 
   return {

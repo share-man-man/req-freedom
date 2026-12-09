@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Rule } from '@req-freedom/shared';
-import { MatchType, MockResponseMode, RuleActionType, RuleExecutionChannel } from '@req-freedom/shared';
+import type { RequestPagePatchRule } from '@req-freedom/shared';
+import {
+  MatchType,
+  MockBodyType,
+  MockResponseDelivery,
+  MockResponseMode,
+  PagePatchTarget,
+  RuleActionType,
+  RuleExecutionChannel,
+} from '@req-freedom/shared';
 import type { InterceptorBridgePort } from './bridge-port';
 import { installFetchPatch } from './fetch-patch';
 import type { ManualSseSessionManager } from './sse-sessions';
@@ -32,22 +40,28 @@ describe('installFetchPatch 短路 Mock 空响应体状态码', () => {
     });
 
     /** 命中空响应体状态码的静态 Mock 规则（携带非空 body 文本）。 */
-    const mockRule: Rule = {
+    const mockRule: RequestPagePatchRule = {
       id: `mock-${statusCode}`,
       name: `Mock ${statusCode}`,
       enabled: true,
       channel: RuleExecutionChannel.PagePatch,
-      methods: [],
-      matchType: MatchType.Contains,
-      pattern: '/api/empty',
-      actions: [
-        {
-          type: RuleActionType.MockResponse,
-          mode: MockResponseMode.Static,
-          statusCode,
-          body: '{"ignored":true}',
+      pagePatch: {
+        target: PagePatchTarget.Request,
+        condition: {
+          matchType: MatchType.Contains,
+          pattern: '/api/empty',
         },
-      ],
+        actions: [
+          {
+            type: RuleActionType.MockResponse,
+            mode: MockResponseMode.Static,
+            delivery: MockResponseDelivery.Buffered,
+            bodyType: MockBodyType.Json,
+            statusCode,
+            body: '{"ignored":true}',
+          },
+        ],
+      },
     };
     /** 最小桥接桩，始终返回目标 Mock 规则。 */
     const bridge: InterceptorBridgePort = {

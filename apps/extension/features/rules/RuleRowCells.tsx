@@ -1,6 +1,6 @@
 import { AlertTriangle, Copy, Pencil, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { DnrRegistrationIssue, PagePatchRule, Rule } from '@req-freedom/shared';
+import type { DnrRegistrationIssue, Rule, RuleScope } from '@req-freedom/shared';
 import { isPagePatchRule } from '@req-freedom/shared';
 import { Badge } from '@/components/ui/badge';
 import { formatDnrRegistrationIssue, useLabels } from '@/lib/labels';
@@ -46,7 +46,7 @@ interface RuleRowCellsProps {
  * 页面补丁作用域徽标：规则限定了生效范围（非全部标签页）时展示。
  * @param props 页面补丁规则作用域
  */
-function ScopeBadge({ scope }: { scope: PagePatchRule['scope'] }) {
+function ScopeBadge({ scope }: { scope: RuleScope | undefined }) {
   const { t } = useTranslation();
   /** 记忆化的各枚举展示名映射。 */
   const labels = useLabels();
@@ -127,7 +127,7 @@ export function RuleRowCells({ rule, issue }: RuleRowCellsProps) {
             {t('ruleList.sessionBadge')}
           </Badge>
         )}
-        {isPagePatchRule(rule) && <ScopeBadge scope={rule.scope} />}
+        {isPagePatchRule(rule) && <ScopeBadge scope={rule.pagePatch.condition.scope} />}
       </div>
       <Badge
         variant="secondary"

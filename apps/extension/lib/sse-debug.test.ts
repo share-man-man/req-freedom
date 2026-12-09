@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { MockResponseAction, Rule, SseDebugSession } from '@req-freedom/shared';
+import type { ManualSseMockResponseAction, Rule } from '@req-freedom/shared';
+import type { SseDebugSession } from '@req-freedom/shared';
 import {
   DnrRuleActionType,
   HttpMethod,
   MatchType,
   MockResponseDelivery,
-  MockResponseMode,
+  PagePatchTarget,
   RuleActionType,
   RuleExecutionChannel,
   SseDebugClient,
@@ -25,12 +26,9 @@ import {
 } from './sse-debug';
 
 /** 测试使用的手动 SSE Mock 动作。 */
-const MANUAL_ACTION: MockResponseAction = {
+const MANUAL_ACTION: ManualSseMockResponseAction = {
   type: RuleActionType.MockResponse,
-  mode: MockResponseMode.Static,
   delivery: MockResponseDelivery.Sse,
-  statusCode: 200,
-  body: '',
   sseSendMode: SseSendMode.Manual,
   sseEndBehavior: SseEndBehavior.Close,
   sseEvents: [{ data: 'first' }, { event: 'done', data: 'second' }],
@@ -93,16 +91,24 @@ describe('popup SSE manual debug helpers', () => {
       name: 'SSE',
       enabled: true,
       channel: RuleExecutionChannel.PagePatch,
-      methods: [HttpMethod.Get],
-      matchType: MatchType.Contains,
-      pattern: '/events',
-      actions: [MANUAL_ACTION],
+      pagePatch: {
+        target: PagePatchTarget.Request,
+        condition: {
+          methods: [HttpMethod.Get],
+          matchType: MatchType.Contains,
+          pattern: '/events',
+        },
+        actions: [MANUAL_ACTION],
+      },
     };
 
     expect(getManualSseMockAction(rule)).toBe(MANUAL_ACTION);
     expect(getManualSseMockAction({
       ...rule,
-      actions: [{ ...MANUAL_ACTION, sseSendMode: SseSendMode.Auto }],
+      pagePatch: {
+        ...rule.pagePatch,
+        actions: [{ ...MANUAL_ACTION, sseSendMode: SseSendMode.Auto }],
+      },
     })).toBeUndefined();
     /** DNR 通道规则不包含页面补丁 SSE 动作。 */
     const dnrRule: Rule = {

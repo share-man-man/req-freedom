@@ -3,7 +3,6 @@ import {
   BodyMatchType,
   DEFAULT_MOCK_BODY_TYPE,
   DEFAULT_MOCK_JSON_BODY,
-  DEFAULT_MOCK_RESPONSE_MODE,
   DEFAULT_MOCK_STATUS,
   DEFAULT_REDIRECT_URL,
   DNR_RULE_ID_OFFSET,
@@ -11,6 +10,9 @@ import {
   DnrRuleActionType,
   HttpMethod,
   MatchType,
+  MockResponseDelivery,
+  MockResponseMode,
+  PagePatchTarget,
   RuleActionType,
   RuleExecutionChannel,
   RuleImportErrorCode,
@@ -302,20 +304,26 @@ export function createRuleFromCurl(
     name,
     enabled: true,
     channel: RuleExecutionChannel.PagePatch,
-    methods: [request.method],
-    matchType: MatchType.Equals,
-    pattern: request.url,
-    ...(operationName
-      ? { bodyMatch: { type: BodyMatchType.GraphQlOperation, value: operationName } }
-      : {}),
-    actions: [
-      {
-        type: RuleActionType.MockResponse,
-        mode: DEFAULT_MOCK_RESPONSE_MODE,
-        bodyType: DEFAULT_MOCK_BODY_TYPE,
-        statusCode: DEFAULT_MOCK_STATUS,
-        body: DEFAULT_MOCK_JSON_BODY,
+    pagePatch: {
+      target: PagePatchTarget.Request,
+      condition: {
+        matchType: MatchType.Equals,
+        pattern: request.url,
+        methods: [request.method],
+        ...(operationName
+          ? { bodyMatch: { type: BodyMatchType.GraphQlOperation, value: operationName } }
+          : {}),
       },
-    ],
+      actions: [
+        {
+          type: RuleActionType.MockResponse,
+          delivery: MockResponseDelivery.Buffered,
+          mode: MockResponseMode.Static,
+          bodyType: DEFAULT_MOCK_BODY_TYPE,
+          statusCode: DEFAULT_MOCK_STATUS,
+          body: DEFAULT_MOCK_JSON_BODY,
+        },
+      ],
+    },
   };
 }

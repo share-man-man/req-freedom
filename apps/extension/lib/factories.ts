@@ -12,6 +12,7 @@ import {
   DNR_MIN_RULE_ID,
   DnrRuleActionType,
   MatchType,
+  PagePatchTarget,
   RuleExecutionChannel,
   isDnrRule,
 } from '@req-freedom/shared';
@@ -97,9 +98,9 @@ export function createDefaultDnrRule(
 }
 
 /**
- * 创建一条默认页面补丁（PagePatch）规则草稿，结构与 v4 保持一致。
+ * 创建一条默认请求级页面补丁（PagePatch）规则草稿。
  * @param base 可选的公共元信息覆盖（`id` / `name` / `enabled`）
- * @returns 默认 `PagePatchRule` 草稿
+ * @returns 默认 v6 `PagePatchRule` 草稿
  */
 export function createDefaultPagePatchRule(base?: Partial<BaseRule>): PagePatchRule {
   return {
@@ -107,10 +108,14 @@ export function createDefaultPagePatchRule(base?: Partial<BaseRule>): PagePatchR
     name: base?.name ?? '',
     enabled: base?.enabled ?? true,
     channel: RuleExecutionChannel.PagePatch,
-    methods: [],
-    matchType: MatchType.Contains,
-    pattern: 'example.com/api',
-    actions: [],
+    pagePatch: {
+      target: PagePatchTarget.Request,
+      condition: {
+        matchType: MatchType.Contains,
+        pattern: 'example.com/api',
+      },
+      actions: [],
+    },
   };
 }
 

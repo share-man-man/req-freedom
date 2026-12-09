@@ -1,7 +1,11 @@
 import { useTranslation } from 'react-i18next';
 import { hasModifyRequestBody, isAllUrlsRule } from '@req-freedom/core';
 import type { PagePatchRule } from '@req-freedom/shared';
-import { BODY_HTTP_METHODS, HttpMethod, RuleActionType } from '@req-freedom/shared';
+import {
+  BODY_HTTP_METHODS,
+  HttpMethod,
+  isDocumentPagePatchRule,
+} from '@req-freedom/shared';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 
@@ -21,18 +25,17 @@ interface MethodPickerProps {
  */
 export function MethodPicker({ draft, onToggle, onSelectAll }: MethodPickerProps) {
   const { t } = useTranslation();
-  /** 当前是否仅为按页面 URL 命中的脚本注入。 */
-  const isScriptOnly =
-    draft.actions.length === 1 && draft.actions[0]?.type === RuleActionType.InsertScript;
-  if (isScriptOnly) {
+  if (isDocumentPagePatchRule(draft)) {
     return (
       <p className="pt-2 text-sm text-muted-foreground">
         {t('ruleEditor.methodPicker.scriptOnlyHint')}
       </p>
     );
   }
+  /** 当前已选中的请求方法（缺省视作全部方法）。 */
+  const selectedMethods = draft.pagePatch.condition.methods ?? [];
   /** 当前是否开启了请求体改写；仅改请求头时不限制 GET / HEAD。 */
-  const hasRequestBody = hasModifyRequestBody(draft.actions);
+  const hasRequestBody = hasModifyRequestBody(draft.pagePatch.actions);
   /** 依据动作收敛后的可选方法集：改请求体仅保留可携带 body 的方法。 */
   const methods: readonly HttpMethod[] = hasRequestBody
     ? BODY_HTTP_METHODS
@@ -41,11 +44,12 @@ export function MethodPicker({ draft, onToggle, onSelectAll }: MethodPickerProps
   return (
     <div>
       <div className="flex flex-wrap gap-2">
-        {(!hasRequestBody || isAllUrlsRule(draft)) && (
+        {(!hasRequestBody || isAllUrlsRule(draft.pagePatch.condition)) && (
           <Button
+            type="button"
             size="sm"
-            variant={draft.methods.length === 0 ? 'default' : 'outline'}
-            className={cn('border', draft.methods.length === 0 && 'border-transparent')}
+            variant={selectedMethods.length === 0 ? 'default' : 'outline'}
+            className={cn('border', selectedMethods.length === 0 && 'border-transparent')}
             onClick={onSelectAll}
           >
             {t('ruleEditor.methodPicker.all')}
@@ -53,10 +57,11 @@ export function MethodPicker({ draft, onToggle, onSelectAll }: MethodPickerProps
         )}
         {methods.map((method) => {
           /** 该请求方法是否已选中。 */
-          const selected = draft.methods.includes(method);
+          const selected = selectedMethods.includes(method);
           return (
             <Button
               key={method}
+              type="button"
               size="sm"
               variant={selected ? 'default' : 'outline'}
               className={cn('border', selected && 'border-transparent')}

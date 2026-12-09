@@ -6,6 +6,14 @@ export enum RuleExecutionChannel {
   PagePatch = 'page-patch',
 }
 
+/** 页面补丁规则的作用目标形态（区分请求/响应补丁与顶层文档注入）。 */
+export enum PagePatchTarget {
+  /** 拦截页面脚本发起的 fetch / XHR / EventSource 请求。 */
+  Request = 'request',
+  /** 按顶层文档 URL 注入 JS 或 CSS。 */
+  Document = 'document',
+}
+
 /** 页面补丁通道内可组合的动作类型（DNR 通道使用原生 `DnrRuleActionType`）。 */
 export enum RuleActionType {
   MockResponse = 'mock-response',

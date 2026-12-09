@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { TFunction } from 'i18next';
-import type { PagePatchRule } from '@req-freedom/shared';
+import type { PagePatchDocumentCondition } from '@req-freedom/shared';
 import { validateRulePattern } from '@/lib/rule-validation';
 
 /** 匹配内容输入的校验去抖时长（毫秒），避免连续输入时频繁报错。 */
@@ -24,16 +24,16 @@ interface UsePatternValidationResult {
  */
 export function usePatternValidation(
   t: TFunction,
-  draft: PagePatchRule,
+  condition: Pick<PagePatchDocumentCondition, 'matchType' | 'pattern'>,
 ): UsePatternValidationResult {
   /** 初始空字段不报错，用户输入或离开字段后才开始校验。 */
-  const [touched, setTouched] = useState(() => draft.pattern.trim().length > 0);
+  const [touched, setTouched] = useState(() => condition.pattern.trim().length > 0);
   /** 最近一次校验的输入标识及结果。 */
   const [result, setResult] = useState<{ key: string; issue: string | null } | null>(null);
   /** 失焦时需要立即检查的输入标识。 */
   const [immediateKey, setImmediateKey] = useState<string | null>(null);
   /** 影响匹配内容校验的字段标识，避免动作正文等无关变化重复触发检查。 */
-  const key = JSON.stringify([draft.pattern.trim(), draft.matchType]);
+  const key = JSON.stringify([condition.pattern.trim(), condition.matchType]);
 
   useEffect(() => {
     if (!touched) {
@@ -43,7 +43,7 @@ export function usePatternValidation(
     let cancelled = false;
     /** 对当前输入执行校验，并且只接收仍有效的结果。 */
     const check = (): void => {
-      void validateRulePattern(t, draft).then((validation) => {
+      void validateRulePattern(t, condition).then((validation) => {
         if (!cancelled) {
           setResult({ key, issue: validation?.message ?? null });
         }

@@ -4,7 +4,7 @@ import {
   MatchType,
   MAX_SSE_DEBUG_SESSIONS_PER_PAGE,
   MockResponseDelivery,
-  MockResponseMode,
+  PagePatchTarget,
   RuleActionType,
   RuleExecutionChannel,
   SseDebugClient,
@@ -28,21 +28,22 @@ function createManualSseRule(id: string): PagePatchRule {
     name: id,
     enabled: true,
     channel: RuleExecutionChannel.PagePatch,
-    matchType: MatchType.Contains,
-    pattern: '/events',
-    methods: [],
-    actions: [
-      {
-        type: RuleActionType.MockResponse,
-        mode: MockResponseMode.Static,
-        delivery: MockResponseDelivery.Sse,
-        sseSendMode: SseSendMode.Manual,
-        sseEndBehavior: SseEndBehavior.Close,
-        statusCode: 200,
-        body: '',
-        sseEvents: [{ data: 'a' }, { data: 'b' }],
+    pagePatch: {
+      target: PagePatchTarget.Request,
+      condition: {
+        matchType: MatchType.Contains,
+        pattern: '/events',
       },
-    ],
+      actions: [
+        {
+          type: RuleActionType.MockResponse,
+          delivery: MockResponseDelivery.Sse,
+          sseSendMode: SseSendMode.Manual,
+          sseEndBehavior: SseEndBehavior.Close,
+          sseEvents: [{ data: 'a' }, { data: 'b' }],
+        },
+      ],
+    },
   };
 }
 

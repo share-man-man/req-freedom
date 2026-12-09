@@ -299,11 +299,10 @@ export default function App() {
   /** cURL 导入为 DNR 规则时预分配的全局唯一数字 ID。 */
   const nextDnrId = useMemo(() => allocateNextDnrRuleId(groups), [groups]);
   /** 规则编辑弹窗按通道与分栏预览状态动态计算的宽度样式。 */
-  const editorDialogClassName =
-    editorLayout.channel === RuleExecutionChannel.Dnr
-      ? editorLayout.splitPreview
-        ? 'h-[82vh] max-w-4xl lg:w-[min(72rem,calc(100vw-2rem))] lg:max-w-none'
-        : 'h-[82vh] max-w-4xl'
+  const editorDialogClassName = editorLayout.splitPreview
+    ? 'h-[82vh] max-w-4xl lg:w-[min(72rem,calc(100vw-2rem))] lg:max-w-none'
+    : editorLayout.channel === RuleExecutionChannel.Dnr
+      ? 'h-[82vh] max-w-4xl'
       : 'h-[82vh] max-w-3xl';
   /** 配置导入弹窗打开时才惰性序列化当前配置。 */
   const configImportInitialContent = useMemo(

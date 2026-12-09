@@ -1,5 +1,5 @@
 import type {
-  MockResponseAction,
+  ManualSseMockResponseAction,
   Rule,
   SseDebugSendNextCommand,
   SseDebugSession,
@@ -13,19 +13,20 @@ import {
   SseEndBehavior,
   SseSendMode,
   isPagePatchRule,
+  isRequestPagePatchRule,
 } from '@req-freedom/shared';
 
 /**
  * 读取规则中启用手动单步发送的 SSE Mock 动作。
  * @param rule 待检查的业务规则
- * @returns 手动 SSE Mock 动作；不适用时返回 undefined
+ * @returns 手动 SSE Mock 动作；不适用时返回 `undefined`
  */
-export function getManualSseMockAction(rule: Rule): MockResponseAction | undefined {
-  if (!isPagePatchRule(rule)) {
+export function getManualSseMockAction(rule: Rule): ManualSseMockResponseAction | undefined {
+  if (!isPagePatchRule(rule) || !isRequestPagePatchRule(rule)) {
     return undefined;
   }
-  return rule.actions.find(
-    (action): action is MockResponseAction =>
+  return rule.pagePatch.actions.find(
+    (action): action is ManualSseMockResponseAction =>
       action.type === RuleActionType.MockResponse &&
       action.delivery === MockResponseDelivery.Sse &&
       action.sseSendMode === SseSendMode.Manual,
@@ -74,7 +75,7 @@ export function listVisibleSseDebugSessions(
  * @returns 可发送命令；正在发送、连接已关闭或配置不合法时返回 undefined
  */
 export function createSseSendNextCommand(
-  action: MockResponseAction,
+  action: ManualSseMockResponseAction,
   session: SseDebugSession,
   eventOverride?: SseEvent,
 ): SseDebugSendNextCommand | undefined {
@@ -85,11 +86,11 @@ export function createSseSendNextCommand(
     return undefined;
   }
   /** 当前已保存的 SSE 事件列表。 */
-  const events = action.sseEvents ?? [];
+  const events = action.sseEvents;
   /** 运行时游标指向的下一条已保存事件。 */
   const event = events[session.nextEventIndex];
   /** 当前已保存的结束行为。 */
-  const endBehavior = action.sseEndBehavior ?? SseEndBehavior.Close;
+  const endBehavior = action.sseEndBehavior;
   if (session.status === SseDebugSessionStatus.KeptOpen) {
     return {
       sessionId: session.id,
@@ -100,7 +101,7 @@ export function createSseSendNextCommand(
       endBehavior: SseEndBehavior.KeepOpen,
     };
   }
-  if (!event || endBehavior === SseEndBehavior.Loop) {
+  if (!event) {
     return undefined;
   }
   return {

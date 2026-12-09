@@ -80,6 +80,11 @@ export function formatMigrationWarning(t: TFunction, warning: MigrationWarning):
       });
     case MigrationWarningCode.DnrDeprecatedDomainsMigrated:
       return t('migration.dnrDeprecatedDomainsMigrated', { ruleId: warning.ruleId });
+    case MigrationWarningCode.PagePatchMockDelayMigrated:
+      return t('migration.pagePatchMockDelayMigrated', {
+        ruleId: warning.ruleId,
+        delayMs: warning.delayMs,
+      });
   }
 }
 

@@ -1,4 +1,4 @@
-import type { MockResponseAction, SseEvent } from '@req-freedom/shared';
+import type { SseEvent, SseMockResponseAction } from '@req-freedom/shared';
 import { DEFAULT_SSE_EVENT_DELAY_MS, SseEndBehavior } from '@req-freedom/shared';
 import {
   formatSseEvent,
@@ -61,13 +61,13 @@ function wait(delayMs: number): Promise<void> {
  * @returns 按事件延迟逐块交付的响应流
  */
 export function createSseReadableStream(
-  action: MockResponseAction,
+  action: SseMockResponseAction,
   resolveValue: SseValueResolver,
 ): ReadableStream<Uint8Array> {
   /** 实际发送的事件列表。 */
   const events = getSseEvents(action);
   /** 事件发送结束后的行为。 */
-  const endBehavior = action.sseEndBehavior ?? SseEndBehavior.Close;
+  const endBehavior = action.sseEndBehavior;
   /** UTF-8 编码器；SSE 规范固定使用 UTF-8。 */
   const encoder = new TextEncoder();
   /** 下一条待发送事件的下标。 */
@@ -197,7 +197,7 @@ class MockSseEventSource extends EventTarget {
   onerror: ((this: EventSource, event: Event) => unknown) | null = null;
 
   /** SSE Mock 动作。 */
-  private readonly action: MockResponseAction;
+  private readonly action: SseMockResponseAction;
   /** 动态变量解析器。 */
   private readonly resolveValue: SseValueResolver;
   /** 生命周期回调。 */
@@ -223,7 +223,7 @@ class MockSseEventSource extends EventTarget {
   constructor(
     url: string,
     init: EventSourceInit | undefined,
-    action: MockResponseAction,
+    action: SseMockResponseAction,
     resolveValue: SseValueResolver,
     callbacks: MockEventSourceCallbacks,
     autoDispatch = true,
@@ -267,16 +267,6 @@ class MockSseEventSource extends EventTarget {
     if (this.readyState === MockSseEventSource.CLOSED) {
       return;
     }
-    // 原生 EventSource 只接受 2xx text/event-stream；非成功状态直接进入失败关闭态。
-    if (this.action.statusCode < 200 || this.action.statusCode >= 300) {
-      this.readyState = MockSseEventSource.CLOSED;
-      /** 连接失败事件。 */
-      const errorEvent = new Event('error');
-      this.dispatchEvent(errorEvent);
-      this.onerror?.call(this as unknown as EventSource, errorEvent);
-      this.notifyClose();
-      return;
-    }
     this.readyState = MockSseEventSource.OPEN;
     /** 连接成功事件。 */
     const openEvent = new Event('open');
@@ -297,7 +287,7 @@ class MockSseEventSource extends EventTarget {
     /** 实际发送的事件列表。 */
     const events = getSseEvents(this.action);
     /** 事件发送结束后的行为。 */
-    const endBehavior = this.action.sseEndBehavior ?? SseEndBehavior.Close;
+    const endBehavior = this.action.sseEndBehavior;
     do {
       for (const event of events) {
         await wait(event.delayMs ?? DEFAULT_SSE_EVENT_DELAY_MS);
@@ -364,7 +354,7 @@ class MockSseEventSource extends EventTarget {
 export function createMockEventSource(
   url: string,
   init: EventSourceInit | undefined,
-  action: MockResponseAction,
+  action: SseMockResponseAction,
   resolveValue: SseValueResolver,
   callbacks: MockEventSourceCallbacks = {},
 ): EventSource {
@@ -383,7 +373,7 @@ export function createMockEventSource(
 export function createManualMockEventSource(
   url: string,
   init: EventSourceInit | undefined,
-  action: MockResponseAction,
+  action: SseMockResponseAction,
   resolveValue: SseValueResolver,
   callbacks: MockEventSourceCallbacks = {},
 ): ManualMockEventSourceHandle {

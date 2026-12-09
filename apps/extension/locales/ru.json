@@ -128,13 +128,18 @@
       "dnrRedirect": "перенаправление DNR правила «{{ruleId}}»",
       "dnrTransform": "преобразование DNR правила «{{ruleId}}»",
       "dnrQueryTransform": "queryTransform DNR правила «{{ruleId}}»",
-      "dnrResponseHeaderCondition": "условие заголовка ответа DNR правила «{{ruleId}}»"
+      "dnrResponseHeaderCondition": "условие заголовка ответа DNR правила «{{ruleId}}»",
+      "pagePatchRule": "конфигурация pagePatch правила «{{ruleId}}»",
+      "pagePatchCondition": "condition патча страницы правила «{{ruleId}}»",
+      "pagePatchAction": "action патча страницы правила «{{ruleId}}»"
     },
     "invalidModifyRequestConfig": "Действие modify-request правила «{{ruleId}}» должно содержать хотя бы один заголовок или настройку тела запроса.",
     "ruleSemanticInvalid": "Правило «{{ruleId}}» некорректно: {{reason}}",
     "invalidDnrRuleStructure": "Правило «{{ruleId}}» имеет недопустимую структуру или тип поля DNR.",
     "legacyDnrFieldsNotAllowed": "Правило DNR v5 «{{ruleId}}» не может содержать устаревшие смешанные поля (matchType / pattern / methods / actions / bodyMatch / scope).",
-    "duplicateDnrRuleId": "Повторяющийся ID правила DNR #{{id}} в том же наборе правил."
+    "duplicateDnrRuleId": "Повторяющийся ID правила DNR #{{id}} в том же наборе правил.",
+    "invalidPagePatchRuleStructure": "Правило «{{ruleId}}» содержит некорректную структуру или тип поля pagePatch.",
+    "legacyPagePatchFieldsNotAllowed": "Правило патча страницы v6 «{{ruleId}}» не может содержать устаревшие плоские поля (matchType / pattern / methods / actions / bodyMatch / scope)."
   },
   "ruleEditor": {
     "titleNew": "Новое правило",
@@ -271,7 +276,9 @@
       "dnrTabIdsEmpty": "tabIds не может быть пустым массивом",
       "dnrTabIdInvalid": "ID вкладки должен быть целым числом >= -1 (-1 означает запросы вне вкладок)",
       "dnrResponseHeadersEmpty": "Список условий responseHeaders не может быть пустым массивом",
-      "dnrResponseHeaderValuesEmpty": "values заголовка ответа не может быть пустым массивом (опустите values для проверки наличия или добавьте \"\" для пустого значения)"
+      "dnrResponseHeaderValuesEmpty": "values заголовка ответа не может быть пустым массивом (опустите values для проверки наличия или добавьте \"\" для пустого значения)",
+      "pagePatchMethodsEmpty": "Поле methods не может быть пустым массивом (удалите его, чтобы сопоставлять все HTTP-методы)",
+      "pagePatchUnexpectedFields": "Конфигурация патча страницы содержит лишние или неподдерживаемые поля для текущего варианта"
     },
     "matchTester": {
       "trigger": "Проверить совпадение",
@@ -348,13 +355,17 @@
       "responseHeadersHint": "Если пусто, Content-Type определяется по типу тела; явный Content-Type переопределяет значение по умолчанию.",
       "responseHeadersPassthroughHint": "Перезаписывают или дополняют реальные заголовки сервера; оставьте пустым, чтобы сохранить их без изменений.",
       "responseHeadersSseHint": "Content-Type фиксирован как text/event-stream; charset=utf-8. Пользовательские заголовки видны только fetch, но не нативному EventSource.",
-      "forbiddenResponseHeaderWarning": "Патч страницы не может записывать Set-Cookie / Set-Cookie2 в хранилище cookie браузера, а XHR скрывает их по спецификации."
+      "forbiddenResponseHeaderWarning": "Патч страницы не может записывать Set-Cookie / Set-Cookie2 в хранилище cookie браузера, а XHR скрывает их по спецификации.",
+      "statusTextLabel": "Текст статуса",
+      "statusTextPlaceholder": "например, OK, Not Found (оставьте пустым, чтобы не указывать)"
     },
     "delayActionEditor": {
       "preset": "Профиль сети",
       "latency": "Задержка (мс)",
       "download": "Загрузка ({{unit}})",
-      "upload": "Отправка ({{unit}})"
+      "upload": "Отправка ({{unit}})",
+      "unitConversionHint": "Редактируется в {{unit}}, сохраняется в JSON как kbps (1 {{unit}} = 8 kbps); 0 означает без ограничений.",
+      "presetOmitHint": "Пресеты сохраняют в JSON только throttlePreset; изменение любого значения переключит на custom (1 {{unit}} = 8 kbps)."
     },
     "requestBodyActionEditor": {
       "sourceModeLabel": "Источник содержимого",
@@ -601,6 +612,14 @@
         "advanced": "Расширенные настройки",
         "advancedHint": "Показывает учёт регистра, типы ресурсов, домены, вкладки, заголовки ответа и приоритет. Отключение сохраняет введённые значения.",
         "configuredCount": "Задано: {{count}}"
+      }
+    },
+    "pagePatch": {
+      "allUrlsSerializedHint": "Совпадает со всеми URL (сохраняется как matchType: \"wildcard\", pattern: \"*\"); остальные условия продолжают действовать.",
+      "documentConditionHint": "Внедрение в документ проверяет URL верхней страницы (target: \"document\") и не содержит полей methods и bodyMatch.",
+      "jsonPreviewAriaLabel": "Предпросмотр правила патча страницы (только чтение)",
+      "toolbar": {
+        "advancedHint": "Показывает фильтр тела запроса (bodyMatch), область действия (scope) и текст статуса Mock (statusText); отключение сохраняет введенные значения."
       }
     }
   },
@@ -992,7 +1011,8 @@
     "dnrUrlFilterInvalidPrefix": "Шаблон «{{pattern}}» в правиле {{ruleId}} начинается с ||*, что отклоняется Chrome DNR.",
     "dnrPatternNonAscii": "Шаблон «{{pattern}}» в правиле {{ruleId}} содержит не-ASCII символы и будет отклонён Chrome DNR.",
     "dnrDynamicVariablesRemoved": "Поля ({{fields}}) в правиле {{ruleId}} содержат заполнители динамических переменных; начиная с v5, DNR сохраняет их буквально.",
-    "dnrDeprecatedDomainsMigrated": "Устаревшие domains / excludedDomains в правиле {{ruleId}} перенесены в initiatorDomains / excludedInitiatorDomains."
+    "dnrDeprecatedDomainsMigrated": "Устаревшие domains / excludedDomains в правиле {{ruleId}} перенесены в initiatorDomains / excludedInitiatorDomains.",
+    "pagePatchMockDelayMigrated": "Задержка Mock ({{delayMs}} мс) в правиле {{ruleId}} объединена с действием delay этого же правила."
   },
   "ruleList": {
     "sessionBadge": "Сессия",
@@ -1005,7 +1025,8 @@
     },
     "methods": {
       "excluded": "Кроме {{methods}}",
-      "excludedShort": "≠ {{methods}}"
+      "excludedShort": "≠ {{methods}}",
+      "document": "Документ"
     },
     "condition": {
       "allUrls": "Все запросы",

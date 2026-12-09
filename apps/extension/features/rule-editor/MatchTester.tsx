@@ -57,15 +57,17 @@ export function MatchTester({ draft }: MatchTesterProps) {
   const testUrlInputId = `${useId()}-match-test-url`;
   /** 气泡展开状态、容器引用与切换方法（内置外部点击与捕获阶段 Esc 收起）。 */
   const { open, triggerRef, toggle } = useDismissiblePopover();
+  /** 当前规则的 URL 匹配条件。 */
+  const { pattern, matchType } = draft.pagePatch.condition;
   /** 测试输入的 URL（首次按当前匹配模式预填）。 */
-  const [testUrl, setTestUrl] = useState(() => guessTestUrl(draft.pattern, draft.matchType));
+  const [testUrl, setTestUrl] = useState(() => guessTestUrl(pattern, matchType));
   /** 最近一次测试结果；null 表示尚未测试。 */
   const [result, setResult] = useState<TestResult | null>(null);
 
   /** 用当前页面补丁草稿对测试 URL 做命中判断并生成效果预览。 */
   const handleTest = (): void => {
     /** 测试 URL 是否命中页面补丁的 URL 匹配条件。 */
-    const matched = matchUrl(testUrl, draft.matchType, draft.pattern);
+    const matched = matchUrl(testUrl, matchType, pattern);
     setResult({ matched, effect: matched ? describeEffect(t, draft) : '' });
   };
 

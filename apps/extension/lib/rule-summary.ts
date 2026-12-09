@@ -6,7 +6,9 @@ import {
   DnrDomainType,
   DnrRuleActionType,
   DnrRuleTarget,
+  getPagePatchActions,
   isDnrRule,
+  isDocumentPagePatchRule,
 } from '@req-freedom/shared';
 import { formatRuleMethods, getLabels } from '@/lib/labels';
 
@@ -204,7 +206,9 @@ function collectDnrConditionHighlights(condition: DnrRuleCondition, t: TFunction
  */
 export function formatRuleMethodsSummary(t: TFunction, rule: Rule, compact = false): string {
   if (!isDnrRule(rule)) {
-    return formatRuleMethods(t, rule.methods);
+    return isDocumentPagePatchRule(rule)
+      ? t('ruleList.methods.document')
+      : formatRuleMethods(t, rule.pagePatch.condition.methods ?? []);
   }
   /** DNR 原生条件对象。 */
   const { requestMethods, excludedRequestMethods } = rule.dnr.condition;
@@ -303,21 +307,23 @@ export function summarizeRule(t: TFunction, rule: Rule): RuleRowSummary {
   }
   /** 本地化枚举文案集合。 */
   const labels = getLabels(t);
-  /** 页面补丁规则格式化后的请求方法文案。 */
-  const methods = formatRuleMethods(t, rule.methods);
+  /** 页面补丁匹配条件。 */
+  const { condition } = rule.pagePatch;
+  /** 页面补丁规则格式化后的请求方法文案（文档注入无 `methods` 字段）。 */
+  const methods = formatRuleMethodsSummary(t, rule, false);
   return {
     isSessionDnr: false,
-    actions: rule.actions.map((action) => ({
+    actions: getPagePatchActions(rule).map((action) => ({
       action: action.type,
       label: labels.RULE_ACTION_TYPE_LABELS[action.type],
     })),
-    matchModeLabel: isAllUrlsRule(rule)
+    matchModeLabel: isAllUrlsRule(condition)
       ? t('ruleEditor.matchMode.allUrls')
-      : labels.MATCH_TYPE_LABELS[rule.matchType],
+      : labels.MATCH_TYPE_LABELS[condition.matchType],
     methodsLabel: methods,
     methodsCompactLabel: methods,
-    patternText: rule.pattern,
-    patternTitle: rule.pattern,
+    patternText: condition.pattern,
+    patternTitle: condition.pattern,
   };
 }
 
@@ -332,7 +338,7 @@ export function summarizeRule(t: TFunction, rule: Rule): RuleRowSummary {
  */
 export function getRuleSearchTokens(rule: Rule): string[] {
   if (!isDnrRule(rule)) {
-    return [rule.name, rule.pattern];
+    return [rule.name, rule.pagePatch.target, rule.pagePatch.condition.pattern];
   }
   /** DNR 原生规则配置。 */
   const { action, condition } = rule.dnr;

@@ -1,4 +1,9 @@
-import type { DnrNativeRule, DnrRule, PagePatchRule } from '@req-freedom/shared';
+import type {
+  DnrNativeRule,
+  DnrRule,
+  DocumentPagePatchRule,
+  RequestPagePatchRule,
+} from '@req-freedom/shared';
 import {
   DnrRuleActionType,
   HeaderOperation,
@@ -27,8 +32,10 @@ interface DnrRuleTemplateDraft extends Omit<DnrRule, 'id' | 'name' | 'dnr'> {
   dnr: Omit<DnrNativeRule, 'id'>;
 }
 
-/** 页面补丁规则模板草稿：省略运行时 `id` 与 `name`。 */
-type PagePatchRuleTemplateDraft = Omit<PagePatchRule, 'id' | 'name'>;
+/** 页面补丁规则模板草稿：省略运行时 `id` 与 `name`（显式分布以保留 `target` 判别联合）。 */
+type PagePatchRuleTemplateDraft =
+  | Omit<RequestPagePatchRule, 'id' | 'name'>
+  | Omit<DocumentPagePatchRule, 'id' | 'name'>;
 
 /** 规则模板承载的通道区分草稿（使用显式判别联合，避免 `Omit<Union>` 坍塌）。 */
 type RuleTemplateDraft = DnrRuleTemplateDraft | PagePatchRuleTemplateDraft;

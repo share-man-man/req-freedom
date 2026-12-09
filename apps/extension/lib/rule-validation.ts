@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next';
 import { browser } from 'wxt/browser';
 import type {
   DnrNativeRule,
-  PagePatchRule,
+  PagePatchDocumentCondition,
   Rule,
   RuleGroup,
 } from '@req-freedom/shared';
@@ -114,15 +114,15 @@ export async function validateDnrRegexAsync(
 /**
  * 页面补丁规则匹配内容的即时校验（输入停顿 / 失焦共用）。
  * @param t 当前语言下的翻译函数
- * @param rule 当前页面补丁规则草稿
+ * @param condition 当前页面补丁规则的 URL 匹配条件
  * @returns 匹配内容的本地化校验错误；合法时返回 `null`
  */
 export async function validateRulePattern(
   t: TFunction,
-  rule: PagePatchRule,
+  condition: Pick<PagePatchDocumentCondition, 'matchType' | 'pattern'>,
 ): Promise<ValidationError | null> {
   /** 核心层同步校验问题。 */
-  const syncIssue = validateRulePatternSync(rule);
+  const syncIssue = validateRulePatternSync(condition);
   return syncIssue ? formatRuleValidationIssue(t, syncIssue) : null;
 }
 
@@ -160,5 +160,5 @@ export async function validateRuleForSave(
     }
     return validateDnrRegexAsync(t, rule.dnr);
   }
-  return validateRulePattern(t, rule);
+  return validateRulePattern(t, rule.pagePatch.condition);
 }

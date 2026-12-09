@@ -91,7 +91,7 @@ export function applyRequestHeaderModifications(
       continue;
     }
     /** 经过值解析后的目标请求头值。 */
-    const resolvedValue = resolveValue(modification.value ?? '');
+    const resolvedValue = resolveValue(modification.value);
     if (modification.operation === HeaderOperation.Set) {
       entries = entries.filter((entry) => entry.name.toLowerCase() !== normalizedName);
       entries.push({ name: headerName, value: resolvedValue });

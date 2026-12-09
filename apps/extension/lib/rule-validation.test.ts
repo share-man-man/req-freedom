@@ -1,10 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TFunction } from 'i18next';
-import type { DnrNativeRule, DnrRule, PagePatchRule, RuleGroup } from '@req-freedom/shared';
+import type {
+  DnrNativeRule,
+  DnrRule,
+  PagePatchRequestCondition,
+  PagePatchRule,
+  RequestPagePatch,
+  RequestPagePatchRule,
+  RuleGroup,
+} from '@req-freedom/shared';
 import {
   DnrRuleActionType,
   MatchType,
+  MockBodyType,
+  MockResponseDelivery,
   MockResponseMode,
+  PagePatchTarget,
   RuleActionType,
   RuleExecutionChannel,
   RuleScopeType,
@@ -53,28 +64,42 @@ function dnrDraft(
 }
 
 /**
- * 创建测试用页面补丁规则草稿。
- * @param overrides 需要覆盖的规则字段
- * @returns 完整的 `PagePatchRule`
+ * 创建测试用 v6 请求级页面补丁规则草稿。
+ * @param conditionOverrides 需要覆盖的 `pagePatch.condition` 字段
+ * @param pagePatchOverrides 需要覆盖的 `pagePatch` 字段
+ * @param ruleOverrides 需要覆盖的顶层业务规则字段
+ * @returns 完整的 `RequestPagePatchRule`
  */
-function pageDraft(overrides: Partial<PagePatchRule> = {}): PagePatchRule {
+function pageDraft(
+  conditionOverrides: Partial<PagePatchRequestCondition> = {},
+  pagePatchOverrides: Partial<Omit<RequestPagePatch, 'target' | 'condition'>> = {},
+  ruleOverrides: Partial<Omit<RequestPagePatchRule, 'channel' | 'pagePatch'>> = {},
+): RequestPagePatchRule {
   return {
     id: 'page-1',
     name: '页面规则',
     enabled: true,
     channel: RuleExecutionChannel.PagePatch,
-    matchType: MatchType.Contains,
-    pattern: '/api',
-    methods: [],
-    actions: [
-      {
-        type: RuleActionType.MockResponse,
-        mode: MockResponseMode.Static,
-        statusCode: 200,
-        body: '{}',
+    pagePatch: {
+      target: PagePatchTarget.Request,
+      condition: {
+        matchType: MatchType.Contains,
+        pattern: '/api',
+        ...conditionOverrides,
       },
-    ],
-    ...overrides,
+      actions: [
+        {
+          type: RuleActionType.MockResponse,
+          mode: MockResponseMode.Static,
+          delivery: MockResponseDelivery.Buffered,
+          bodyType: MockBodyType.Json,
+          statusCode: 200,
+          body: '{}',
+        },
+      ],
+      ...pagePatchOverrides,
+    },
+    ...ruleOverrides,
   };
 }
 
@@ -104,7 +129,7 @@ describe('rule-validation 扩展端适配与浏览器 DNR 正则校验', () => {
     expect(
       validateRule(translate, pageDraft({ scope: { type: RuleScopeType.TabGroup, targets: [] } })),
     ).toEqual({
-      field: 'scope',
+      field: 'pagePatch.condition.scope.targets',
       message:
         'ruleEditor.validation.scopeTargetRequired:{"scopeNoun":"ruleEditor.validation.scopeNoun.tabGroup"}',
     });
@@ -227,20 +252,22 @@ describe('rule-validation 扩展端适配与浏览器 DNR 正则校验', () => {
 
   it('validateRulePattern 仅针对页面补丁即时反馈匹配内容问题且不修改原草稿', async () => {
     /** 尚未填写名称与动作的页面补丁草稿。 */
-    const incomplete = pageDraft({
-      name: '',
-      actions: [],
-      matchType: MatchType.Equals,
-      pattern: '/api',
-    });
-    expect(await validateRulePattern(translate, incomplete)).toEqual({
-      field: 'pattern',
+    const incomplete = pageDraft(
+      { matchType: MatchType.Equals, pattern: '/api' },
+      { actions: [] },
+      { name: '' },
+    );
+    expect(await validateRulePattern(translate, incomplete.pagePatch.condition)).toEqual({
+      field: 'pagePatch.condition.pattern',
       message: 'ruleEditor.validation.patternUrlAbsolute',
     });
     expect(
-      await validateRulePattern(translate, { ...incomplete, pattern: '  https://example.com/api  ' }),
+      await validateRulePattern(translate, {
+        ...incomplete.pagePatch.condition,
+        pattern: '  https://example.com/api  ',
+      }),
     ).toBeNull();
-    expect(incomplete.pattern).toBe('/api');
+    expect(incomplete.pagePatch.condition.pattern).toBe('/api');
     expect(regexSupport).not.toHaveBeenCalled();
 
     /** 归一化后的合法 DNR 正则规则。 */

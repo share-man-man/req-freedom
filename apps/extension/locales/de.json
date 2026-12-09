@@ -128,13 +128,18 @@
       "dnrRedirect": "das DNR-redirect von Regel „{{ruleId}}“",
       "dnrTransform": "das DNR-transform von Regel „{{ruleId}}“",
       "dnrQueryTransform": "das DNR-queryTransform von Regel „{{ruleId}}“",
-      "dnrResponseHeaderCondition": "die DNR-Response-Header-Bedingung von Regel „{{ruleId}}“"
+      "dnrResponseHeaderCondition": "die DNR-Response-Header-Bedingung von Regel „{{ruleId}}“",
+      "pagePatchRule": "pagePatch-Konfiguration der Regel „{{ruleId}}“",
+      "pagePatchCondition": "Page-Patch-condition der Regel „{{ruleId}}“",
+      "pagePatchAction": "Page-Patch-action der Regel „{{ruleId}}“"
     },
     "invalidModifyRequestConfig": "Die Aktion modify-request der Regel „{{ruleId}}“ erfordert mindestens einen Request-Header oder eine Body-Konfiguration.",
     "ruleSemanticInvalid": "Regel „{{ruleId}}“ ist ungültig: {{reason}}",
     "invalidDnrRuleStructure": "Regel „{{ruleId}}“ hat eine ungültige DNR-Struktur oder einen ungültigen Feldtyp.",
     "legacyDnrFieldsNotAllowed": "v5-DNR-Regel „{{ruleId}}“ darf keine veralteten gemischten Felder (matchType / pattern / methods / actions / bodyMatch / scope) enthalten.",
-    "duplicateDnrRuleId": "Doppelte DNR-Regel-ID #{{id}} im selben Regelsatz."
+    "duplicateDnrRuleId": "Doppelte DNR-Regel-ID #{{id}} im selben Regelsatz.",
+    "invalidPagePatchRuleStructure": "Die Regel „{{ruleId}}“ hat eine ungültige Page-Patch-Struktur oder einen ungültigen Feldtyp.",
+    "legacyPagePatchFieldsNotAllowed": "Die v6-Page-Patch-Regel „{{ruleId}}“ darf keine alten flachen Felder enthalten (matchType / pattern / methods / actions / bodyMatch / scope)."
   },
   "ruleEditor": {
     "titleNew": "Neue Regel",
@@ -271,7 +276,9 @@
       "dnrTabIdsEmpty": "tabIds darf kein leeres Array sein",
       "dnrTabIdInvalid": "Die Tab-ID muss eine Ganzzahl >= -1 sein (-1 steht für Anfragen außerhalb von Tabs)",
       "dnrResponseHeadersEmpty": "Die responseHeaders-Bedingungsliste darf kein leeres Array sein",
-      "dnrResponseHeaderValuesEmpty": "Response-Header values darf kein leeres Array sein (lassen Sie values weg für Vorhandensein oder fügen Sie \"\" für leere Werte hinzu)"
+      "dnrResponseHeaderValuesEmpty": "Response-Header values darf kein leeres Array sein (lassen Sie values weg für Vorhandensein oder fügen Sie \"\" für leere Werte hinzu)",
+      "pagePatchMethodsEmpty": "methods darf kein leeres Array sein (weglassen, um alle HTTP-Methoden abzugleichen)",
+      "pagePatchUnexpectedFields": "Die Page-Patch-Konfiguration enthält unerwartete oder nicht unterstützte Felder für die aktuelle Variante"
     },
     "matchTester": {
       "trigger": "Übereinstimmung testen",
@@ -348,13 +355,17 @@
       "responseHeadersHint": "Bleibt das Feld leer, wird Content-Type aus dem Body-Typ abgeleitet; ein expliziter Content-Type überschreibt den Standard.",
       "responseHeadersPassthroughHint": "Überschreibt oder ergänzt die echten Server-Header; leer lassen, um alle echten Header beizubehalten.",
       "responseHeadersSseHint": "Content-Type ist fest auf text/event-stream; charset=utf-8 gesetzt. Eigene Header sind nur für fetch sichtbar, nicht für natives EventSource.",
-      "forbiddenResponseHeaderWarning": "Seiten-Patches können Set-Cookie / Set-Cookie2 nicht im Browser-Cookie-Speicher ablegen, und XHR blendet sie gemäß Spezifikation aus."
+      "forbiddenResponseHeaderWarning": "Seiten-Patches können Set-Cookie / Set-Cookie2 nicht im Browser-Cookie-Speicher ablegen, und XHR blendet sie gemäß Spezifikation aus.",
+      "statusTextLabel": "Statustext",
+      "statusTextPlaceholder": "z. B. OK, Not Found (leer lassen zum Weglassen)"
     },
     "delayActionEditor": {
       "preset": "Netzwerkprofil",
       "latency": "Latenz (ms)",
       "download": "Download ({{unit}})",
-      "upload": "Upload ({{unit}})"
+      "upload": "Upload ({{unit}})",
+      "unitConversionHint": "Bearbeitung in {{unit}}, Speicherung im JSON als kbps (1 {{unit}} = 8 kbps); 0 bedeutet unbegrenzt.",
+      "presetOmitHint": "Voreinstellungen speichern im JSON nur throttlePreset; jede Änderung wechselt zu custom (1 {{unit}} = 8 kbps)."
     },
     "requestBodyActionEditor": {
       "sourceModeLabel": "Inhaltsquelle",
@@ -601,6 +612,14 @@
         "advanced": "Erweiterte Einstellungen",
         "advancedHint": "Zeigt Groß-/Kleinschreibung, Ressourcentypen, Domains, Tabs, Antwort-Header und Priorität. Ausblenden behält bestehende Werte.",
         "configuredCount": "{{count}} gesetzt"
+      }
+    },
+    "pagePatch": {
+      "allUrlsSerializedHint": "Trifft auf alle URLs zu (gespeichert als matchType: \"wildcard\", pattern: \"*\"); weitere Bedingungen gelten weiterhin.",
+      "documentConditionHint": "Dokument-Injektion prüft die Top-Level-Seiten-URL (target: \"document\") und besitzt weder methods noch bodyMatch.",
+      "jsonPreviewAriaLabel": "Schreibgeschützte Vorschau der Page-Patch-Regel",
+      "toolbar": {
+        "advancedHint": "Zeigt Body-Abgleich (bodyMatch), Bereich (scope) und Mock-Statustext (statusText); Ausschalten behält vorhandene Werte bei."
       }
     }
   },
@@ -992,7 +1011,8 @@
     "dnrUrlFilterInvalidPrefix": "Muster „{{pattern}}“ in Regel {{ruleId}} beginnt mit ||*, was Chrome DNR ablehnt.",
     "dnrPatternNonAscii": "Muster „{{pattern}}“ in Regel {{ruleId}} enthält Nicht-ASCII-Zeichen und wird von Chrome DNR abgelehnt.",
     "dnrDynamicVariablesRemoved": "Felder ({{fields}}) in Regel {{ruleId}} enthalten Platzhalter für dynamische Variablen; ab v5 übernimmt DNR sie unverändert als Text.",
-    "dnrDeprecatedDomainsMigrated": "Veraltete Felder domains / excludedDomains in Regel {{ruleId}} wurden zu initiatorDomains / excludedInitiatorDomains migriert."
+    "dnrDeprecatedDomainsMigrated": "Veraltete Felder domains / excludedDomains in Regel {{ruleId}} wurden zu initiatorDomains / excludedInitiatorDomains migriert.",
+    "pagePatchMockDelayMigrated": "Die Mock-Verzögerung ({{delayMs}} ms) der Regel {{ruleId}} wurde in die delay-Aktion derselben Regel übernommen."
   },
   "ruleList": {
     "sessionBadge": "Sitzung",
@@ -1005,7 +1025,8 @@
     },
     "methods": {
       "excluded": "Außer {{methods}}",
-      "excludedShort": "≠ {{methods}}"
+      "excludedShort": "≠ {{methods}}",
+      "document": "Dokument"
     },
     "condition": {
       "allUrls": "Alle Anfragen",

@@ -1,4 +1,4 @@
-import type { MockResponseAction, SseEvent } from '@req-freedom/shared';
+import type { SseEvent, SseMockResponseAction } from '@req-freedom/shared';
 
 /** SSE 协议中可被导入为事件配置的字段名。 */
 const SSE_IMPORT_FIELDS = new Set(['event', 'data', 'id', 'retry']);
@@ -106,24 +106,19 @@ export function parseSseEventStream(source: string): SseEvent[] {
 
 /**
  * 取得 SSE Mock 实际使用的事件列表。
- *
- * 手工构造的不完整规则没有 sseEvents 时，将历史 body 作为单条 message 事件，避免返回空流。
  * @param action SSE Mock 动作
- * @returns 至少一条事件的列表
+ * @returns 已配置的事件列表
  */
-export function getSseEvents(action: MockResponseAction): SseEvent[] {
-  if (action.sseEvents && action.sseEvents.length > 0) {
-    return action.sseEvents;
-  }
-  return [{ data: action.body }];
+export function getSseEvents(action: SseMockResponseAction): SseEvent[] {
+  return action.sseEvents;
 }
 
 /**
  * 取得 SSE Mock 当前配置实际会发送的事件数。
  * @param action SSE Mock 动作
- * @returns 事件列表长度；缺少显式列表时历史 body 算作一条事件
+ * @returns 事件列表长度
  */
-export function getSseEventCount(action: MockResponseAction): number {
+export function getSseEventCount(action: SseMockResponseAction): number {
   return getSseEvents(action).length;
 }
 

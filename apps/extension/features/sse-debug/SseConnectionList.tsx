@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Loader2, Send } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { MockResponseAction, SseDebugSession, SseEvent } from '@req-freedom/shared';
+import type { ManualSseMockResponseAction, SseDebugSession, SseEvent } from '@req-freedom/shared';
 import { LoadStatus, SseDebugSendKind } from '@req-freedom/shared';
 import { SseEventFields } from '@/components/shared/sse-event-fields';
 import { Button } from '@/components/ui/button';
@@ -11,7 +11,7 @@ import { createSseSendNextCommand } from '@/lib/sse-debug';
 /** SSE 连接列表属性。 */
 interface SseConnectionListProps {
   /** 当前规则中已保存的手动 SSE Mock 动作。 */
-  action: MockResponseAction;
+  action: ManualSseMockResponseAction;
   /** 当前标签页中该规则可展示的连接。 */
   connections: SseDebugSession[];
   /** 当前页面会话的读取状态。 */
@@ -21,7 +21,7 @@ interface SseConnectionListProps {
   /** 最近一次命令失败的会话 ID。 */
   failedSessionId: string | null;
   /** 发送下一条事件。 */
-  onSendNext: (action: MockResponseAction, session: SseDebugSession, event: SseEvent) => void;
+  onSendNext: (action: ManualSseMockResponseAction, session: SseDebugSession, event: SseEvent) => void;
   /** 重新读取当前页面会话。 */
   onRetry: () => void;
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { MockResponseAction, SseDebugSession, SseEvent } from '@req-freedom/shared';
+import type { ManualSseMockResponseAction, SseDebugSession, SseEvent } from '@req-freedom/shared';
 import { LoadStatus } from '@req-freedom/shared';
 import { createSseSendNextCommand } from '@/lib/sse-debug';
 import {
@@ -22,7 +22,7 @@ interface PopupSseDebugState {
   reloadSseDebugSessions: () => void;
   /** 向用户选择的连接发送下一条手动 SSE 事件。 */
   sendNextSse: (
-    action: MockResponseAction,
+    action: ManualSseMockResponseAction,
     session: SseDebugSession,
     event: SseEvent,
   ) => Promise<void>;
@@ -85,7 +85,7 @@ export function usePopupSseDebug(activeTabId: number | null): PopupSseDebugState
    * @returns 异步命令执行完成后的 Promise
    */
   const sendNextSse = useCallback(async (
-    action: MockResponseAction,
+    action: ManualSseMockResponseAction,
     session: SseDebugSession,
     event: SseEvent,
   ): Promise<void> => {

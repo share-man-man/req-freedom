@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseConfigurationExport } from '@req-freedom/core';
 import {
   STORAGE_KEY_ENABLED,
   STORAGE_KEY_GROUPS,
@@ -27,12 +28,14 @@ describe('importRequestLabConfiguration', () => {
     storageMocks.set.mockReset().mockResolvedValue(undefined);
   });
 
-  it('首次启动时校验并写入 Request Lab 配置', async () => {
+  it('首次启动时校验、迁移并写入 Request Lab 配置', async () => {
+    /** 经统一导入器解析并升级为最新 schema 后的期望配置。 */
+    const expected = parseConfigurationExport(JSON.stringify(requestLabConfiguration));
     await expect(importRequestLabConfiguration()).resolves.toBe(true);
 
     expect(storageMocks.set).toHaveBeenCalledWith(expect.objectContaining({
-      [STORAGE_KEY_GROUPS]: requestLabConfiguration.groups,
-      [STORAGE_KEY_ENABLED]: requestLabConfiguration.enabled,
+      [STORAGE_KEY_GROUPS]: expected.groups,
+      [STORAGE_KEY_ENABLED]: expected.enabled,
     }));
   });
 

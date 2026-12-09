@@ -8,9 +8,18 @@ import {
   normalizeDnrRuleDraft,
   normalizeRuleDraft,
 } from '@req-freedom/core';
-import type { DnrRule, PagePatchAction, PagePatchRule, RuleGroup } from '@req-freedom/shared';
+import type {
+  DnrRule,
+  DocumentPagePatchRule,
+  PagePatchAction,
+  PagePatchActionType,
+  PagePatchRule,
+  RequestPagePatchRule,
+  RuleGroup,
+} from '@req-freedom/shared';
 import {
   ALL_URLS_PATTERN,
+  BodyMatchType,
   DNR_ALLOW_ALL_REQUESTS_RESOURCE_TYPES,
   DNR_MAX_INT32,
   DNR_TAB_ID_NONE,
@@ -20,10 +29,16 @@ import {
   DnrRuleActionType,
   HeaderOperation,
   HttpMethod,
+  InsertScriptCodeType,
+  InsertScriptTiming,
   MatchType,
+  MockBodyType,
+  MockResponseDelivery,
   MockResponseMode,
+  PagePatchTarget,
   RuleActionType,
   RuleExecutionChannel,
+  RuleScopeType,
 } from '@req-freedom/shared';
 import { Dialog } from '@/components/ui/dialog';
 import type { ValidationError } from '@/lib/rule-validation';
@@ -58,6 +73,8 @@ import {
   transitionDnrActionType,
   type DnrDraftSlots,
 } from './dnr/useDnrRuleDraft';
+import { PagePatchRuleEditor } from './page-patch/PagePatchRuleEditor';
+import { formatPagePatchPreviewJson } from './page-patch/PagePatchRuleJsonPreview';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -72,19 +89,29 @@ vi.mock('react-i18next', () => ({
  * @returns 静态 HTML 字符串
  */
 function renderActionWorkbenchMarkup(
-  selectedTypes: readonly RuleActionType[],
-  actionValues: Readonly<Record<RuleActionType, PagePatchAction>>,
-  focusedType: RuleActionType | null,
+  selectedTypes: readonly PagePatchActionType[],
+  actionValues: Readonly<Record<PagePatchActionType, PagePatchAction>>,
+  focusedType: PagePatchActionType | null,
 ): string {
   return renderToStaticMarkup(
     createElement(ActionWorkbench, {
       selectedTypes,
       actionValues,
       focusedType,
+      getActionPath: (type) => {
+        if (!selectedTypes.includes(type)) {
+          return undefined;
+        }
+        return type === RuleActionType.InsertScript
+          ? 'pagePatch.action'
+          : `pagePatch.actions[${selectedTypes.indexOf(type)}]`;
+      },
+      showAdvancedFields: false,
       onToggle: vi.fn(),
       onFocus: vi.fn(),
       onChange: vi.fn(),
       onRemove: vi.fn(),
+      error: null,
       registerField: () => () => undefined,
     }),
   );
@@ -210,21 +237,168 @@ describe('页面补丁分支：动作工作台范式化状态与独立封装', (
       name: '  全局 Mock  ',
       enabled: true,
       channel: RuleExecutionChannel.PagePatch,
-      matchType: MatchType.Wildcard,
-      pattern: ALL_URLS_PATTERN,
-      methods: [],
-      actions: [
-        { type: RuleActionType.MockResponse, mode: MockResponseMode.Static, statusCode: 200, body: '{}' },
-      ],
+      pagePatch: {
+        target: PagePatchTarget.Request,
+        condition: {
+          matchType: MatchType.Wildcard,
+          pattern: ALL_URLS_PATTERN,
+          methods: [],
+        },
+        actions: [
+          {
+            type: RuleActionType.MockResponse,
+            mode: MockResponseMode.Static,
+            delivery: MockResponseDelivery.Buffered,
+            bodyType: MockBodyType.Json,
+            statusCode: 200,
+            body: '{}',
+          },
+        ],
+      },
     });
     expect(allUrlsRule.name).toBe('全局 Mock');
-    expect(isAllUrlsRule(allUrlsRule)).toBe(true);
+    expect(isAllUrlsRule(allUrlsRule.pagePatch.condition)).toBe(true);
+    expect(allUrlsRule.pagePatch.target).toBe(PagePatchTarget.Request);
+    if (allUrlsRule.pagePatch.target === PagePatchTarget.Request) {
+      expect(allUrlsRule.pagePatch.condition.methods).toBeUndefined();
+    }
+  });
+
+  it('页面补丁编辑器按 condition → actions/action 对齐 v6 字段、高级配置与分栏 JSON 预览', () => {
+    /** 带高级条件与 statusText 的请求级页面补丁规则。 */
+    const requestRule: RequestPagePatchRule = {
+      id: 'pp-request',
+      name: '请求级补丁',
+      enabled: true,
+      channel: RuleExecutionChannel.PagePatch,
+      pagePatch: {
+        target: PagePatchTarget.Request,
+        condition: {
+          matchType: MatchType.Contains,
+          pattern: '/api/orders',
+          methods: [HttpMethod.Post],
+          bodyMatch: { type: BodyMatchType.Contains, value: 'orderId' },
+          scope: { type: RuleScopeType.Tab, targets: [{ id: 7, label: 'Tab 7' }] },
+        },
+        actions: [
+          {
+            type: RuleActionType.MockResponse,
+            mode: MockResponseMode.Static,
+            delivery: MockResponseDelivery.Buffered,
+            bodyType: MockBodyType.Json,
+            statusCode: 201,
+            statusText: 'Created',
+            body: '{"ok":true}',
+          },
+        ],
+      },
+    };
+    /** 折叠态整窗静态 HTML：底栏展示已配计数 3 与隐藏高级错误红点，但不带 DNR 专属属性。 */
+    const collapsedDialogHtml = renderRuleEditorMarkup(requestRule, {
+      externalError: { field: 'pagePatch.condition.bodyMatch.value', message: 'invalid bodyMatch' },
+    });
+    /** 折叠态底栏 HTML 片段。 */
+    const footerSlice = collapsedDialogHtml.slice(
+      collapsedDialogHtml.indexOf('data-rule-editor-footer=""'),
+    );
+    expect(footerSlice).toContain('data-advanced-footer-control=""');
+    expect(footerSlice).not.toContain('data-dnr-advanced-footer-control=""');
+    expect(footerSlice).toContain('data-advanced-count="3"');
+    expect(footerSlice).toContain('data-advanced-error-dot=""');
+    expect(collapsedDialogHtml).not.toContain('>bodyMatch<');
+    expect(collapsedDialogHtml).not.toContain('>scope<');
+    expect(collapsedDialogHtml).not.toContain('>statusText<');
+
+    /** 展开高级字段并启用右侧分栏预览时的请求级编辑器 HTML。 */
+    const expandedSplitHtml = renderToStaticMarkup(
+      createElement(PagePatchRuleEditor, {
+        initialRule: requestRule,
+        baseMeta: { id: requestRule.id, name: requestRule.name, enabled: requestRule.enabled },
+        splitPreview: true,
+        onSplitPreviewChange: vi.fn(),
+        showAllFields: true,
+        onDraftChange: vi.fn(),
+        error: null,
+        revealRequest: null,
+        registerField: () => () => undefined,
+      }),
+    );
+    /** `condition` 容器出现位置。 */
+    const conditionPos = expandedSplitHtml.indexOf(
+      'data-page-patch-level="1" data-page-patch-field="condition"',
+    );
+    /** `actions` 容器出现位置。 */
+    const actionsPos = expandedSplitHtml.indexOf(
+      'data-page-patch-level="1" data-page-patch-field="actions"',
+    );
+    expect(conditionPos).toBeGreaterThan(-1);
+    expect(actionsPos).toBeGreaterThan(conditionPos);
+    expect(expandedSplitHtml).toContain('target: request');
+    expect(expandedSplitHtml).toContain('>matchType<');
+    expect(expandedSplitHtml).toContain('>pattern<');
+    expect(expandedSplitHtml).toContain('>methods<');
+    expect(expandedSplitHtml).toContain('>bodyMatch<');
+    expect(expandedSplitHtml).toContain('>scope<');
+    expect(expandedSplitHtml).toContain('>statusText<');
+    expect(expandedSplitHtml).toContain('data-page-patch-json-preview=""');
+
+    /** 请求级预览 JSON 对象。 */
+    const requestPreview = JSON.parse(formatPagePatchPreviewJson(requestRule.pagePatch));
+    expect(Object.keys(requestPreview)).toEqual(['target', 'condition', 'actions']);
+    expect(requestPreview.target).toBe(PagePatchTarget.Request);
+
+    /** 文档级脚本注入规则。 */
+    const documentRule: DocumentPagePatchRule = {
+      id: 'pp-doc',
+      name: '注入调试脚本',
+      enabled: true,
+      channel: RuleExecutionChannel.PagePatch,
+      pagePatch: {
+        target: PagePatchTarget.Document,
+        condition: {
+          matchType: MatchType.Contains,
+          pattern: 'example.com',
+        },
+        action: {
+          type: RuleActionType.InsertScript,
+          codeType: InsertScriptCodeType.JavaScript,
+          timing: InsertScriptTiming.DocumentEnd,
+          code: 'console.log(1)',
+        },
+      },
+    };
+    /** 文档级编辑器静态 HTML。 */
+    const documentHtml = renderToStaticMarkup(
+      createElement(PagePatchRuleEditor, {
+        initialRule: documentRule,
+        baseMeta: { id: documentRule.id, name: documentRule.name, enabled: documentRule.enabled },
+        showAllFields: false,
+        onDraftChange: vi.fn(),
+        error: null,
+        revealRequest: null,
+        registerField: () => () => undefined,
+      }),
+    );
+    expect(documentHtml).toContain('target: document');
+    expect(documentHtml).toContain('data-page-patch-level="1" data-page-patch-field="action"');
+    expect(documentHtml).not.toContain('data-page-patch-level="1" data-page-patch-field="actions"');
+    expect(documentHtml).not.toContain('>methods<');
+    /** 文档级预览 JSON 对象。 */
+    const documentPreview = JSON.parse(formatPagePatchPreviewJson(documentRule.pagePatch));
+    expect(Object.keys(documentPreview)).toEqual(['target', 'condition', 'action']);
   });
 
   it('页面内补丁的单选与多选均不通过 label 联动表单控件，且已移除双通道 Tab 条', () => {
     /** 已勾选 Mock 响应的初始动作列表。 */
     const actions: PagePatchAction[] = [
-      { type: RuleActionType.MockResponse, mode: MockResponseMode.Static, statusCode: 200, body: '{}' },
+      {
+        type: RuleActionType.MockResponse,
+        mode: MockResponseMode.Static,
+        delivery: MockResponseDelivery.Buffered,
+        bodyType: MockBodyType.Json,
+        statusCode: 200,
+        body: '{}',
+      },
     ];
     /** 由规则动作初始化的全量页面补丁动作表单值表。 */
     const actionValues = createActionValues(actions);
@@ -260,6 +434,8 @@ describe('页面补丁分支：动作工作台范式化状态与独立封装', (
       {
         type: RuleActionType.MockResponse,
         mode: MockResponseMode.Static,
+        delivery: MockResponseDelivery.Buffered,
+        bodyType: MockBodyType.Json,
         statusCode: 503,
         body: '{"cached":true}',
       },
@@ -284,6 +460,8 @@ describe('页面补丁分支：动作工作台范式化状态与独立封装', (
       {
         type: RuleActionType.MockResponse,
         mode: MockResponseMode.Static,
+        delivery: MockResponseDelivery.Buffered,
+        bodyType: MockBodyType.Json,
         statusCode: 200,
         responseHeaders: { 'X-Mock-Header': 'ok' },
         body: '{}',
@@ -425,19 +603,31 @@ describe('RuleEditor 顶层薄壳：通道切换、enabled 开关与 HAR 嵌入�
 
   it('页面补丁通道单条编辑共用表单内 enabled 开关，HAR 批量嵌入模式继续隐藏该开关', () => {
     /** HAR 候选 / 页面补丁规则。 */
-    const pageRule: PagePatchRule = {
+    const pageRule: RequestPagePatchRule = {
       id: 'har-1',
       name: 'GET /api/user',
       enabled: false,
       channel: RuleExecutionChannel.PagePatch,
-      matchType: MatchType.Equals,
-      pattern: 'https://example.com/api/user',
-      methods: [HttpMethod.Get],
-      actions: [
-        { type: RuleActionType.MockResponse, mode: MockResponseMode.Static, statusCode: 200, body: '{}' },
-      ],
+      pagePatch: {
+        target: PagePatchTarget.Request,
+        condition: {
+          matchType: MatchType.Equals,
+          pattern: 'https://example.com/api/user',
+          methods: [HttpMethod.Get],
+        },
+        actions: [
+          {
+            type: RuleActionType.MockResponse,
+            mode: MockResponseMode.Static,
+            delivery: MockResponseDelivery.Buffered,
+            bodyType: MockBodyType.Json,
+            statusCode: 200,
+            body: '{}',
+          },
+        ],
+      },
     };
-    /** 单条编辑态静态 HTML（共用表单内 `enabled` 开关，且底栏不渲染 DNR 高级配置开关）。 */
+    /** 单条编辑态静态 HTML（共用表单内 `enabled` 开关与底栏统一高级配置开关，但不带 DNR 专属属性）。 */
     const standaloneHtml = renderRuleEditorMarkup(pageRule, { isNew: false, embedded: false });
     expect(standaloneHtml).toContain('ruleEditor.enabled.label');
     expect(standaloneHtml).toContain('ruleEditor.enabled.off');
@@ -448,9 +638,10 @@ describe('RuleEditor 顶层薄壳：通道切换、enabled 开关与 HAR 嵌入�
     const pagePatchFooterSlice = standaloneHtml.slice(
       standaloneHtml.indexOf('data-rule-editor-footer=""'),
     );
+    expect(pagePatchFooterSlice).toContain('data-advanced-footer-control=""');
     expect(pagePatchFooterSlice).not.toContain('data-dnr-advanced-footer-control=""');
-    expect(pagePatchFooterSlice).not.toContain('ruleEditor.dnr.toolbar.advanced');
-    expect(pagePatchFooterSlice).not.toContain('role="switch"');
+    expect(pagePatchFooterSlice).toContain('ruleEditor.dnr.toolbar.advanced');
+    expect(pagePatchFooterSlice).toContain('role="switch"');
     expect(pagePatchFooterSlice).toContain('ruleEditor.cancel');
     expect(pagePatchFooterSlice).toContain('ruleEditor.save');
     /** 嵌入态静态 HTML。 */
@@ -1381,15 +1572,20 @@ describe('DNR 分支：草稿保留、关键 Chrome DNR 语义与裁剪字段只
 
     // 5. `MethodPicker` 选中态按钮同样保留 `border` + `border-transparent`
     /** 仅选中 GET 的页面补丁规则草稿。 */
-    const methodDraft: PagePatchRule = {
+    const methodDraft: RequestPagePatchRule = {
       id: 'pp-methods',
       name: '方法按钮防抖动',
       enabled: true,
       channel: RuleExecutionChannel.PagePatch,
-      matchType: MatchType.Contains,
-      pattern: '/api',
-      methods: [HttpMethod.Get],
-      actions: [],
+      pagePatch: {
+        target: PagePatchTarget.Request,
+        condition: {
+          matchType: MatchType.Contains,
+          pattern: '/api',
+          methods: [HttpMethod.Get],
+        },
+        actions: [],
+      },
     };
     /** 方法选择器静态 HTML。 */
     const methodPickerHtml = renderToStaticMarkup(

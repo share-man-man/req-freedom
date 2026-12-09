@@ -91,8 +91,6 @@ describe('resolveModifiedRequestBody', () => {
     const dynamic = await resolveModifiedRequestBody(
       {
         sourceMode: RequestBodySourceMode.Dynamic,
-        mode: RequestBodyMode.Replace,
-        content: '',
         functionCode: 'function modify(req) { return { ...req.json, header: req.headers["x-env"] }; }',
       },
       {

@@ -1,5 +1,10 @@
-import type { DelayAction, MockResponseAction } from '@req-freedom/shared';
+import type {
+  DelayAction,
+  DynamicPassthroughMockResponseAction,
+  MockResponseAction,
+} from '@req-freedom/shared';
 import {
+  DEFAULT_MOCK_STATUS,
   HttpMethod,
   MockResponseDelivery,
   MockResponseMode,
@@ -90,15 +95,21 @@ function getFetchHeaders(input: RequestInfo | URL, init?: RequestInit): Headers 
  */
 function createThrottledMockResponse(
   body: BodyInit | null,
-  mockRule: MockResponseAction,
+  mockRule: Exclude<MockResponseAction, DynamicPassthroughMockResponseAction>,
   delayRule: DelayAction | undefined,
 ): Response {
+  /** SSE 交付固定使用 HTTP 200；其余缓冲模式读取规则配置的状态码。 */
+  const statusCode =
+    mockRule.delivery === MockResponseDelivery.Sse ? DEFAULT_MOCK_STATUS : mockRule.statusCode;
+  /** 可选 HTTP 状态说明（仅缓冲模式支持）。 */
+  const statusText =
+    mockRule.delivery === MockResponseDelivery.Sse ? undefined : mockRule.statusText;
   /** 204 / 205 / 304 等空体状态码在 Fetch Response 构造器中必须传入 null，否则会抛出 TypeError。 */
-  const responseBody = NULL_BODY_STATUSES.has(mockRule.statusCode) ? null : body;
+  const responseBody = NULL_BODY_STATUSES.has(statusCode) ? null : body;
   /** 包装状态码、自定义响应头与响应体的 Mock 响应。 */
   const response = new Response(responseBody, {
-    status: mockRule.statusCode,
-    statusText: mockRule.statusText,
+    status: statusCode,
+    statusText,
     headers: toBrowserHeaders(buildMockResponseHeaders(mockRule)),
   });
   return throttleResponse(response, delayRule);
@@ -212,7 +223,6 @@ export function installFetchPatch({ bridge, sseSessions }: FetchPatchDeps): void
 
     // 关键步骤：基于真实响应的 Mock 仍会发出真实请求，把响应体交给动态函数改写并叠加自定义响应头
     if (mockRule && isPassthroughMock(mockRule)) {
-      await sleep(mockRule.delayMs ?? 0);
       /** 在真实请求发出前读取原始请求体，避免 Request 的 body 被消费后无法克隆。 */
       const originalRequestBody = await readFetchBodyText(input, init);
       /** 应用请求头与请求体改写后的真实 fetch 参数及生效请求头。 */
@@ -280,7 +290,6 @@ export function installFetchPatch({ bridge, sseSessions }: FetchPatchDeps): void
     if (mockRule) {
       // 短路 Mock 必定应用：响应完全由规则构造，没有会失败的执行环节
       bridge.reportMockHit(plan.mockHit);
-      await sleep(mockRule.delayMs ?? 0);
       if (mockRule.delivery === MockResponseDelivery.Sse) {
         /** 命中 Mock 动作所属的业务规则 ID。 */
         const ruleId = plan.mockHit?.ruleId;

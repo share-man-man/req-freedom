@@ -128,13 +128,18 @@
       "dnrRedirect": "ルール「{{ruleId}}」の DNR redirect",
       "dnrTransform": "ルール「{{ruleId}}」の DNR transform",
       "dnrQueryTransform": "ルール「{{ruleId}}」の DNR queryTransform",
-      "dnrResponseHeaderCondition": "ルール「{{ruleId}}」の DNR レスポンスヘッダー条件"
+      "dnrResponseHeaderCondition": "ルール「{{ruleId}}」の DNR レスポンスヘッダー条件",
+      "pagePatchRule": "ルール「{{ruleId}}」の pagePatch 設定",
+      "pagePatchCondition": "ルール「{{ruleId}}」のページパッチ condition",
+      "pagePatchAction": "ルール「{{ruleId}}」のページパッチ action"
     },
     "invalidModifyRequestConfig": "ルール「{{ruleId}}」のリクエスト変更には、リクエストヘッダーまたはリクエストボディのいずれかが必要です。",
     "ruleSemanticInvalid": "ルール「{{ruleId}}」は無効です：{{reason}}",
     "invalidDnrRuleStructure": "ルール「{{ruleId}}」の DNR 構造またはフィールド型が無効です。",
     "legacyDnrFieldsNotAllowed": "v5 DNR ルール「{{ruleId}}」には旧混合フィールド（matchType / pattern / methods / actions / bodyMatch / scope）を含められません。",
-    "duplicateDnrRuleId": "同じルールセット内で DNR ルール ID #{{id}} が重複しています。"
+    "duplicateDnrRuleId": "同じルールセット内で DNR ルール ID #{{id}} が重複しています。",
+    "invalidPagePatchRuleStructure": "ルール「{{ruleId}}」のページパッチ構造またはフィールド型が不正です。",
+    "legacyPagePatchFieldsNotAllowed": "v6 ページパッチルール「{{ruleId}}」に旧形式のフラットフィールド（matchType / pattern / methods / actions / bodyMatch / scope）は含められません。"
   },
   "ruleEditor": {
     "titleNew": "新しいルール",
@@ -271,7 +276,9 @@
       "dnrTabIdsEmpty": "tabIds に空配列は指定できません",
       "dnrTabIdInvalid": "タブ ID は -1 以上の安全な整数である必要があります（-1 は非タブリクエスト）",
       "dnrResponseHeadersEmpty": "responseHeaders 条件リストに空配列は指定できません",
-      "dnrResponseHeaderValuesEmpty": "values に空配列は指定できません（存在確認のみの場合は省略、空文字一致は \"\" を追加）"
+      "dnrResponseHeaderValuesEmpty": "values に空配列は指定できません（存在確認のみの場合は省略、空文字一致は \"\" を追加）",
+      "pagePatchMethodsEmpty": "methods に空配列は指定できません（すべてのメソッドに一致させる場合は省略してください）",
+      "pagePatchUnexpectedFields": "ページパッチ設定に現在のバリアントと一致しない余分なフィールドが含まれています"
     },
     "matchTester": {
       "trigger": "一致をテスト",
@@ -348,13 +355,17 @@
       "responseHeadersHint": "空の場合はボディ種別から Content-Type を自動設定します。明示的に指定すると上書きされます。",
       "responseHeadersPassthroughHint": "サーバーの実レスポンスヘッダーに上書き・追加されます。空の場合は実ヘッダーをそのまま維持します。",
       "responseHeadersSseHint": "Content-Type は text/event-stream; charset=utf-8 固定です。カスタムヘッダーは fetch でのみ参照でき、ネイティブ EventSource では読めません。",
-      "forbiddenResponseHeaderWarning": "ページ内パッチでは Set-Cookie / Set-Cookie2 をブラウザの Cookie に保存できず、XHR でも仕様上参照できません。"
+      "forbiddenResponseHeaderWarning": "ページ内パッチでは Set-Cookie / Set-Cookie2 をブラウザの Cookie に保存できず、XHR でも仕様上参照できません。",
+      "statusTextLabel": "ステータステキスト",
+      "statusTextPlaceholder": "例: OK、Not Found（空欄で省略）"
     },
     "delayActionEditor": {
       "preset": "ネットワークプリセット",
       "latency": "遅延（ms）",
       "download": "ダウンロード（{{unit}}）",
-      "upload": "アップロード（{{unit}}）"
+      "upload": "アップロード（{{unit}}）",
+      "unitConversionHint": "{{unit}} で編集し、JSON には kbps で保存されます（1 {{unit}} = 8 kbps）。0 は無制限です。",
+      "presetOmitHint": "プリセットは JSON に throttlePreset のみ保存します。数値を編集すると custom に切り替わります（1 {{unit}} = 8 kbps）。"
     },
     "requestBodyActionEditor": {
       "sourceModeLabel": "生成方法",
@@ -601,6 +612,14 @@
         "advanced": "詳細設定",
         "advancedHint": "大文字・小文字の区別、リソース種別、ドメイン、タブ、レスポンスヘッダー、優先度を表示します。オフにしても入力値は保持されます。",
         "configuredCount": "{{count}} 件設定"
+      }
+    },
+    "pagePatch": {
+      "allUrlsSerializedHint": "すべての URL に一致します（JSON では matchType: \"wildcard\"、pattern: \"*\"）。他の条件は引き続き有効です。",
+      "documentConditionHint": "ドキュメント注入はトップレベルページ URL に一致し（target: \"document\"）、methods と bodyMatch は持ちません。",
+      "jsonPreviewAriaLabel": "ページパッチルールの読み取り専用プレビュー",
+      "toolbar": {
+        "advancedHint": "リクエストボディ一致（bodyMatch）、スコープ（scope）、Mock ステータステキスト（statusText）を表示します。オフにしても入力値は保持されます。"
       }
     }
   },
@@ -992,7 +1011,8 @@
     "dnrUrlFilterInvalidPrefix": "ルール {{ruleId}} のパターン「{{pattern}}」は ||* で始まっており、Chrome DNR では拒否されます。",
     "dnrPatternNonAscii": "ルール {{ruleId}} のパターン「{{pattern}}」に非 ASCII 文字が含まれており、Chrome DNR に拒否されます。",
     "dnrDynamicVariablesRemoved": "ルール {{ruleId}} のフィールド（{{fields}}）に動的変数プレースホルダーが含まれています。v5 以降、DNR ではリテラル文字列のまま保持されます。",
-    "dnrDeprecatedDomainsMigrated": "ルール {{ruleId}} の非推奨 domains / excludedDomains を initiatorDomains / excludedInitiatorDomains に自動移行しました。"
+    "dnrDeprecatedDomainsMigrated": "ルール {{ruleId}} の非推奨 domains / excludedDomains を initiatorDomains / excludedInitiatorDomains に自動移行しました。",
+    "pagePatchMockDelayMigrated": "ルール {{ruleId}} の Mock 遅延（{{delayMs}} ms）は同じルールの delay アクションに統合されました。"
   },
   "ruleList": {
     "sessionBadge": "セッション",
@@ -1005,7 +1025,8 @@
     },
     "methods": {
       "excluded": "{{methods}} を除外",
-      "excludedShort": "≠ {{methods}}"
+      "excludedShort": "≠ {{methods}}",
+      "document": "文書"
     },
     "condition": {
       "allUrls": "すべてのリクエスト",

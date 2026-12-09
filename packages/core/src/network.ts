@@ -21,15 +21,14 @@ function toNonNegativeNumber(value: number | undefined): number {
  * @returns 归一化后的网络参数
  */
 export function getNetworkThrottleSettings(rule: DelayAction): NetworkThrottleSettings {
-  /** 规则选择的网络档位。 */
-  const preset = rule.throttlePreset;
-  if (preset !== NetworkThrottlePreset.Custom && preset in NETWORK_THROTTLE_PRESET_SETTINGS) {
-    return NETWORK_THROTTLE_PRESET_SETTINGS[
-      preset as Exclude<NetworkThrottlePreset, NetworkThrottlePreset.Custom>
-    ];
-  }
-  if (preset !== NetworkThrottlePreset.Custom) {
-    return { latencyMs: 0, downloadKbps: 0, uploadKbps: 0 };
+  if (rule.throttlePreset !== NetworkThrottlePreset.Custom) {
+    return (
+      NETWORK_THROTTLE_PRESET_SETTINGS[rule.throttlePreset] ?? {
+        latencyMs: 0,
+        downloadKbps: 0,
+        uploadKbps: 0,
+      }
+    );
   }
   return {
     latencyMs: toNonNegativeNumber(rule.latencyMs),

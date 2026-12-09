@@ -1,7 +1,10 @@
-import type { MockResponseAction } from '@req-freedom/shared';
+import type {
+  DynamicMockResponseAction,
+  MockResponseAction,
+  SseMockResponseAction,
+} from '@req-freedom/shared';
 import {
   CACHE_CONTROL_NO_CACHE,
-  DEFAULT_MOCK_BODY_TYPE,
   DEFAULT_MOCK_CONTENT_TYPE,
   HTTP_HEADER_CACHE_CONTROL,
   HTTP_HEADER_CONTENT_TYPE,
@@ -226,17 +229,16 @@ async function executeDynamicFunction<TArgs extends readonly unknown[]>(
  * @returns 字符串响应体；对象与其他 JSON 值会自动序列化
  */
 export async function executeDynamicMock(
-  rule: MockResponseAction,
+  rule: DynamicMockResponseAction,
   request: DynamicRequestContext,
   response?: DynamicResponseContext,
 ): Promise<string> {
   try {
     /** 用户函数返回的原始值。 */
-    const result = await executeDynamicFunction(
-      ['req', 'res'],
-      rule.functionCode ?? '',
-      [request, response],
-    );
+    const result = await executeDynamicFunction(['req', 'res'], rule.functionCode, [
+      request,
+      response,
+    ]);
     if (typeof result === 'string') {
       return result;
     }
@@ -265,7 +267,7 @@ export async function executeDynamicMock(
  * @returns 可直接传给 Response / XHR 的响应体文本
  */
 export async function resolveMockBody(
-  rule: MockResponseAction,
+  rule: Exclude<MockResponseAction, SseMockResponseAction>,
   request: DynamicRequestContext,
 ): Promise<string> {
   return rule.mode === MockResponseMode.Dynamic
@@ -316,7 +318,7 @@ export function buildMockResponseHeaders(rule: MockResponseAction): Record<strin
     rule.delivery === MockResponseDelivery.Sse
       ? SSE_CONTENT_TYPE
       : rule.mode === MockResponseMode.Static
-        ? MOCK_BODY_TYPE_CONTENT_TYPES[rule.bodyType ?? DEFAULT_MOCK_BODY_TYPE]
+        ? MOCK_BODY_TYPE_CONTENT_TYPES[rule.bodyType]
         : DEFAULT_MOCK_CONTENT_TYPE;
   /** 解析动态变量后的显式响应头。 */
   const resolvedHeaders = rule.responseHeaders

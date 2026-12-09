@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { RuleExecutionChannel, type RuleHitAction } from '@req-freedom/shared';
+import { PagePatchTarget, RuleExecutionChannel, type RuleHitAction } from '@req-freedom/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -92,11 +92,13 @@ function TemplateCard({ template, onUse }: TemplateCardProps) {
   const channelLabel = labels.RULE_EXECUTION_CHANNEL_LABELS[template.rule.channel];
   /** 翻译后的模板名。 */
   const name = t(template.nameKey);
-  /** 模板包含的动作类型列表（DNR 模板固定为单个原生动作）。 */
+  /** 模板包含的动作类型列表（DNR 与文档级页面补丁模板固定为单个动作）。 */
   const actionTypes: RuleHitAction[] =
     template.rule.channel === RuleExecutionChannel.Dnr
       ? [template.rule.dnr.action.type]
-      : template.rule.actions.map((action) => action.type);
+      : template.rule.pagePatch.target === PagePatchTarget.Document
+        ? [template.rule.pagePatch.action.type]
+        : template.rule.pagePatch.actions.map((action) => action.type);
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border/80 bg-card p-4 shadow-sm">
       <div className="min-w-0 space-y-1">

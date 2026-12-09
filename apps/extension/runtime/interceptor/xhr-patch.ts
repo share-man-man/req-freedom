@@ -1,4 +1,4 @@
-import type { PagePatchRule } from '@req-freedom/shared';
+import type { RequestPagePatchRule } from '@req-freedom/shared';
 import {
   HTTP_HEADER_CONTENT_TYPE,
   HttpMethod,
@@ -79,17 +79,20 @@ interface XhrPatchDeps {
  * @param rules XHR 初筛命中的规则
  * @returns 不含 SSE Mock 动作的规则列表
  */
-function withoutSseMockActions(rules: PagePatchRule[]): PagePatchRule[] {
+function withoutSseMockActions(rules: RequestPagePatchRule[]): RequestPagePatchRule[] {
   return rules
     .map((rule) => ({
       ...rule,
-      actions: rule.actions.filter(
-        (action) =>
-          action.type !== RuleActionType.MockResponse ||
-          action.delivery !== MockResponseDelivery.Sse,
-      ),
+      pagePatch: {
+        ...rule.pagePatch,
+        actions: rule.pagePatch.actions.filter(
+          (action) =>
+            action.type !== RuleActionType.MockResponse ||
+            action.delivery !== MockResponseDelivery.Sse,
+        ),
+      },
     }))
-    .filter((rule) => rule.actions.length > 0);
+    .filter((rule) => rule.pagePatch.actions.length > 0);
 }
 
 /**
@@ -331,7 +334,7 @@ export function installXhrPatch({ bridge }: XhrPatchDeps): void {
      * 依据（已完成请求体二次过滤的）命中规则执行 Mock / 延迟 / 请求改写 / 真实发送。
      * @param activeRules 请求体条件也已命中的规则集
      */
-    const proceed = (activeRules: PagePatchRule[]): void => {
+    const proceed = (activeRules: RequestPagePatchRule[]): void => {
       /** 本次请求的执行计划；命中记录与执行动作同源，不再事后推导。 */
       const plan = resolvePagePlan(activeRules, url, method, Date.now());
       const {
@@ -342,10 +345,10 @@ export function installXhrPatch({ bridge }: XhrPatchDeps): void {
       } = plan;
       // XHR 无 no-cors 语义，影子请求失败也会照常把响应交给动态函数改写，Mock 必定应用
       bridge.reportRuleHits([...plan.hits, ...(plan.mockHit ? [plan.mockHit] : [])]);
-      /** 延迟规则与 Mock 自带延迟的总时长。XHR 不暴露可替换的响应流，因此仅模拟请求前的网络延迟与上行带宽。 */
-      const totalDelayMs =
-        (delayRule ? getNetworkRequestDelayMs(delayRule, getRequestBodyByteLength(body)) : 0) +
-        (mockRule?.delayMs ?? 0);
+      /** 延迟规则对应的请求前等待时长。XHR 不暴露可替换的响应流，因此仅模拟网络延迟与上行带宽。 */
+      const totalDelayMs = delayRule
+        ? getNetworkRequestDelayMs(delayRule, getRequestBodyByteLength(body))
+        : 0;
       /** 页面原始设置的有序请求头列表。 */
       const baseHeaderEntries = requestMetadata?.headerEntries ?? [];
       /** 应用请求头改写后的最终有序请求头列表。 */
@@ -360,8 +363,8 @@ export function installXhrPatch({ bridge }: XhrPatchDeps): void {
       /** 供动态函数读取的最终请求头映射。 */
       const finalHeaderRecord = headerEntriesToRecord(finalHeaderEntries);
 
-      // 关键步骤：命中 Mock 时伪造 XHR 完成态并派发事件，短路 Mock 不发起真实请求
-      if (mockRule) {
+      // 关键步骤：命中非 SSE Mock 时伪造 XHR 完成态并派发事件，短路 Mock 不发起真实请求
+      if (mockRule && mockRule.delivery === MockResponseDelivery.Buffered) {
         /**
          * 让伪造的 XHR 完成，并保持与静态 Mock 相同的事件顺序。
          * @param mockBody 最终交给页面代码的响应体
@@ -374,23 +377,24 @@ export function installXhrPatch({ bridge }: XhrPatchDeps): void {
           setTimeout(() => {
             // 基于真实响应时，状态码沿用真实响应，规则配置的响应头覆盖/追加到真实响应头之上
             /** 当前 Mock 的完整响应状态。 */
-            const mockResponse: XhrMockResponseState = realResponse
-              ? {
-                  ...realResponse,
-                  headers: mergePageResponseHeaders(
-                    realResponse.headers,
-                    mockRule.responseHeaders,
-                    resolveDynamicVariables,
-                  ),
-                  body: mockBody,
-                }
-              : {
-                  url,
-                  status: mockRule.statusCode,
-                  statusText: mockRule.statusText ?? '',
-                  headers: buildMockResponseHeaders(mockRule),
-                  body: mockBody,
-                };
+            const mockResponse: XhrMockResponseState =
+              realResponse || isPassthroughMock(mockRule)
+                ? {
+                    ...(realResponse ?? { url, status: 0, statusText: '', headers: {}, body: '' }),
+                    headers: mergePageResponseHeaders(
+                      realResponse?.headers ?? {},
+                      mockRule.responseHeaders,
+                      resolveDynamicVariables,
+                    ),
+                    body: mockBody,
+                  }
+                : {
+                    url,
+                    status: mockRule.statusCode,
+                    statusText: mockRule.statusText ?? '',
+                    headers: buildMockResponseHeaders(mockRule),
+                    body: mockBody,
+                  };
             xhrMockResponseMap.set(this, mockResponse);
             Object.defineProperty(this, 'readyState', {
               configurable: true,

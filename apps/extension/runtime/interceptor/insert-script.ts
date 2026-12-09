@@ -3,13 +3,8 @@ import {
   HttpMethod,
   InsertScriptCodeType,
   InsertScriptTiming,
-  RuleActionType,
 } from '@req-freedom/shared';
-import {
-  createAppliedHit,
-  filterActionsByType,
-  findMatchedRules,
-} from '@req-freedom/core';
+import { createAppliedHit, findMatchedDocumentRules } from '@req-freedom/core';
 import type { InterceptorRuleState } from './bridge-port';
 
 /** 脚本注入执行器所需的依赖。 */
@@ -59,14 +54,11 @@ export function createInsertScriptRunner(deps: InsertScriptRunnerDeps): () => vo
     if (!state.enabled) {
       return;
     }
-    /** 命中当前页面 URL 的全部页面补丁规则。 */
-    const matched = findMatchedRules(window.location.href, HttpMethod.Get, state.rules);
-    for (const action of filterActionsByType(matched, RuleActionType.InsertScript)) {
-      /** 当前注入动作所属的业务规则。 */
-      const ownerRule = matched.find((rule) => rule.actions.includes(action));
-      if (!ownerRule) {
-        continue;
-      }
+    /** 命中当前顶层文档 URL 的全部文档注入规则。 */
+    const matched = findMatchedDocumentRules(window.location.href, state.rules);
+    for (const ownerRule of matched) {
+      /** 当前文档规则的脚本 / 样式注入动作。 */
+      const { action } = ownerRule.pagePatch;
       /** 注入动作唯一 ID，由规则 ID 与动作类型拼接而成。 */
       const actionId = `${ownerRule.id}:${action.type}`;
       if (injectedRuleIds.has(actionId)) {

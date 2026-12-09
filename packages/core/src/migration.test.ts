@@ -6,19 +6,27 @@ import {
   DnrRuleActionType,
   HeaderOperation,
   HttpMethod,
+  InsertScriptCodeType,
+  InsertScriptTiming,
   MAX_RULE_ID_LENGTH,
   MatchType,
   MigrationWarningCode,
+  MockBodyType,
+  MockResponseDelivery,
   MockResponseMode,
+  NetworkThrottlePreset,
+  PagePatchTarget,
   RuleActionType,
   RuleExecutionChannel,
   RuleScopeType,
+  SseEndBehavior,
+  SseSendMode,
 } from '@req-freedom/shared';
 import { migrateRuleGroups } from './migration';
 
-describe('migrateRuleGroups v2–v4 -> v5 幂等迁移', () => {
-  it('双轮扫描先收集已有 v5 dnr.id，确定性拆分多动作旧规则并确保二次迁移 migrated=false', () => {
-    /** 混有已有 v5 DNR 规则、多动作旧 DNR 规则与页面补丁规则的分组列表。 */
+describe('migrateRuleGroups v2–v5 -> v6 幂等迁移', () => {
+  it('双轮扫描先收集已有 dnr.id，确定性拆分多动作旧 DNR、升迁旧 PagePatch 且二次迁移幂等', () => {
+    /** 混有已有 DNR 规则、多动作旧 DNR 规则与旧平铺页面补丁规则的分组列表。 */
     const rawGroups = [
       {
         id: 'g1',
@@ -109,9 +117,25 @@ describe('migrateRuleGroups v2–v4 -> v5 幂等迁移', () => {
       ],
     });
 
-    // 已有 v5 DNR 与 v4 PagePatch 保持原样
     expect((rules[2] as DnrRule).dnr.id).toBe(1000);
-    expect((rules[3] as PagePatchRule).pattern).toBe('https://api.example.com/ok');
+    expect((rules[3] as PagePatchRule).pagePatch).toEqual({
+      target: PagePatchTarget.Request,
+      condition: {
+        matchType: MatchType.Equals,
+        pattern: 'https://api.example.com/ok',
+        methods: [HttpMethod.Get],
+      },
+      actions: [
+        {
+          type: RuleActionType.MockResponse,
+          delivery: MockResponseDelivery.Buffered,
+          mode: MockResponseMode.Static,
+          statusCode: 200,
+          bodyType: MockBodyType.Json,
+          body: 'ok',
+        },
+      ],
+    });
 
     expect(first.warnings).toContainEqual({
       code: MigrationWarningCode.DnrMultiActionSplit,
@@ -124,8 +148,7 @@ describe('migrateRuleGroups v2–v4 -> v5 幂等迁移', () => {
       fields: ['dnr.action.redirect.regexSubstitution'],
     });
 
-    // 二次迁移必须严格幂等
-    /** 第二次迁移结果。 */
+    /** 第二次迁移结果必须严格幂等。 */
     const second = migrateRuleGroups(first.groups);
     expect(second.migrated).toBe(false);
     expect(second.warnings).toEqual([]);
@@ -179,7 +202,6 @@ describe('migrateRuleGroups v2–v4 -> v5 幂等迁移', () => {
     expect(secondId.length).toBeLessThanOrEqual(MAX_RULE_ID_LENGTH);
     expect(secondId).not.toBe(collidingId);
     expect(secondId.endsWith('__modify-headers-2')).toBe(true);
-    // 全量 URL `*` 迁移为省略 urlFilter / regexFilter
     expect((migrated.groups[0]!.rules[0] as DnrRule).dnr.condition).toEqual({});
   });
 
@@ -271,5 +293,218 @@ describe('migrateRuleGroups v2–v4 -> v5 幂等迁移', () => {
         },
       ]),
     );
+  });
+
+  it('迁移旧版平铺页面补丁至 v6：拆 document 注入、裁剪冗余字段并合并 mock.delayMs', () => {
+    /** 覆盖各类旧版页面补丁变体的规则分组。 */
+    const rawGroups = [
+      {
+        id: 'g-page',
+        name: 'Page',
+        enabled: true,
+        updatedAt: '2026-08-01T00:00:00.000Z',
+        rules: [
+          {
+            id: 'mock-with-delay-only',
+            name: 'Mock Only Delay',
+            enabled: true,
+            channel: RuleExecutionChannel.PagePatch,
+            matchType: MatchType.Contains,
+            pattern: ' /api/slow ',
+            methods: [],
+            actions: [
+              {
+                type: RuleActionType.MockResponse,
+                mode: MockResponseMode.Dynamic,
+                passthrough: true,
+                statusCode: 201,
+                statusText: 'Created',
+                body: 'ignored',
+                functionCode: 'function mock(req, res) { return res.json; }',
+                delayMs: 250,
+              },
+            ],
+          },
+          {
+            id: 'mock-merge-preset-delay',
+            name: 'Mock + Fast3G',
+            enabled: true,
+            channel: RuleExecutionChannel.PagePatch,
+            matchType: MatchType.Contains,
+            pattern: '/api/combo',
+            methods: [HttpMethod.Get],
+            actions: [
+              {
+                type: RuleActionType.MockResponse,
+                mode: MockResponseMode.Static,
+                delivery: MockResponseDelivery.Sse,
+                statusCode: 200,
+                body: '',
+                sseSendMode: SseSendMode.Manual,
+                sseEndBehavior: SseEndBehavior.Loop,
+                sseEvents: [{ data: 'step-1' }],
+                delayMs: 100,
+              },
+              {
+                type: RuleActionType.Delay,
+                throttlePreset: NetworkThrottlePreset.Fast3G,
+                latencyMs: 999,
+                downloadKbps: 999,
+                uploadKbps: 999,
+              },
+            ],
+          },
+          {
+            id: 'preset-delay-clean',
+            name: 'Preset Delay',
+            enabled: true,
+            channel: RuleExecutionChannel.PagePatch,
+            matchType: MatchType.Contains,
+            pattern: '/api/3g',
+            methods: [],
+            actions: [
+              {
+                type: RuleActionType.Delay,
+                throttlePreset: NetworkThrottlePreset.Slow3G,
+                latencyMs: 400,
+                downloadKbps: 400,
+                uploadKbps: 400,
+              },
+            ],
+          },
+          {
+            id: 'doc-script-ok',
+            name: 'Doc Script',
+            enabled: true,
+            channel: RuleExecutionChannel.PagePatch,
+            matchType: MatchType.Wildcard,
+            pattern: 'https://app.example.com/*',
+            methods: [HttpMethod.Get],
+            bodyMatch: { type: 'contains', value: 'drop' },
+            actions: [
+              {
+                type: RuleActionType.InsertScript,
+                codeType: InsertScriptCodeType.Css,
+                timing: InsertScriptTiming.DocumentStart,
+                code: 'body {}',
+              },
+            ],
+          },
+          {
+            id: 'doc-script-no-get',
+            name: 'Doc Script Disabled',
+            enabled: true,
+            channel: RuleExecutionChannel.PagePatch,
+            matchType: MatchType.Contains,
+            pattern: 'https://app.example.com',
+            methods: [HttpMethod.Post],
+            actions: [
+              {
+                type: RuleActionType.InsertScript,
+                codeType: InsertScriptCodeType.JavaScript,
+                timing: InsertScriptTiming.DocumentEnd,
+                code: 'console.log(1)',
+              },
+            ],
+          },
+        ],
+      },
+    ] as unknown as RuleGroup[];
+
+    /** 迁移结果。 */
+    const result = migrateRuleGroups(rawGroups);
+    expect(result.migrated).toBe(true);
+    /** 迁移后的页面补丁规则列表。 */
+    const rules = result.groups[0]!.rules as PagePatchRule[];
+
+    expect(rules[0]).toEqual({
+      id: 'mock-with-delay-only',
+      name: 'Mock Only Delay',
+      enabled: true,
+      channel: RuleExecutionChannel.PagePatch,
+      pagePatch: {
+        target: PagePatchTarget.Request,
+        condition: { matchType: MatchType.Contains, pattern: '/api/slow' },
+        actions: [
+          {
+            type: RuleActionType.MockResponse,
+            delivery: MockResponseDelivery.Buffered,
+            mode: MockResponseMode.Dynamic,
+            passthrough: true,
+            functionCode: 'function mock(req, res) { return res.json; }',
+          },
+          {
+            type: RuleActionType.Delay,
+            throttlePreset: NetworkThrottlePreset.Custom,
+            latencyMs: 250,
+            downloadKbps: 0,
+            uploadKbps: 0,
+          },
+        ],
+      },
+    });
+    expect(rules[1]?.pagePatch).toEqual({
+      target: PagePatchTarget.Request,
+      condition: {
+        matchType: MatchType.Contains,
+        pattern: '/api/combo',
+        methods: [HttpMethod.Get],
+      },
+      actions: [
+        {
+          type: RuleActionType.MockResponse,
+          delivery: MockResponseDelivery.Sse,
+          sseSendMode: SseSendMode.Manual,
+          sseEvents: [{ data: 'step-1' }],
+          sseEndBehavior: SseEndBehavior.Close,
+        },
+        {
+          type: RuleActionType.Delay,
+          throttlePreset: NetworkThrottlePreset.Custom,
+          latencyMs: 250,
+          downloadKbps: 1600,
+          uploadKbps: 750,
+        },
+      ],
+    });
+    expect(rules[2]?.pagePatch).toEqual({
+      target: PagePatchTarget.Request,
+      condition: { matchType: MatchType.Contains, pattern: '/api/3g' },
+      actions: [{ type: RuleActionType.Delay, throttlePreset: NetworkThrottlePreset.Slow3G }],
+    });
+    expect(rules[3]).toEqual({
+      id: 'doc-script-ok',
+      name: 'Doc Script',
+      enabled: true,
+      channel: RuleExecutionChannel.PagePatch,
+      pagePatch: {
+        target: PagePatchTarget.Document,
+        condition: { matchType: MatchType.Wildcard, pattern: 'https://app.example.com/*' },
+        action: {
+          type: RuleActionType.InsertScript,
+          codeType: InsertScriptCodeType.Css,
+          timing: InsertScriptTiming.DocumentStart,
+          code: 'body {}',
+        },
+      },
+    });
+    expect(rules[4]?.enabled).toBe(false);
+    expect(result.warnings).toEqual([
+      {
+        code: MigrationWarningCode.PagePatchMockDelayMigrated,
+        ruleId: 'mock-with-delay-only',
+        delayMs: 250,
+      },
+      {
+        code: MigrationWarningCode.PagePatchMockDelayMigrated,
+        ruleId: 'mock-merge-preset-delay',
+        delayMs: 100,
+      },
+    ]);
+
+    /** 二次迁移严格幂等。 */
+    const second = migrateRuleGroups(result.groups);
+    expect(second.migrated).toBe(false);
+    expect(second.warnings).toEqual([]);
   });
 });

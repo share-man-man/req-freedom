@@ -128,13 +128,18 @@
       "dnrRedirect": "DNR redirect de la regla \"{{ruleId}}\"",
       "dnrTransform": "DNR transform de la regla \"{{ruleId}}\"",
       "dnrQueryTransform": "DNR queryTransform de la regla \"{{ruleId}}\"",
-      "dnrResponseHeaderCondition": "condición de cabecera de respuesta DNR de la regla \"{{ruleId}}\""
+      "dnrResponseHeaderCondition": "condición de cabecera de respuesta DNR de la regla \"{{ruleId}}\"",
+      "pagePatchRule": "configuración pagePatch de la regla \"{{ruleId}}\"",
+      "pagePatchCondition": "condition de parche de página de la regla \"{{ruleId}}\"",
+      "pagePatchAction": "action de parche de página de la regla \"{{ruleId}}\""
     },
     "invalidModifyRequestConfig": "La acción modify-request de la regla \"{{ruleId}}\" requiere al menos una cabecera o una configuración de cuerpo.",
     "ruleSemanticInvalid": "La regla \"{{ruleId}}\" no es válida: {{reason}}",
     "invalidDnrRuleStructure": "La regla \"{{ruleId}}\" tiene una estructura DNR o un tipo de campo no válido.",
     "legacyDnrFieldsNotAllowed": "La regla DNR v5 \"{{ruleId}}\" no puede incluir campos mixtos antiguos (matchType / pattern / methods / actions / bodyMatch / scope).",
-    "duplicateDnrRuleId": "ID de regla DNR #{{id}} duplicado dentro del mismo conjunto."
+    "duplicateDnrRuleId": "ID de regla DNR #{{id}} duplicado dentro del mismo conjunto.",
+    "invalidPagePatchRuleStructure": "La regla \"{{ruleId}}\" tiene una estructura o tipo de campo de parche de página no válido.",
+    "legacyPagePatchFieldsNotAllowed": "La regla de parche de página v6 \"{{ruleId}}\" no puede incluir campos planos heredados (matchType / pattern / methods / actions / bodyMatch / scope)."
   },
   "ruleEditor": {
     "titleNew": "Nueva regla",
@@ -271,7 +276,9 @@
       "dnrTabIdsEmpty": "tabIds no puede ser un arreglo vacío",
       "dnrTabIdInvalid": "El ID de pestaña debe ser un entero >= -1 (-1 para solicitudes sin pestaña)",
       "dnrResponseHeadersEmpty": "responseHeaders no puede ser un arreglo vacío",
-      "dnrResponseHeaderValuesEmpty": "values no puede estar vacío (omítelo para comprobar existencia o añade \"\" para valor vacío)"
+      "dnrResponseHeaderValuesEmpty": "values no puede estar vacío (omítelo para comprobar existencia o añade \"\" para valor vacío)",
+      "pagePatchMethodsEmpty": "methods no puede ser un arreglo vacío (omítelo para coincidir con todos los métodos HTTP)",
+      "pagePatchUnexpectedFields": "La configuración de parche de página contiene campos inesperados o no admitidos para la variante actual"
     },
     "matchTester": {
       "trigger": "Probar coincidencia",
@@ -348,13 +355,17 @@
       "responseHeadersHint": "Si se deja vacío, Content-Type se deduce del tipo de cuerpo; un Content-Type explícito reemplaza el valor por defecto.",
       "responseHeadersPassthroughHint": "Sobrescribe o añade cabeceras sobre la respuesta real del servidor; déjalo vacío para conservarlas intactas.",
       "responseHeadersSseHint": "Content-Type es fijo en text/event-stream; charset=utf-8. Las cabeceras personalizadas solo son visibles para fetch, no para EventSource nativo.",
-      "forbiddenResponseHeaderWarning": "Los parches de página no pueden escribir Set-Cookie / Set-Cookie2 en el almacenamiento de cookies y XHR las oculta por especificación."
+      "forbiddenResponseHeaderWarning": "Los parches de página no pueden escribir Set-Cookie / Set-Cookie2 en el almacenamiento de cookies y XHR las oculta por especificación.",
+      "statusTextLabel": "Texto de estado",
+      "statusTextPlaceholder": "p. ej. OK, Not Found (déjalo vacío para omitir)"
     },
     "delayActionEditor": {
       "preset": "Perfil de red",
       "latency": "Latencia (ms)",
       "download": "Descarga ({{unit}})",
-      "upload": "Subida ({{unit}})"
+      "upload": "Subida ({{unit}})",
+      "unitConversionHint": "Se edita en {{unit}} y se guarda en JSON en kbps (1 {{unit}} = 8 kbps); 0 significa sin límite.",
+      "presetOmitHint": "Los ajustes predefinidos solo guardan throttlePreset en JSON; editar cualquier valor cambia a custom (1 {{unit}} = 8 kbps)."
     },
     "requestBodyActionEditor": {
       "sourceModeLabel": "Origen del contenido",
@@ -601,6 +612,14 @@
         "advanced": "Ajustes avanzados",
         "advancedHint": "Muestra mayúsculas/minúsculas, tipos de recurso, dominios, pestañas, cabeceras de respuesta y prioridad. Al desactivar se conservan los valores.",
         "configuredCount": "{{count}} act."
+      }
+    },
+    "pagePatch": {
+      "allUrlsSerializedHint": "Coincide con todas las URL (se serializa como matchType: \"wildcard\", pattern: \"*\"); las demás condiciones siguen aplicando.",
+      "documentConditionHint": "La inyección en documento coincide con la URL principal (target: \"document\") y no usa methods ni bodyMatch.",
+      "jsonPreviewAriaLabel": "Vista previa de solo lectura de la regla de parche de página",
+      "toolbar": {
+        "advancedHint": "Muestra coincidencia de cuerpo (bodyMatch), alcance (scope) y texto de estado Mock (statusText); desactivarlo conserva los valores."
       }
     }
   },
@@ -992,7 +1011,8 @@
     "dnrUrlFilterInvalidPrefix": "El patrón \"{{pattern}}\" de la regla {{ruleId}} empieza por ||*, lo cual rechaza Chrome DNR.",
     "dnrPatternNonAscii": "El patrón \"{{pattern}}\" de la regla {{ruleId}} contiene caracteres no ASCII y será rechazado por Chrome DNR.",
     "dnrDynamicVariablesRemoved": "Los campos ({{fields}}) de la regla {{ruleId}} contienen marcadores de variables dinámicas; desde v5, DNR los conserva como texto literal.",
-    "dnrDeprecatedDomainsMigrated": "Los campos obsoletos domains / excludedDomains de la regla {{ruleId}} se migraron a initiatorDomains / excludedInitiatorDomains."
+    "dnrDeprecatedDomainsMigrated": "Los campos obsoletos domains / excludedDomains de la regla {{ruleId}} se migraron a initiatorDomains / excludedInitiatorDomains.",
+    "pagePatchMockDelayMigrated": "El retraso Mock ({{delayMs}} ms) de la regla {{ruleId}} se combinó en la acción delay de la misma regla."
   },
   "ruleList": {
     "sessionBadge": "Sesión",
@@ -1005,7 +1025,8 @@
     },
     "methods": {
       "excluded": "Excepto {{methods}}",
-      "excludedShort": "≠ {{methods}}"
+      "excludedShort": "≠ {{methods}}",
+      "document": "Documento"
     },
     "condition": {
       "allUrls": "Todas las solicitudes",

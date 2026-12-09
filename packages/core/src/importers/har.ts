@@ -1,7 +1,6 @@
-import type { PagePatchAction, PagePatchRule } from '@req-freedom/shared';
+import type { MockResponseAction, PagePatchRule } from '@req-freedom/shared';
 import {
   BodyMatchType,
-  DEFAULT_MOCK_RESPONSE_MODE,
   DEFAULT_MOCK_STATUS,
   HttpMethod,
   isForbiddenPageResponseHeader,
@@ -11,6 +10,9 @@ import {
   isValidHttpStatusCode,
   MatchType,
   MockBodyType,
+  MockResponseDelivery,
+  MockResponseMode,
+  PagePatchTarget,
   RuleActionType,
   RuleExecutionChannel,
   RuleImportErrorCode,
@@ -231,9 +233,10 @@ export function parseHarRules(content: string): RuleImportCandidate<PagePatchRul
     /** 用于生成规则名的路径。 */
     const pathLabel = operationName ?? requestUrl.pathname;
     /** Mock 动作。 */
-    const action: PagePatchAction = {
+    const action: MockResponseAction = {
       type: RuleActionType.MockResponse,
-      mode: DEFAULT_MOCK_RESPONSE_MODE,
+      delivery: MockResponseDelivery.Buffered,
+      mode: MockResponseMode.Static,
       statusCode,
       ...(typeof response.statusText === 'string' && response.statusText
         ? { statusText: response.statusText }
@@ -248,13 +251,18 @@ export function parseHarRules(content: string): RuleImportCandidate<PagePatchRul
       name: `${method} ${pathLabel}`,
       enabled: true,
       channel: RuleExecutionChannel.PagePatch,
-      methods: [method],
-      matchType: MatchType.Equals,
-      pattern: requestUrl.toString(),
-      ...(operationName
-        ? { bodyMatch: { type: BodyMatchType.GraphQlOperation, value: operationName } }
-        : {}),
-      actions: [action],
+      pagePatch: {
+        target: PagePatchTarget.Request,
+        condition: {
+          matchType: MatchType.Equals,
+          pattern: requestUrl.toString(),
+          methods: [method],
+          ...(operationName
+            ? { bodyMatch: { type: BodyMatchType.GraphQlOperation, value: operationName } }
+            : {}),
+        },
+        actions: [action],
+      },
     };
     candidates.push({
       sourceIndex,

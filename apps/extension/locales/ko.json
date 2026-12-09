@@ -128,13 +128,18 @@
       "dnrRedirect": "규칙 \"{{ruleId}}\"의 DNR redirect",
       "dnrTransform": "규칙 \"{{ruleId}}\"의 DNR transform",
       "dnrQueryTransform": "규칙 \"{{ruleId}}\"의 DNR queryTransform",
-      "dnrResponseHeaderCondition": "규칙 \"{{ruleId}}\"의 DNR 응답 헤더 조건"
+      "dnrResponseHeaderCondition": "규칙 \"{{ruleId}}\"의 DNR 응답 헤더 조건",
+      "pagePatchRule": "규칙 \"{{ruleId}}\"의 pagePatch 설정",
+      "pagePatchCondition": "규칙 \"{{ruleId}}\"의 페이지 패치 condition",
+      "pagePatchAction": "규칙 \"{{ruleId}}\"의 페이지 패치 action"
     },
     "invalidModifyRequestConfig": "규칙 \"{{ruleId}}\"의 요청 수정에는 요청 헤더 또는 요청 본문 중 하나 이상이 필요합니다.",
     "ruleSemanticInvalid": "규칙 \"{{ruleId}}\"이(가) 올바르지 않습니다: {{reason}}",
     "invalidDnrRuleStructure": "규칙 \"{{ruleId}}\"의 DNR 구조 또는 필드 형식이 잘못되었습니다.",
     "legacyDnrFieldsNotAllowed": "v5 DNR 규칙 \"{{ruleId}}\"에는 기존 혼합 필드(matchType / pattern / methods / actions / bodyMatch / scope)를 포함할 수 없습니다.",
-    "duplicateDnrRuleId": "같은 규칙 세트에 중복된 DNR 규칙 ID #{{id}}가 있습니다."
+    "duplicateDnrRuleId": "같은 규칙 세트에 중복된 DNR 규칙 ID #{{id}}가 있습니다.",
+    "invalidPagePatchRuleStructure": "규칙 \"{{ruleId}}\"의 페이지 패치 구조 또는 필드 형식이 올바르지 않습니다.",
+    "legacyPagePatchFieldsNotAllowed": "v6 페이지 패치 규칙 \"{{ruleId}}\"에는 이전 평면 필드(matchType / pattern / methods / actions / bodyMatch / scope)를 포함할 수 없습니다."
   },
   "ruleEditor": {
     "titleNew": "새 규칙",
@@ -271,7 +276,9 @@
       "dnrTabIdsEmpty": "tabIds는 빈 배열일 수 없습니다",
       "dnrTabIdInvalid": "탭 ID는 -1 이상의 안전한 정수여야 합니다(-1은 비-탭 요청)",
       "dnrResponseHeadersEmpty": "responseHeaders 조건 목록은 빈 배열일 수 없습니다",
-      "dnrResponseHeaderValuesEmpty": "values는 빈 배열일 수 없습니다(존재 여부만 확인하려면 생략, 빈 값 일치는 \"\" 추가)"
+      "dnrResponseHeaderValuesEmpty": "values는 빈 배열일 수 없습니다(존재 여부만 확인하려면 생략, 빈 값 일치는 \"\" 추가)",
+      "pagePatchMethodsEmpty": "methods는 빈 배열일 수 없습니다(모든 메서드에 일치하려면 생략하세요)",
+      "pagePatchUnexpectedFields": "페이지 패치 설정에 현재 변형에서 허용되지 않는 추가 필드가 포함되어 있습니다"
     },
     "matchTester": {
       "trigger": "일치 테스트",
@@ -348,13 +355,17 @@
       "responseHeadersHint": "비워 두면 본문 유형에 따라 Content-Type이 자동 설정되며, 명시적으로 지정하면 기본값을 덮어씁니다.",
       "responseHeadersPassthroughHint": "서버의 실제 응답 헤더 위에 덮어쓰거나 추가합니다. 비워 두면 실제 헤더를 그대로 유지합니다.",
       "responseHeadersSseHint": "Content-Type은 text/event-stream; charset=utf-8로 고정됩니다. 사용자 지정 헤더는 fetch에서만 읽을 수 있고 기본 EventSource에서는 노출되지 않습니다.",
-      "forbiddenResponseHeaderWarning": "페이지 패치에서는 Set-Cookie / Set-Cookie2를 브라우저 쿠키 저장소에 기록할 수 없으며 XHR에서도 규격상 숨겨집니다."
+      "forbiddenResponseHeaderWarning": "페이지 패치에서는 Set-Cookie / Set-Cookie2를 브라우저 쿠키 저장소에 기록할 수 없으며 XHR에서도 규격상 숨겨집니다.",
+      "statusTextLabel": "상태 텍스트",
+      "statusTextPlaceholder": "예: OK, Not Found (비워 두면 생략)"
     },
     "delayActionEditor": {
       "preset": "네트워크 프리셋",
       "latency": "지연 시간(ms)",
       "download": "다운로드({{unit}})",
-      "upload": "업로드({{unit}})"
+      "upload": "업로드({{unit}})",
+      "unitConversionHint": "{{unit}} 단위로 편집되며 JSON에는 kbps로 저장됩니다(1 {{unit}} = 8 kbps). 0은 무제한입니다.",
+      "presetOmitHint": "프리셋은 JSON에 throttlePreset만 저장됩니다. 값을 편집하면 custom으로 전환됩니다(1 {{unit}} = 8 kbps)."
     },
     "requestBodyActionEditor": {
       "sourceModeLabel": "콘텐츠 소스",
@@ -601,6 +612,14 @@
         "advanced": "고급 설정",
         "advancedHint": "대소문자 구분, 리소스 유형, 도메인, 탭, 응답 헤더, 우선순위를 표시합니다. 꺼도 입력한 값은 유지됩니다.",
         "configuredCount": "{{count}}개 설정"
+      }
+    },
+    "pagePatch": {
+      "allUrlsSerializedHint": "모든 URL과 일치하며(matchType: \"wildcard\", pattern: \"*\"), 다른 조건은 그대로 적용됩니다.",
+      "documentConditionHint": "문서 주입은 최상위 페이지 URL과 일치하며(target: \"document\") methods 및 bodyMatch 필드가 없습니다.",
+      "jsonPreviewAriaLabel": "페이지 패치 규칙 읽기 전용 미리 보기",
+      "toolbar": {
+        "advancedHint": "요청 본문 일치(bodyMatch), 범위(scope), Mock 상태 텍스트(statusText)를 표시합니다. 꺼도 입력값은 유지됩니다."
       }
     }
   },
@@ -992,7 +1011,8 @@
     "dnrUrlFilterInvalidPrefix": "규칙 {{ruleId}}의 패턴 '{{pattern}}'이(가) ||*로 시작하여 Chrome DNR에서 거부됩니다.",
     "dnrPatternNonAscii": "규칙 {{ruleId}}의 패턴 '{{pattern}}'에 비-ASCII 문자가 포함되어 Chrome DNR에서 거부됩니다.",
     "dnrDynamicVariablesRemoved": "규칙 {{ruleId}}의 필드({{fields}})에 동적 변수 자리 표시자가 포함되어 있습니다. v5부터 DNR은 이를 리터럴로 유지합니다.",
-    "dnrDeprecatedDomainsMigrated": "규칙 {{ruleId}}의 지원 중단된 domains / excludedDomains가 initiatorDomains / excludedInitiatorDomains로 마이그레이션되었습니다."
+    "dnrDeprecatedDomainsMigrated": "규칙 {{ruleId}}의 지원 중단된 domains / excludedDomains가 initiatorDomains / excludedInitiatorDomains로 마이그레이션되었습니다.",
+    "pagePatchMockDelayMigrated": "규칙 {{ruleId}}의 Mock 지연({{delayMs}} ms)이 같은 규칙의 delay 동작으로 병합되었습니다."
   },
   "ruleList": {
     "sessionBadge": "세션",
@@ -1005,7 +1025,8 @@
     },
     "methods": {
       "excluded": "{{methods}} 제외",
-      "excludedShort": "≠ {{methods}}"
+      "excludedShort": "≠ {{methods}}",
+      "document": "문서"
     },
     "condition": {
       "allUrls": "모든 요청",

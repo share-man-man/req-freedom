@@ -4,7 +4,7 @@
 
 📖 [在线文档](https://share-man-man.github.io/req-freedom/) · 🚀 [快速开始](https://share-man-man.github.io/req-freedom/guide/getting-started) · 🏗️ [架构设计](https://share-man-man.github.io/req-freedom/guide/architecture)
 
-规则严格按**执行通道**分离配置（`schemaVersion: 5`，向下兼容导入 v2 / v3 / v4）：**网络层（DNR）** 1:1 映射 `chrome.declarativeNetRequest.Rule`（1 条规则 = 1 个原生动作，覆盖全部 6 种动作与 20 个条件字段）；**页面补丁**按 URL、请求方法、请求体条件与作用域匹配请求并组合多个动作。规则按分组管理，支持导入导出、模板库、cURL / HAR 导入与命中日志排查。
+规则严格按**执行通道**分离配置（`schemaVersion: 6`，向下兼容导入 v2–v5）：**网络层（DNR）**通过 `dnr` 1:1 映射 `chrome.declarativeNetRequest.Rule`（1 条规则 = 1 个原生动作，覆盖全部 6 种动作与 20 个条件字段）；**页面补丁**通过 `pagePatch` 按 `target`（`request` / `document`）严格判别并去除跨变体冗余字段。规则按分组管理，支持导入导出、模板库、cURL / HAR 导入与命中日志排查。
 
 ## 功能
 

@@ -127,17 +127,16 @@ export async function resolveModifiedRequestBody(
   rule: RequestBodyModification,
   context: ModifyRequestBodyContext,
 ): Promise<string> {
-  /** 是否需要读取原始请求体（动态模式或静态 JSON 深合并需要，静态整体替换不需要）。 */
-  const needsOriginalBody =
-    rule.sourceMode === RequestBodySourceMode.Dynamic || rule.mode === RequestBodyMode.MergeJson;
-  /** 原始请求体文本；不需要时直接为空串。 */
-  const originalBody = needsOriginalBody ? await context.readOriginalBody() : '';
   if (rule.sourceMode === RequestBodySourceMode.Dynamic) {
+    /** 动态函数依赖原始请求体，按需读取一次。 */
+    const originalBody = await context.readOriginalBody();
     return executeDynamicRequestBody(
-      rule.functionCode ?? '',
+      rule.functionCode,
       createDynamicRequestContext(context.url, context.method, context.headers, originalBody),
       originalBody,
     );
   }
+  /** 仅 JSON 深合并需要读取原始请求体，整体替换直接跳过。 */
+  const originalBody = rule.mode === RequestBodyMode.MergeJson ? await context.readOriginalBody() : '';
   return modifyRequestBody(rule.mode, resolveDynamicVariables(rule.content), originalBody);
 }

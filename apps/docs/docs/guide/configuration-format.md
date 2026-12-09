@@ -4,24 +4,25 @@ ReqFreedom 配置文件使用带版本号的 JSON 协议。人或 AI 生成配�
 
 ## 协议资源
 
-- [覆盖全部动作与条件的完整示例（v5）](https://github.com/share-man-man/req-freedom/raw/refs/heads/main/apps/docs/docs/public/examples/configuration-v5.complete.json)
+- [覆盖全部动作与条件的完整示例（v6）](https://github.com/share-man-man/req-freedom/raw/refs/heads/main/apps/docs/docs/public/examples/configuration-v6.complete.json)
+- [v5 兼容完整示例](https://github.com/share-man-man/req-freedom/raw/refs/heads/main/apps/docs/docs/public/examples/configuration-v5.complete.json)
 - [v4 兼容完整示例](https://github.com/share-man-man/req-freedom/raw/refs/heads/main/apps/docs/docs/public/examples/configuration-v4.complete.json)
 - [最小 Mock 示例（v3）](https://github.com/share-man-man/req-freedom/raw/refs/heads/main/apps/docs/docs/public/examples/configuration-v3.mock.json)
 - [v3 完整示例](https://github.com/share-man-man/req-freedom/raw/refs/heads/main/apps/docs/docs/public/examples/configuration-v3.complete.json)
 - [v2 兼容示例](https://github.com/share-man-man/req-freedom/raw/refs/heads/main/apps/docs/docs/public/examples/configuration-v2.mock.json)
 
-当前导出协议版本为 `schemaVersion: 5`。v5 将 `Rule` 拆分为严格的判别联合 `DnrRule | PagePatchRule`：
+当前导出协议版本为 `schemaVersion: 6`。`Rule` 为严格的判别联合 `DnrRule | PagePatchRule`：
 
-- **网络层规则（`channel: "dnr"`）**：不再复用 `matchType` / `pattern` / `methods` / `actions` / `scope` / `bodyMatch`，而是通过 `dnr` 字段 **1:1 映射** `chrome.declarativeNetRequest.Rule`（1 条规则 = 1 个原生动作，覆盖全部 6 种动作与 20 个条件字段）。
-- **页面补丁规则（`channel: "page-patch"`）**：结构与 v4 完全一致，零破坏性变更。
-- **向下兼容**：导入器继续接受 `schemaVersion` 为 `2`、`3`、`4` 的历史配置，并自动迁移到 v5 结构同时输出非阻塞迁移提醒。未来协议结构变化时会继续递增版本号，不会原地改变旧版本字段的语义。
+- **网络层规则（`channel: "dnr"`）**：通过 `dnr` 字段 **1:1 映射** `chrome.declarativeNetRequest.Rule`（1 条规则 = 1 个原生动作，覆盖全部 6 种动作与 20 个条件字段）。
+- **页面补丁规则（`channel: "page-patch"`）**：v6 起不再平铺旧版字段，统一收敛在 `pagePatch` 内，并按 `target` 拆分为请求补丁（`"request"`）与文档注入（`"document"`）判别联合，各动作按运行态严格去除跨变体冗余字段。
+- **向下兼容**：导入器继续接受 `schemaVersion` 为 `2`、`3`、`4`、`5` 的历史配置，并自动迁移到 v6 结构同时输出非阻塞迁移提醒。未来协议结构变化时会继续递增版本号，不会原地改变旧版本字段的语义。
 
 ## 顶层结构
 
 ```json
 {
-  "schemaVersion": 5,
-  "exportedAt": "2026-12-08T08:00:00.000Z",
+  "schemaVersion": 6,
+  "exportedAt": "2026-12-09T08:00:00.000Z",
   "enabled": true,
   "groups": []
 }
@@ -29,7 +30,7 @@ ReqFreedom 配置文件使用带版本号的 JSON 协议。人或 AI 生成配�
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `schemaVersion` | 是 | 当前导出为数字 `5`；导入兼容 `2`、`3`、`4` |
+| `schemaVersion` | 是 | 当前导出为数字 `6`；导入兼容 `2`、`3`、`4`、`5` |
 | `exportedAt` | 是 | ISO 8601 日期时间 |
 | `enabled` | 是 | 全局规则开关 |
 | `groups` | 是 | 按展示和匹配顺序排列的规则分组 |
@@ -210,7 +211,9 @@ v5 的 DNR 规则**禁止**携带旧版混合字段（`matchType`、`pattern`、
 
 ## 分支二：页面补丁规则（`channel: "page-patch"`）
 
-页面补丁规则保持 v4 扁平结构不变：
+v6 的页面补丁规则**禁止**携带旧版平铺字段（`matchType`、`pattern`、`methods`、`actions`、`bodyMatch`、`scope`），所有配置位于 `pagePatch` 内，并按 `target` 拆分为两个严格判别分支（禁止跨变体多余字段）：
+
+### 请求补丁（`pagePatch.target: "request"`）
 
 ```json
 {
@@ -218,56 +221,80 @@ v5 的 DNR 规则**禁止**携带旧版混合字段（`matchType`、`pattern`、
   "name": "用户资料",
   "enabled": true,
   "channel": "page-patch",
-  "methods": ["GET"],
-  "matchType": "equals",
-  "pattern": "https://api.example.com/v1/profile",
-  "actions": []
+  "pagePatch": {
+    "target": "request",
+    "condition": {
+      "matchType": "equals",
+      "pattern": "https://api.example.com/v1/profile",
+      "methods": ["GET"]
+    },
+    "actions": [
+      {
+        "type": "mock-response",
+        "delivery": "buffered",
+        "mode": "static",
+        "statusCode": 200,
+        "bodyType": "json",
+        "body": "{\"name\":\"Alice\"}"
+      }
+    ]
+  }
 }
 ```
 
-| 字段 | 可选值或含义 |
-| --- | --- |
-| `methods` | `GET`、`POST`、`PUT`、`PATCH`、`DELETE`、`HEAD`、`OPTIONS`；空数组表示全部方法 |
-| `matchType` | `contains`、`equals`、`wildcard`、`regex` |
-| `pattern` | 与 `matchType` 对应的 URL 匹配内容；`regex` 使用 JavaScript 正则语法 |
-| `bodyMatch` | 可选，按请求体进一步过滤（仅 `page-patch` 可用） |
-| `scope` | 可选，按标签页 / 窗口 / 标签组限制生效范围（仅 `page-patch` 可用） |
-| `actions` | 至少一个页面补丁动作，按数组顺序执行（`insert-script` 需单独使用） |
+| 字段 | 必填 | 可选值或含义 |
+| --- | --- | --- |
+| `condition.matchType` | 是 | `contains`、`equals`、`wildcard`、`regex`（「全部 URL」序列化为 `wildcard` + `*`） |
+| `condition.pattern` | 是 | 与 `matchType` 对应的 URL 匹配内容；`regex` 使用 JavaScript 正则语法 |
+| `condition.methods` | 否 | 大写 HTTP 方法非空数组（`GET`、`POST`、`PUT`、`PATCH`、`DELETE`、`HEAD`、`OPTIONS`）；**省略**表示匹配全部方法，禁止传 `[]` |
+| `condition.bodyMatch` | 否 | 按请求体进一步过滤（`contains` / `regex` / `graphql-operation`） |
+| `condition.scope` | 否 | 按标签页 / 窗口 / 标签组限制生效范围 |
+| `actions` | 是 | 至少一个请求级页面补丁动作（`mock-response` / `delay` / `modify-request`），同类动作不可重复 |
 
-### 页面补丁动作（4 种）
+### 文档注入（`pagePatch.target: "document"`）
 
-| 动作 `type` | 关键字段 |
-| --- | --- |
-| `mock-response` | `mode`、`statusCode`、`body`、可选 `responseHeaders` |
-| `delay` | `throttlePreset`、延迟与上下行速率 |
-| `insert-script` | `codeType`、`timing`、`code` |
-| `modify-request` | `headers` 与/或 `body`（至少一项） |
+```json
+{
+  "id": "rule-insert-style",
+  "name": "注入调试样式",
+  "enabled": true,
+  "channel": "page-patch",
+  "pagePatch": {
+    "target": "document",
+    "condition": {
+      "matchType": "wildcard",
+      "pattern": "https://app.example.com/*"
+    },
+    "action": {
+      "type": "insert-script",
+      "codeType": "css",
+      "timing": "document_end",
+      "code": "body { outline: 2px solid red; }"
+    }
+  }
+}
+```
 
-`modify-request` 包含 `body` 时不能用于包含 `GET` 或 `HEAD` 的规则（空 `methods` 表示全部方法，除非规则为「全部 URL」）；仅配置 `headers` 时允许搭配任意方法。导入 v2 / v3 中的旧动作 `modify-request-body` 会自动迁移为仅含 `body` 的 `modify-request`。
+文档注入按顶层文档 URL 匹配，仅支持 `condition.matchType`、`condition.pattern` 与可选 `condition.scope`，**不包含** `methods` 与 `bodyMatch`；动作字段为单个 `action`（`type: "insert-script"`，`codeType` 为 `js` / `css`，`timing` 为 `document_start` / `document_end`，`code` 非空）。
 
-### Mock 响应
+### Mock 响应（`type: "mock-response"`，严格五态判别）
 
-`mode` 为 `static` 或 `dynamic`。动态模式必须提供非空的 `functionCode`。`passthrough: true` 表示基于真实响应改写，仅允许用于动态模式。
+所有变体均支持可选 `responseHeaders`（`Record<string, string>`）；v6 **已移除** `MockResponseAction.delayMs`，延迟统一通过同规则的 `delay` 动作表达。
 
-`delivery: "sse"` 表示按 Server-Sent Events 交付，此时：
-
-- `mode` 必须为 `static`
-- `statusCode` 必须为 `200`
-- `passthrough` 不能为 `true`
-- `sseEvents` 至少包含一个事件
-- `sseEndBehavior` 可为 `close`、`keep-open` 或 `loop`
-- `sseSendMode` 可为 `auto` 或 `manual`，缺省为 `auto`
-- `manual` 模式不允许搭配 `sseEndBehavior: "loop"`
+| 变体 | 必填字段 | 可选字段 |
+| --- | --- | --- |
+| 静态一次性 | `delivery: "buffered"`、`mode: "static"`、`statusCode`、`bodyType`、`body` | `statusText`、`responseHeaders` |
+| 动态短路 | `delivery: "buffered"`、`mode: "dynamic"`、`statusCode`、`functionCode` | `passthrough: false`、`statusText`、`responseHeaders` |
+| 动态基于真实响应 | `delivery: "buffered"`、`mode: "dynamic"`、`passthrough: true`、`functionCode` | `responseHeaders` |
+| SSE 自动发送（固定 HTTP 200） | `delivery: "sse"`、`sseSendMode: "auto"`、`sseEvents`（非空）、`sseEndBehavior`（`close` / `keep-open` / `loop`） | `responseHeaders` |
+| SSE 手动单步（固定 HTTP 200） | `delivery: "sse"`、`sseSendMode: "manual"`、`sseEvents`（非空）、`sseEndBehavior`（`close` / `keep-open`） | `responseHeaders` |
 
 手动单步示例：
 
 ```json
 {
   "type": "mock-response",
-  "mode": "static",
   "delivery": "sse",
-  "statusCode": 200,
-  "body": "",
   "sseSendMode": "manual",
   "sseEndBehavior": "close",
   "sseEvents": [
@@ -277,22 +304,23 @@ v5 的 DNR 规则**禁止**携带旧版混合字段（`matchType`、`pattern`、
 }
 ```
 
-静态响应的 `bodyType` 可为 `json`、`text`、`html`、`xml`、`javascript` 或 `css`。即使内容是 JSON，`body` 仍然是字符串，需要在外层 JSON 中转义。
+静态响应的 `bodyType` 可为 `json`、`text`、`html`、`xml`、`javascript` 或 `css`。`statusText` 为可选 ByteString（不含 CR / LF / NUL），在编辑器的「高级配置」中展示。
 
-### 延迟与限速
+### 延迟与限速（`type: "delay"`）
 
-`throttlePreset` 可为 `fast-3g`、`slow-3g` 或 `custom`。`latencyMs`、`downloadKbps`、`uploadKbps` 都是非负数字；带宽为 `0` 表示不限制。
+- 预设档位：`{ "type": "delay", "throttlePreset": "fast-3g" | "slow-3g" }`（**禁止**携带 `latencyMs` / `downloadKbps` / `uploadKbps`）。
+- 自定义档位：`{ "type": "delay", "throttlePreset": "custom", "latencyMs": number, "downloadKbps": number, "uploadKbps": number }`（非负有限数；带宽内部单位为 kbps，UI 按 `kB/s` 编辑并按 `1 kB/s = 8 kbps` 换算，`0` 表示不限制）。
 
-### 脚本与样式注入
+### 请求改写（`type: "modify-request"`）
 
-`codeType` 为 `js` 或 `css`，`timing` 为 `document_start` 或 `document_end`。注入规则匹配顶层文档 URL，而不是单个子资源请求。
+`headers` 与 `body` 至少配置一项：
 
-### 请求改写（页面补丁）
+- `headers`：可选**非空**数组，与 DNR 共用判别联合——`operation` 为 `remove` 时**禁止**携带 `value`；`set` / `append` 时**必须**提供字符串 `value`。
+- `body`：可选判别对象：
+  - 静态：`{ "sourceMode": "static", "mode": "replace" | "merge-json", "content": string }`
+  - 动态：`{ "sourceMode": "dynamic", "functionCode": string }`
 
-`modify-request` 中的 `headers` 与 `body` 至少配置一项：
-
-- `headers`：可选数组，每项包含 `operation`（`set` / `append` / `remove`）、`header` 与可选 `value`（`remove` 时可省略）
-- `body`：可选对象，包含 `sourceMode`（`static` 或 `dynamic`）、`mode`（`replace` 或 `merge-json`）、`content`（字符串）及动态模式必填的 `functionCode`
+`modify-request` 包含 `body` 时不能用于包含 `GET` 或 `HEAD` 的规则（省略 `condition.methods` 表示全部方法，除非规则为「全部 URL」）；仅配置 `headers` 时允许搭配任意方法。
 
 ### 请求体条件（仅 `page-patch`）
 
@@ -333,9 +361,9 @@ v5 的 DNR 规则**禁止**携带旧版混合字段（`matchType`、`pattern`、
 
 ---
 
-## v2 / v3 / v4 自动迁移与提醒码
+## v2 / v3 / v4 / v5 自动迁移与提醒码
 
-导入 v2 / v3 / v4 配置或扩展从旧版存储升级时，迁移器会自动执行以下转换并在导入确认时汇总非阻塞提醒：
+导入 v2–v5 配置或扩展从旧版存储升级时，迁移器会自动执行以下转换并在导入确认时汇总非阻塞提醒：
 
 - **多动作 DNR 规则拆分**（`dnrMultiActionSplit`）：按动作顺序确定性拆分为多条 1:1 `DnrRule`（首条沿用原 `id`，其余使用 `${id}__${action.type}` 并在超过 256 字符时安全截断去重），自动分配唯一 `dnr.id`（`>= 1000`）。
 - **旧动作映射**：`inject-params` → `redirect.transform.queryTransform.addOrReplaceParams`；`modify-headers` → `modifyHeaders`（`requestHeaders` / `responseHeaders`，`remove` 自动去掉 `value`）；`redirect` 在正则匹配时映射为 `regexSubstitution`，否则映射为 `url`。
@@ -346,3 +374,5 @@ v5 的 DNR 规则**禁止**携带旧版混合字段（`matchType`、`pattern`、
 - **DNR 模式风险提示**：若旧模式以 `||*` 开头或含非 ASCII 字符，分别提醒 `dnrUrlFilterInvalidPrefix` / `dnrPatternNonAscii`。
 - **已废弃域名字段自动迁移**（`dnrDeprecatedDomainsMigrated`）：v5 配置中使用 `domains` / `excludedDomains`（且未混用 `initiatorDomains` / `excludedInitiatorDomains`）时自动迁移。
 - **页面补丁 `modify-request-body`**：自动迁移为仅含 `body` 的 `modify-request`。
+- **页面补丁 v6 结构升级（v2–v5）**：平铺 `PagePatchRule` 自动收拢到 `pagePatch` 下；包含 `insert-script` 的规则转为 `target: "document"`（剥离 `methods` / `bodyMatch`，若原 `methods` 排除了 `GET` 则按 fail-closed 停用），其余转为 `target: "request"`（空 `methods` 省略，各动作剥离跨变体冗余字段）。
+- **页面补丁 `mock-response.delayMs` 合并**（`pagePatchMockDelayMigrated`）：旧版 Mock 上的正数 `delayMs` 会转换为同规则的 `custom` `delay` 动作，或与已有 `delay` 动作的有效延迟累加合并。

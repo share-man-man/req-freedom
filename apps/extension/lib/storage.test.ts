@@ -15,6 +15,7 @@ import {
   STORAGE_KEY_RULE_HITS,
   isDnrRule,
   isPagePatchRule,
+  isRequestPagePatchRule,
 } from '@req-freedom/shared';
 
 /** 由 mock 与用例共享的 storage 假实现状态。 */
@@ -141,11 +142,13 @@ describe('getGroups 与 watchGroups 历史动作迁移', () => {
     const migrated = await getGroups();
     /** 迁移后的首条页面补丁规则。 */
     const firstMigratedRule = migrated[0]?.rules[0];
-    expect(firstMigratedRule && isPagePatchRule(firstMigratedRule)).toBe(true);
-    if (!firstMigratedRule || !isPagePatchRule(firstMigratedRule)) {
-      throw new Error('Expected PagePatchRule');
+    expect(
+      firstMigratedRule && isPagePatchRule(firstMigratedRule) && isRequestPagePatchRule(firstMigratedRule),
+    ).toBe(true);
+    if (!firstMigratedRule || !isPagePatchRule(firstMigratedRule) || !isRequestPagePatchRule(firstMigratedRule)) {
+      throw new Error('Expected RequestPagePatchRule');
     }
-    expect(firstMigratedRule.actions[0]).toEqual({
+    expect(firstMigratedRule.pagePatch.actions[0]).toEqual({
       type: RuleActionType.ModifyRequest,
       body: {
         sourceMode: RequestBodySourceMode.Static,
@@ -161,9 +164,11 @@ describe('getGroups 与 watchGroups 历史动作迁移', () => {
     emit({ [STORAGE_KEY_GROUPS]: { newValue: legacyGroups } }, 'local');
     /** 订阅回调收到的首条规则。 */
     const firstWatchedRule = watched[0]?.[0]?.rules[0];
-    expect(firstWatchedRule && isPagePatchRule(firstWatchedRule)).toBe(true);
-    if (firstWatchedRule && isPagePatchRule(firstWatchedRule)) {
-      expect(firstWatchedRule.actions[0]).toEqual(firstMigratedRule.actions[0]);
+    expect(
+      firstWatchedRule && isPagePatchRule(firstWatchedRule) && isRequestPagePatchRule(firstWatchedRule),
+    ).toBe(true);
+    if (firstWatchedRule && isPagePatchRule(firstWatchedRule) && isRequestPagePatchRule(firstWatchedRule)) {
+      expect(firstWatchedRule.pagePatch.actions[0]).toEqual(firstMigratedRule.pagePatch.actions[0]);
     }
   });
 

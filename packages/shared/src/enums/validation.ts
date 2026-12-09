@@ -74,8 +74,12 @@ export enum RuleValidationCode {
   ModifyRequestEmpty = 'modifyRequestEmpty',
   /** 静态请求体改写内容为空。 */
   RequestBodyContentRequired = 'requestBodyContentRequired',
-  /** 动态请求体改写函数代码为空。 */
+  /** 请求改写中的 `body.functionCode` 为空。 */
   RequestBodyFunctionRequired = 'requestBodyFunctionRequired',
+  /** 页面补丁 `condition.methods` 指定了空数组 `[]`。 */
+  PagePatchMethodsEmpty = 'pagePatchMethodsEmpty',
+  /** 页面补丁条件或动作携带了不属于当前判别变体的多余字段。 */
+  PagePatchUnexpectedFields = 'pagePatchUnexpectedFields',
   /** DNR 规则数字 ID 不是 `1..2147483647` 范围内的整数。 */
   DnrRuleIdInvalid = 'dnrRuleIdInvalid',
   /** DNR 规则数字 ID 与其他规则重复。 */
@@ -188,6 +192,8 @@ export enum MigrationWarningCode {
   DnrDynamicVariablesRemoved = 'dnrDynamicVariablesRemoved',
   /** v5 配置中的已废弃 `domains` / `excludedDomains` 已自动迁移至 `initiatorDomains` / `excludedInitiatorDomains`。 */
   DnrDeprecatedDomainsMigrated = 'dnrDeprecatedDomainsMigrated',
+  /** 旧版页面补丁 Mock 动作中的 `delayMs` 已合并或转换为同规则的 `delay` 动作。 */
+  PagePatchMockDelayMigrated = 'pagePatchMockDelayMigrated',
 }
 
 /** 配置文件导入解析错误码，与扩展端 `configTransfer.*` 文案键一一对应。 */
@@ -276,6 +282,10 @@ export enum ConfigExportErrorCode {
   LegacyDnrFieldsNotAllowed = 'legacyDnrFieldsNotAllowed',
   /** 同规则集（dynamic 或 session）内存在重复的 `dnr.id`。 */
   DuplicateDnrRuleId = 'duplicateDnrRuleId',
+  /** v6 页面补丁规则缺少合法的 `pagePatch` 结构或字段类型不匹配。 */
+  InvalidPagePatchRuleStructure = 'invalidPagePatchRuleStructure',
+  /** v6 页面补丁规则不允许携带旧版平铺字段（`matchType`/`pattern`/`methods`/`actions`/`bodyMatch`/`scope`）。 */
+  LegacyPagePatchFieldsNotAllowed = 'legacyPagePatchFieldsNotAllowed',
 }
 
 /** 配置导入错误中用于定位字段的标签键，与扩展端 `configTransfer.label.*` 一一对应。 */
@@ -342,4 +352,10 @@ export enum ConfigExportLabelKey {
   DnrQueryTransform = 'dnrQueryTransform',
   /** v5 DNR 响应头条件对象。 */
   DnrResponseHeaderCondition = 'dnrResponseHeaderCondition',
+  /** v6 页面补丁规则配置对象。 */
+  PagePatchRule = 'pagePatchRule',
+  /** v6 页面补丁匹配条件对象。 */
+  PagePatchCondition = 'pagePatchCondition',
+  /** v6 页面补丁动作对象。 */
+  PagePatchAction = 'pagePatchAction',
 }

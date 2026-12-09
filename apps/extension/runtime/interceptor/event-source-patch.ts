@@ -71,7 +71,7 @@ export function installEventSourcePatch({ bridge, sseSessions }: EventSourcePatc
           mockRule,
           resolveDynamicVariables,
           {
-            initialDelayMs: networkDelayMs + (mockRule.delayMs ?? 0),
+            initialDelayMs: networkDelayMs,
             onOpen: () => {
               if (!manualSource || !sseSessions.isRuleActive(ruleId)) {
                 manualSource?.close();
@@ -99,7 +99,7 @@ export function installEventSourcePatch({ bridge, sseSessions }: EventSourcePatc
         eventSourceInit,
         mockRule,
         resolveDynamicVariables,
-        { initialDelayMs: networkDelayMs + (mockRule.delayMs ?? 0) },
+        { initialDelayMs: networkDelayMs },
       );
     },
   });

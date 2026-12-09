@@ -1,7 +1,9 @@
 import type { TFunction } from 'i18next';
 import type { PagePatchAction, PagePatchActionType, PagePatchRule } from '@req-freedom/shared';
 import {
+  getPagePatchActions,
   MockResponseDelivery,
+  MockResponseMode,
   PAGE_PATCH_ACTION_TYPES,
   RuleActionType,
   SCRIPT_ACTION_TYPES,
@@ -65,8 +67,8 @@ export function describeAction(t: TFunction, action: PagePatchAction): string {
     // 基于真实响应时状态码来自服务端，摘要里再展示规则内的状态码会误导
     case RuleActionType.MockResponse:
       return action.delivery === MockResponseDelivery.Sse
-        ? t('ruleEditor.describeAction.mockResponseSse', { count: action.sseEvents?.length ?? 0 })
-        : action.passthrough === true
+        ? t('ruleEditor.describeAction.mockResponseSse', { count: action.sseEvents.length })
+        : action.mode === MockResponseMode.Dynamic && action.passthrough === true
           ? t('ruleEditor.describeAction.mockResponsePassthrough')
           : t('ruleEditor.describeAction.mockResponse', { statusCode: action.statusCode });
     case RuleActionType.Delay:
@@ -105,10 +107,12 @@ export function describeAction(t: TFunction, action: PagePatchAction): string {
  * @returns 各动作效果的合并描述；无动作时为提示文案
  */
 export function describeEffect(t: TFunction, rule: PagePatchRule): string {
-  if (rule.actions.length === 0) {
+  /** 当前页面补丁规则包含的全部动作。 */
+  const actions = getPagePatchActions(rule);
+  if (actions.length === 0) {
     return t('ruleEditor.describeEffect.none');
   }
-  return rule.actions
+  return actions
     .map((action) => describeAction(t, action))
     .join(t('ruleEditor.describeEffect.separator'));
 }

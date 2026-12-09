@@ -128,13 +128,18 @@
       "dnrRedirect": "rule \"{{ruleId}}\" DNR redirect",
       "dnrTransform": "rule \"{{ruleId}}\" DNR transform",
       "dnrQueryTransform": "rule \"{{ruleId}}\" DNR queryTransform",
-      "dnrResponseHeaderCondition": "rule \"{{ruleId}}\" DNR response header condition"
+      "dnrResponseHeaderCondition": "rule \"{{ruleId}}\" DNR response header condition",
+      "pagePatchRule": "rule \"{{ruleId}}\" pagePatch config",
+      "pagePatchCondition": "rule \"{{ruleId}}\" page-patch condition",
+      "pagePatchAction": "rule \"{{ruleId}}\" page-patch action"
     },
     "invalidModifyRequestConfig": "Rule \"{{ruleId}}\" modify-request action requires at least one request header or a request body configuration.",
     "ruleSemanticInvalid": "Rule \"{{ruleId}}\" is invalid: {{reason}}",
     "invalidDnrRuleStructure": "Rule \"{{ruleId}}\" has an invalid DNR structure or field type.",
     "legacyDnrFieldsNotAllowed": "v5 DNR rule \"{{ruleId}}\" cannot contain legacy mixed fields (matchType / pattern / methods / actions / bodyMatch / scope).",
-    "duplicateDnrRuleId": "Duplicate DNR rule ID #{{id}} within the same ruleset."
+    "duplicateDnrRuleId": "Duplicate DNR rule ID #{{id}} within the same ruleset.",
+    "invalidPagePatchRuleStructure": "Rule \"{{ruleId}}\" has an invalid page-patch structure or field type.",
+    "legacyPagePatchFieldsNotAllowed": "v6 page-patch rule \"{{ruleId}}\" cannot contain legacy flat fields (matchType / pattern / methods / actions / bodyMatch / scope)."
   },
   "ruleEditor": {
     "titleNew": "New Rule",
@@ -271,7 +276,9 @@
       "dnrTabIdsEmpty": "tabIds cannot be an empty array",
       "dnrTabIdInvalid": "Tab ID must be an integer >= -1 (-1 represents non-tab requests)",
       "dnrResponseHeadersEmpty": "responseHeaders condition list cannot be an empty array",
-      "dnrResponseHeaderValuesEmpty": "Response header values cannot be an empty array (omit values to check presence, or add \"\" for empty value)"
+      "dnrResponseHeaderValuesEmpty": "Response header values cannot be an empty array (omit values to check presence, or add \"\" for empty value)",
+      "pagePatchMethodsEmpty": "methods cannot be an empty array (omit methods to match all HTTP methods)",
+      "pagePatchUnexpectedFields": "Page-patch config contains unexpected or unsupported fields for the current variant"
     },
     "matchTester": {
       "trigger": "Test match",
@@ -348,13 +355,17 @@
       "responseHeadersHint": "When empty, Content-Type is inferred from the body type; an explicit Content-Type overrides the default.",
       "responseHeadersPassthroughHint": "Overrides or appends to the real response headers from the server; leave empty to keep all real headers as-is.",
       "responseHeadersSseHint": "Content-Type is fixed to text/event-stream; charset=utf-8. Custom response headers are visible to fetch consumers only, not native EventSource.",
-      "forbiddenResponseHeaderWarning": "Page patches cannot write Set-Cookie / Set-Cookie2 into browser cookie storage, and XHR hides them per spec."
+      "forbiddenResponseHeaderWarning": "Page patches cannot write Set-Cookie / Set-Cookie2 into browser cookie storage, and XHR hides them per spec.",
+      "statusTextLabel": "Status text",
+      "statusTextPlaceholder": "e.g. OK, Not Found (leave blank to omit)"
     },
     "delayActionEditor": {
       "preset": "Network preset",
       "latency": "Latency (ms)",
       "download": "Download ({{unit}})",
-      "upload": "Upload ({{unit}})"
+      "upload": "Upload ({{unit}})",
+      "unitConversionHint": "Edited in {{unit}} and stored in JSON as kbps (1 {{unit}} = 8 kbps); 0 means unlimited.",
+      "presetOmitHint": "Presets only persist throttlePreset in JSON; editing any value switches to custom (1 {{unit}} = 8 kbps)."
     },
     "requestBodyActionEditor": {
       "sourceModeLabel": "Content source",
@@ -601,6 +612,14 @@
         "advanced": "Advanced settings",
         "advancedHint": "Show case sensitivity, resource types, domains, tabs, response headers, and priority. Turning off keeps existing values.",
         "configuredCount": "{{count}} set"
+      }
+    },
+    "pagePatch": {
+      "allUrlsSerializedHint": "Matches all URLs (serialized as matchType: \"wildcard\", pattern: \"*\"); other conditions still apply.",
+      "documentConditionHint": "Document injection matches top-level page URLs (target: \"document\") and has no methods or bodyMatch fields.",
+      "jsonPreviewAriaLabel": "Read-only preview of the page-patch rule",
+      "toolbar": {
+        "advancedHint": "Show body match (bodyMatch), scope (scope), and Mock status text (statusText); turning this off keeps existing values."
       }
     }
   },
@@ -992,7 +1011,8 @@
     "dnrUrlFilterInvalidPrefix": "Pattern \"{{pattern}}\" on rule {{ruleId}} starts with ||*, which Chrome DNR rejects.",
     "dnrPatternNonAscii": "Pattern \"{{pattern}}\" on rule {{ruleId}} contains non-ASCII characters and will be rejected by Chrome DNR.",
     "dnrDynamicVariablesRemoved": "Fields ({{fields}}) on rule {{ruleId}} contain dynamic variable placeholders; since v5, DNR keeps them as literals.",
-    "dnrDeprecatedDomainsMigrated": "Deprecated domains / excludedDomains on rule {{ruleId}} were migrated to initiatorDomains / excludedInitiatorDomains."
+    "dnrDeprecatedDomainsMigrated": "Deprecated domains / excludedDomains on rule {{ruleId}} were migrated to initiatorDomains / excludedInitiatorDomains.",
+    "pagePatchMockDelayMigrated": "Rule {{ruleId}} mock delay ({{delayMs}} ms) has been merged into the rule's delay action."
   },
   "ruleList": {
     "sessionBadge": "Session",
@@ -1005,7 +1025,8 @@
     },
     "methods": {
       "excluded": "Except {{methods}}",
-      "excludedShort": "≠ {{methods}}"
+      "excludedShort": "≠ {{methods}}",
+      "document": "Document"
     },
     "condition": {
       "allUrls": "All requests",

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { RequestPagePatchRule } from '@req-freedom/shared';
 import {
   BodyMatchType,
   DnrRequestMethod,
@@ -6,6 +7,9 @@ import {
   HttpMethod,
   MatchType,
   MockBodyType,
+  MockResponseDelivery,
+  MockResponseMode,
+  PagePatchTarget,
   RuleActionType,
   RuleExecutionChannel,
   RuleImportErrorCode,
@@ -35,14 +39,18 @@ describe('parseCurlRequest & createRuleFromCurl', () => {
     });
 
     /** 根据 GraphQL 请求生成的 Mock 规则草稿。 */
-    const mockRule = createRuleFromCurl(parsed, RuleActionType.MockResponse);
+    const mockRule = createRuleFromCurl(parsed, RuleActionType.MockResponse) as RequestPagePatchRule;
     expect(mockRule.channel).toBe(RuleExecutionChannel.PagePatch);
     expect(mockRule.name).toBe('PUT GetUsers');
-    expect(mockRule.matchType).toBe(MatchType.Equals);
-    expect(mockRule.pattern).toBe('https://api.example.com/graphql');
-    expect(mockRule.bodyMatch).toEqual({
-      type: BodyMatchType.GraphQlOperation,
-      value: 'GetUsers',
+    expect(mockRule.pagePatch.target).toBe(PagePatchTarget.Request);
+    expect(mockRule.pagePatch.condition).toEqual({
+      matchType: MatchType.Equals,
+      pattern: 'https://api.example.com/graphql',
+      methods: [HttpMethod.Put],
+      bodyMatch: {
+        type: BodyMatchType.GraphQlOperation,
+        value: 'GetUsers',
+      },
     });
 
     /** 根据同一 GraphQL 请求生成的 DNR 重定向规则草稿：预填 urlFilter 与小写方法且绝不挂 bodyMatch。 */
@@ -169,16 +177,23 @@ describe('parseHarRules', () => {
 
     /** 首条候选规则。 */
     const first = candidates[0];
+    /** 首条请求级规则。 */
+    const firstRule = first?.rule as RequestPagePatchRule;
     expect(first?.warnings).toEqual([RuleImportWarningCode.SensitiveQuery]);
-    expect(first?.rule.name).toBe('POST FetchProfile');
-    expect(first?.rule.pattern).toBe('https://api.example.com/graphql?token=secret');
-    expect(first?.rule.bodyMatch).toEqual({
-      type: BodyMatchType.GraphQlOperation,
-      value: 'FetchProfile',
+    expect(firstRule.name).toBe('POST FetchProfile');
+    expect(firstRule.pagePatch.condition).toEqual({
+      matchType: MatchType.Equals,
+      pattern: 'https://api.example.com/graphql?token=secret',
+      methods: [HttpMethod.Post],
+      bodyMatch: {
+        type: BodyMatchType.GraphQlOperation,
+        value: 'FetchProfile',
+      },
     });
-    expect(first?.rule.actions[0]).toEqual({
+    expect(firstRule.pagePatch.actions[0]).toEqual({
       type: RuleActionType.MockResponse,
-      mode: 'static',
+      delivery: MockResponseDelivery.Buffered,
+      mode: MockResponseMode.Static,
       statusCode: 201,
       statusText: 'Created',
       bodyType: MockBodyType.Json,
@@ -223,7 +238,8 @@ describe('parseHarRules', () => {
       },
     };
     /** 解析出的单条候选动作。 */
-    const action = parseHarRules(JSON.stringify(har))[0]?.rule.actions[0];
+    const action = (parseHarRules(JSON.stringify(har))[0]?.rule as RequestPagePatchRule).pagePatch
+      .actions[0];
     expect(action).toMatchObject({
       statusCode: 200,
       responseHeaders: { 'X-Valid': 'ok' },

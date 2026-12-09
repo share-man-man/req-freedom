@@ -128,13 +128,18 @@
       "dnrRedirect": "規則「{{ruleId}}」的 DNR redirect",
       "dnrTransform": "規則「{{ruleId}}」的 DNR transform",
       "dnrQueryTransform": "規則「{{ruleId}}」的 DNR queryTransform",
-      "dnrResponseHeaderCondition": "規則「{{ruleId}}」的 DNR 回應標頭條件"
+      "dnrResponseHeaderCondition": "規則「{{ruleId}}」的 DNR 回應標頭條件",
+      "pagePatchRule": "規則「{{ruleId}}」的 pagePatch 設定",
+      "pagePatchCondition": "規則「{{ruleId}}」的頁面補丁 condition",
+      "pagePatchAction": "規則「{{ruleId}}」的頁面補丁 action"
     },
     "invalidModifyRequestConfig": "規則「{{ruleId}}」的請求改寫至少需要設定請求頭或請求體之一。",
     "ruleSemanticInvalid": "規則「{{ruleId}}」不合法：{{reason}}",
     "invalidDnrRuleStructure": "規則「{{ruleId}}」的 DNR 設定結構或欄位類型不合法。",
     "legacyDnrFieldsNotAllowed": "v5 網路層規則「{{ruleId}}」不允許攜帶舊版混合欄位（matchType / pattern / methods / actions / bodyMatch / scope）。",
-    "duplicateDnrRuleId": "同一規則集內存在重複的 DNR 規則 ID #{{id}}。"
+    "duplicateDnrRuleId": "同一規則集內存在重複的 DNR 規則 ID #{{id}}。",
+    "invalidPagePatchRuleStructure": "規則「{{ruleId}}」的頁面補丁設定結構或欄位類型不合法。",
+    "legacyPagePatchFieldsNotAllowed": "v6 頁面補丁規則「{{ruleId}}」不允許攜帶舊版平鋪欄位（matchType / pattern / methods / actions / bodyMatch / scope）。"
   },
   "ruleEditor": {
     "titleNew": "新建規則",
@@ -271,7 +276,9 @@
       "dnrTabIdsEmpty": "tabIds 不能為空陣列",
       "dnrTabIdInvalid": "分頁 ID 必須為不小於 -1 的安全整數（-1 表示非分頁請求）",
       "dnrResponseHeadersEmpty": "responseHeaders 條件清單不能為空陣列",
-      "dnrResponseHeaderValuesEmpty": "回應標頭條件的 values 不能為空陣列（比對任意值請省略 values，比對空值請新增 \"\"）"
+      "dnrResponseHeaderValuesEmpty": "回應標頭條件的 values 不能為空陣列（比對任意值請省略 values，比對空值請新增 \"\"）",
+      "pagePatchMethodsEmpty": "methods 指定時不能為空陣列（匹配全部方法請省略 methods）",
+      "pagePatchUnexpectedFields": "頁面補丁設定包含與目前變體不符或不支援的多餘欄位"
     },
     "matchTester": {
       "trigger": "命中測試",
@@ -348,13 +355,17 @@
       "responseHeadersHint": "留空時依回應體類型自動補充 Content-Type；明確設定 Content-Type 可覆蓋預設值。",
       "responseHeadersPassthroughHint": "將覆蓋或追加到伺服器真實回應頭之上；留空則完全沿用真實回應頭。",
       "responseHeadersSseHint": "Content-Type 固定為 text/event-stream; charset=utf-8；自訂回應頭僅對 fetch 用戶端可見，原生 EventSource 不可讀取。",
-      "forbiddenResponseHeaderWarning": "瀏覽器不允許透過頁面內補丁將 Set-Cookie / Set-Cookie2 寫入 Cookie 儲存空間，XHR 也會依規範屏蔽讀取。"
+      "forbiddenResponseHeaderWarning": "瀏覽器不允許透過頁面內補丁將 Set-Cookie / Set-Cookie2 寫入 Cookie 儲存空間，XHR 也會依規範屏蔽讀取。",
+      "statusTextLabel": "狀態說明",
+      "statusTextPlaceholder": "例如 OK、Not Found（留空省略）"
     },
     "delayActionEditor": {
       "preset": "網路檔位",
       "latency": "延遲(ms)",
       "download": "下行({{unit}})",
-      "upload": "上行({{unit}})"
+      "upload": "上行({{unit}})",
+      "unitConversionHint": "以 {{unit}} 編輯，JSON 中以 kbps 儲存（1 {{unit}} = 8 kbps）；0 表示不限制。",
+      "presetOmitHint": "預設檔位在 JSON 中僅儲存 throttlePreset；編輯任一數值將切換為 custom（1 {{unit}} = 8 kbps）。"
     },
     "requestBodyActionEditor": {
       "sourceModeLabel": "內容來源",
@@ -601,6 +612,14 @@
         "advanced": "進階設定",
         "advancedHint": "展開後可設定區分大小寫、資源類型、網域、分頁、回應標頭與優先順序；關閉不會清空已填值。",
         "configuredCount": "已設 {{count}}"
+      }
+    },
+    "pagePatch": {
+      "allUrlsSerializedHint": "匹配全部 URL（序列化為 matchType: \"wildcard\"、pattern: \"*\"），仍受其他條件限制。",
+      "documentConditionHint": "文件注入依頂層頁面 URL 匹配（target: \"document\"），不包含 methods 與 bodyMatch 欄位。",
+      "jsonPreviewAriaLabel": "頁面補丁規則唯讀預覽",
+      "toolbar": {
+        "advancedHint": "展開後可設定請求體匹配（bodyMatch）、作用域（scope）與 Mock 狀態說明（statusText）；關閉不會清除已填值。"
       }
     }
   },
@@ -992,7 +1011,8 @@
     "dnrUrlFilterInvalidPrefix": "規則 {{ruleId}} 的比對模式「{{pattern}}」以 ||* 開頭，Chrome DNR 不支援該前綴。",
     "dnrPatternNonAscii": "規則 {{ruleId}} 的比對模式「{{pattern}}」含非 ASCII 字元，Chrome DNR 將拒絕註冊。",
     "dnrDynamicVariablesRemoved": "規則 {{ruleId}} 的欄位（{{fields}}）包含雙大括號動態變數預留位置，v5 起 DNR 不再解析動態變數而按字面值保留。",
-    "dnrDeprecatedDomainsMigrated": "規則 {{ruleId}} 中已棄用的 domains / excludedDomains 已自動遷移為 initiatorDomains / excludedInitiatorDomains。"
+    "dnrDeprecatedDomainsMigrated": "規則 {{ruleId}} 中已棄用的 domains / excludedDomains 已自動遷移為 initiatorDomains / excludedInitiatorDomains。",
+    "pagePatchMockDelayMigrated": "規則 {{ruleId}} 的 Mock 延遲（{{delayMs}} ms）已合併至同規則的 delay 動作中。"
   },
   "ruleList": {
     "sessionBadge": "工作階段",
@@ -1005,7 +1025,8 @@
     },
     "methods": {
       "excluded": "排除 {{methods}}",
-      "excludedShort": "≠ {{methods}}"
+      "excludedShort": "≠ {{methods}}",
+      "document": "文件"
     },
     "condition": {
       "allUrls": "全部請求",

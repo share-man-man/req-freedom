@@ -1,19 +1,29 @@
 import type {
+  BodyMatcher,
+  DelayAction,
   DnrModifyHeaderInfo,
   DnrQueryKeyValue,
   DnrRule,
   DnrRuleAction,
   DnrRuleCondition,
   MigrationWarning,
+  MockResponseAction,
   ModifyRequestAction,
-  PagePatchAction,
+  PagePatchRequestAction,
   PagePatchRule,
   RequestBodyModification,
+  RequestHeaderModification,
   Rule,
   RuleGroup,
+  RuleScope,
+  ScopeTarget,
+  SseEvent,
 } from '@req-freedom/shared';
 import {
   ALL_URLS_PATTERN,
+  BodyMatchType,
+  DEFAULT_MOCK_BODY_TYPE,
+  DEFAULT_MOCK_STATUS,
   DEFAULT_REQUEST_BODY_SOURCE_MODE,
   DNR_MAX_INT32,
   DNR_MIN_RULE_ID,
@@ -23,17 +33,27 @@ import {
   DnrRuleActionType,
   HeaderOperation,
   HttpMethod,
+  InsertScriptCodeType,
+  InsertScriptTiming,
   LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE,
   MAX_RULE_ID_LENGTH,
   MatchType,
   MigrationWarningCode,
+  MockBodyType,
+  MockResponseDelivery,
+  MockResponseMode,
+  NetworkThrottlePreset,
+  PagePatchTarget,
   RequestBodyMode,
   RequestBodySourceMode,
   RuleActionType,
   RuleExecutionChannel,
   RuleScopeType,
+  SseEndBehavior,
+  SseSendMode,
   isAsciiString,
   isPlainRecord,
+  parseSseEvent,
 } from '@req-freedom/shared';
 import { findNextAvailableDnrRuleId } from './dnr/normalize';
 import {
@@ -41,6 +61,8 @@ import {
   LegacyDnrActionType,
   LegacyHeaderTarget,
 } from './legacy-dnr';
+import { isLegacyPagePatchRuleRecord, type LegacyPageRequestBodyModification } from './legacy-page-patch';
+import { getNetworkThrottleSettings } from './network';
 import { hasDynamicVariablePlaceholder } from './variables';
 
 /** 规则分组迁移结果。 */
@@ -69,13 +91,16 @@ export function isLegacyModifyRequestBodyAction(record: Record<string, unknown>)
 }
 
 /**
- * 将请求体改写配置封装为统一的 `modify-request` 动作，供存储迁移与旧版配置导入共用。
- * @param body 已归一化或已校验的请求体改写配置
- * @returns 迁移后的请求改写动作
+ * 将历史请求体改写配置封装为统一的 `modify-request` 动作，供旧版配置解析共用。
+ * @param body 已校验的历史请求体改写配置
+ * @returns 迁移后的历史请求改写动作
  */
-export function createMigratedModifyRequestAction(
-  body: RequestBodyModification,
-): ModifyRequestAction {
+export function createMigratedModifyRequestAction(body: LegacyPageRequestBodyModification): {
+  /** 动作类型。 */
+  type: RuleActionType.ModifyRequest;
+  /** 请求体改写配置。 */
+  body: LegacyPageRequestBodyModification;
+} {
   return {
     type: RuleActionType.ModifyRequest,
     body,
@@ -120,40 +145,472 @@ export function migrateDeprecatedDnrDomains(condition: DnrRuleCondition): {
  * @param rawAction 存储或旧版配置中的原始动作对象
  * @returns 迁移后的动作与迁移标记
  */
-function migrateLegacyPagePatchAction(rawAction: unknown): {
-  /** 迁移后的动作对象。 */
-  action: PagePatchAction;
-  /** 是否由历史结构迁移而来。 */
-  migrated: boolean;
-} {
-  if (!isPlainRecord(rawAction)) {
-    return { action: rawAction as PagePatchAction, migrated: false };
+/**
+ * 将未知非负数值收敛为有限非负数，非法值回退为 `0`。
+ * @param value 原始字段值
+ * @returns 非负有限数
+ */
+function toSafeNonNegativeNumber(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+/**
+ * 清理历史响应头键值表，仅保留非空头名与字符串值。
+ * @param rawHeaders 原始响应头字段
+ * @returns 非空响应头映射；无有效项时返回 `undefined`
+ */
+function convertLegacyResponseHeaders(rawHeaders: unknown): Record<string, string> | undefined {
+  if (!isPlainRecord(rawHeaders)) {
+    return undefined;
   }
-  /** 便于字段检查的原始动作记录。 */
-  const record = rawAction;
-  if (!isLegacyModifyRequestBodyAction(record)) {
-    return { action: rawAction as unknown as PagePatchAction, migrated: false };
-  }
-  /** 历史动作中的请求体内容来源，异常值回退到默认来源。 */
+  /** 过滤后的响应头键值对列表。 */
+  const entries = Object.entries(rawHeaders)
+    .filter(([name, value]) => name.trim() !== '' && typeof value === 'string')
+    .map(([name, value]) => [name.trim(), value as string] as const);
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+/**
+ * 将历史请求体改写对象收紧为 v6 按 `sourceMode` 判别的 `RequestBodyModification`。
+ * @param record 原始请求体改写对象
+ * @returns 判别联合形态的请求体改写配置
+ */
+function convertLegacyRequestBody(record: Record<string, unknown>): RequestBodyModification {
+  /** 请求体内容来源，异常值回退到默认来源。 */
   const sourceMode = Object.values(RequestBodySourceMode).includes(
     record.sourceMode as RequestBodySourceMode,
   )
     ? (record.sourceMode as RequestBodySourceMode)
     : DEFAULT_REQUEST_BODY_SOURCE_MODE;
-  /** 历史动作中的静态改写模式，异常值回退到整体替换。 */
+  if (sourceMode === RequestBodySourceMode.Dynamic) {
+    return {
+      sourceMode: RequestBodySourceMode.Dynamic,
+      functionCode: typeof record.functionCode === 'string' ? record.functionCode : '',
+    };
+  }
+  /** 静态改写模式，异常值回退到整体替换。 */
   const mode = Object.values(RequestBodyMode).includes(record.mode as RequestBodyMode)
     ? (record.mode as RequestBodyMode)
     : RequestBodyMode.Replace;
-  /** 历史动作中的静态请求体内容。 */
-  const content = typeof record.content === 'string' ? record.content : '';
-  /** 迁移后的统一请求改写动作。 */
-  const action = createMigratedModifyRequestAction({
-    sourceMode,
+  return {
+    sourceMode: RequestBodySourceMode.Static,
     mode,
-    content,
-    ...(typeof record.functionCode === 'string' ? { functionCode: record.functionCode } : {}),
-  });
-  return { action, migrated: true };
+    content: typeof record.content === 'string' ? record.content : '',
+  };
+}
+
+/**
+ * 将历史宽接口 `mock-response` 动作收紧为 v6 五态判别联合，并提取需并入 `delay` 的正延迟。
+ * @param record 原始 Mock 动作记录
+ * @returns 转换后的 v6 Mock 动作与可选正数 `legacyDelayMs`
+ */
+function convertLegacyMockAction(record: Record<string, unknown>): {
+  /** 收紧后的 v6 Mock 动作。 */
+  action: MockResponseAction;
+  /** 需迁移到同规则 `delay` 动作的正延迟毫秒数。 */
+  legacyDelayMs?: number;
+} {
+  /** 清理后的附加响应头。 */
+  const responseHeaders = convertLegacyResponseHeaders(record.responseHeaders);
+  /** 历史正数延迟（0 视为无延迟，直接丢弃）。 */
+  const legacyDelayMs =
+    typeof record.delayMs === 'number' && Number.isFinite(record.delayMs) && record.delayMs > 0
+      ? record.delayMs
+      : undefined;
+
+  if (record.delivery === MockResponseDelivery.Sse) {
+    /** 已净化的 SSE 事件列表。 */
+    const parsedEvents: SseEvent[] = Array.isArray(record.sseEvents)
+      ? record.sseEvents
+          .map((item) => parseSseEvent(item))
+          .filter((item): item is SseEvent => item !== undefined)
+      : [];
+    /** 缺少显式事件列表时沿用历史兜底，把 `body` 包装为单条事件。 */
+    const sseEvents: SseEvent[] =
+      parsedEvents.length > 0
+        ? parsedEvents
+        : [{ data: typeof record.body === 'string' ? record.body : '' }];
+    /** 归一化后的结束行为。 */
+    const rawEndBehavior = Object.values(SseEndBehavior).includes(
+      record.sseEndBehavior as SseEndBehavior,
+    )
+      ? (record.sseEndBehavior as SseEndBehavior)
+      : SseEndBehavior.Close;
+    if (record.sseSendMode === SseSendMode.Manual) {
+      return {
+        action: {
+          type: RuleActionType.MockResponse,
+          delivery: MockResponseDelivery.Sse,
+          sseSendMode: SseSendMode.Manual,
+          sseEvents,
+          sseEndBehavior:
+            rawEndBehavior === SseEndBehavior.KeepOpen
+              ? SseEndBehavior.KeepOpen
+              : SseEndBehavior.Close,
+          ...(responseHeaders ? { responseHeaders } : {}),
+        },
+        legacyDelayMs,
+      };
+    }
+    return {
+      action: {
+        type: RuleActionType.MockResponse,
+        delivery: MockResponseDelivery.Sse,
+        sseSendMode: SseSendMode.Auto,
+        sseEvents,
+        sseEndBehavior: rawEndBehavior,
+        ...(responseHeaders ? { responseHeaders } : {}),
+      },
+      legacyDelayMs,
+    };
+  }
+
+  /** 响应状态码（异常值回退 200）。 */
+  const statusCode =
+    typeof record.statusCode === 'number' && Number.isFinite(record.statusCode)
+      ? record.statusCode
+      : DEFAULT_MOCK_STATUS;
+  /** 非空状态说明（仅短路模式保留）。 */
+  const statusText =
+    typeof record.statusText === 'string' && record.statusText.length > 0
+      ? record.statusText
+      : undefined;
+
+  if (record.mode === MockResponseMode.Dynamic) {
+    /** 动态函数代码。 */
+    const functionCode = typeof record.functionCode === 'string' ? record.functionCode : '';
+    if (record.passthrough === true) {
+      return {
+        action: {
+          type: RuleActionType.MockResponse,
+          delivery: MockResponseDelivery.Buffered,
+          mode: MockResponseMode.Dynamic,
+          passthrough: true,
+          functionCode,
+          ...(responseHeaders ? { responseHeaders } : {}),
+        },
+        legacyDelayMs,
+      };
+    }
+    return {
+      action: {
+        type: RuleActionType.MockResponse,
+        delivery: MockResponseDelivery.Buffered,
+        mode: MockResponseMode.Dynamic,
+        statusCode,
+        ...(statusText !== undefined ? { statusText } : {}),
+        functionCode,
+        ...(responseHeaders ? { responseHeaders } : {}),
+      },
+      legacyDelayMs,
+    };
+  }
+
+  /** 静态响应体内容类型（缺失或异常时回退 JSON）。 */
+  const bodyType = Object.values(MockBodyType).includes(record.bodyType as MockBodyType)
+    ? (record.bodyType as MockBodyType)
+    : DEFAULT_MOCK_BODY_TYPE;
+  return {
+    action: {
+      type: RuleActionType.MockResponse,
+      delivery: MockResponseDelivery.Buffered,
+      mode: MockResponseMode.Static,
+      statusCode,
+      ...(statusText !== undefined ? { statusText } : {}),
+      bodyType,
+      body: typeof record.body === 'string' ? record.body : '',
+      ...(responseHeaders ? { responseHeaders } : {}),
+    },
+    legacyDelayMs,
+  };
+}
+
+/**
+ * 将历史 `delay` 动作收紧为 v6 预设/自定义判别联合。
+ * @param record 原始限速动作记录
+ * @returns 转换后的 v6 限速动作
+ */
+function convertLegacyDelayAction(record: Record<string, unknown>): DelayAction {
+  if (
+    record.throttlePreset === NetworkThrottlePreset.Fast3G ||
+    record.throttlePreset === NetworkThrottlePreset.Slow3G
+  ) {
+    return {
+      type: RuleActionType.Delay,
+      throttlePreset: record.throttlePreset,
+    };
+  }
+  return {
+    type: RuleActionType.Delay,
+    throttlePreset: NetworkThrottlePreset.Custom,
+    latencyMs: toSafeNonNegativeNumber(record.latencyMs),
+    downloadKbps: toSafeNonNegativeNumber(record.downloadKbps),
+    uploadKbps: toSafeNonNegativeNumber(record.uploadKbps),
+  };
+}
+
+/**
+ * 将历史 `modify-request` 动作收紧为 v6 判别联合。
+ * @param record 原始请求改写动作记录
+ * @returns 转换后的 v6 请求改写动作
+ */
+function convertLegacyModifyRequestAction(record: Record<string, unknown>): ModifyRequestAction {
+  /** 归一化后的请求头修改项列表。 */
+  const headers: RequestHeaderModification[] = Array.isArray(record.headers)
+    ? record.headers
+        .filter(
+          (item): item is Record<string, unknown> =>
+            isPlainRecord(item) &&
+            typeof item.header === 'string' &&
+            typeof item.operation === 'string' &&
+            VALID_HEADER_OPERATIONS.has(item.operation),
+        )
+        .map((item): RequestHeaderModification => {
+          /** 去除首尾空白后的请求头名。 */
+          const header = (item.header as string).trim();
+          /** 操作类型。 */
+          const operation = item.operation as HeaderOperation;
+          return operation === HeaderOperation.Remove
+            ? { operation, header }
+            : {
+                operation,
+                header,
+                value: typeof item.value === 'string' ? item.value : '',
+              };
+        })
+    : [];
+  /** 转换后的请求体改写配置。 */
+  const body = isPlainRecord(record.body) ? convertLegacyRequestBody(record.body) : undefined;
+  return {
+    type: RuleActionType.ModifyRequest,
+    ...(headers.length > 0 ? { headers } : {}),
+    ...(body ? { body } : {}),
+  };
+}
+
+/**
+ * 提取并归一化历史页面补丁规则上的作用域条件（`AllTabs` 或缺失时返回 `undefined`）。
+ * @param rawScope 原始作用域字段
+ * @returns 归一化后的作用域条件或 `undefined`
+ */
+function convertLegacyPageScope(rawScope: unknown): RuleScope | undefined {
+  if (!isPlainRecord(rawScope)) {
+    return undefined;
+  }
+  if (
+    rawScope.type !== RuleScopeType.Tab &&
+    rawScope.type !== RuleScopeType.Window &&
+    rawScope.type !== RuleScopeType.TabGroup
+  ) {
+    return undefined;
+  }
+  if (!Array.isArray(rawScope.targets)) {
+    return undefined;
+  }
+  /** 过滤后的合法作用域目标列表。 */
+  const targets: ScopeTarget[] = rawScope.targets
+    .filter(
+      (target): target is Record<string, unknown> =>
+        isPlainRecord(target) && typeof target.id === 'number' && Number.isInteger(target.id),
+    )
+    .map((target) => ({
+      id: target.id as number,
+      label: typeof target.label === 'string' ? target.label : String(target.id),
+    }));
+  return targets.length > 0 ? { type: rawScope.type, targets } : undefined;
+}
+
+/**
+ * 提取并归一化历史页面补丁规则上的请求体匹配条件。
+ * @param rawBodyMatch 原始请求体匹配字段
+ * @returns 归一化后的请求体匹配条件或 `undefined`
+ */
+function convertLegacyBodyMatch(rawBodyMatch: unknown): BodyMatcher | undefined {
+  if (!isPlainRecord(rawBodyMatch) || typeof rawBodyMatch.value !== 'string') {
+    return undefined;
+  }
+  if (
+    rawBodyMatch.type !== BodyMatchType.Contains &&
+    rawBodyMatch.type !== BodyMatchType.Regex &&
+    rawBodyMatch.type !== BodyMatchType.GraphQlOperation
+  ) {
+    return undefined;
+  }
+  return {
+    type: rawBodyMatch.type,
+    value:
+      rawBodyMatch.type === BodyMatchType.GraphQlOperation
+        ? rawBodyMatch.value.trim()
+        : rawBodyMatch.value,
+  };
+}
+
+/**
+ * 将单条历史 v2–v5 平铺页面补丁规则迁移为 v6 `PagePatchRule`（按 `target` 区分请求补丁与文档注入）。
+ * @param record 历史页面补丁规则原始记录
+ * @param warnings 迁移提醒累积数组
+ * @returns 迁移后的 v6 `PagePatchRule`
+ */
+function migrateLegacyPagePatchRule(
+  record: Record<string, unknown>,
+  warnings: MigrationWarning[],
+): PagePatchRule {
+  /** 业务规则 ID。 */
+  const id = typeof record.id === 'string' && record.id.trim() ? record.id.trim() : 'page-patch-rule';
+  /** 规则名称。 */
+  const name = typeof record.name === 'string' ? record.name.trim() : '';
+  /** 规则启停状态。 */
+  const enabled = typeof record.enabled === 'boolean' ? record.enabled : false;
+  /** URL 匹配方式，异常值回退 `Contains`。 */
+  const matchType = Object.values(MatchType).includes(record.matchType as MatchType)
+    ? (record.matchType as MatchType)
+    : MatchType.Contains;
+  /** 去除首尾空白后的 URL 匹配模式。 */
+  const pattern = typeof record.pattern === 'string' ? record.pattern.trim() : '';
+  /** 去重后的合法大写 HTTP 方法列表。 */
+  const methods = Array.isArray(record.methods)
+    ? [
+        ...new Set(
+          record.methods.filter(
+            (method): method is HttpMethod =>
+              typeof method === 'string' && VALID_LEGACY_HTTP_METHODS.has(method),
+          ),
+        ),
+      ]
+    : [];
+  /** 归一化后的作用域条件。 */
+  const scope = convertLegacyPageScope(record.scope);
+  /** 原始动作列表。 */
+  const rawActions = Array.isArray(record.actions) ? record.actions : [];
+  /** 历史动作中的脚本注入记录（若存在则迁移为 `target: 'document'`）。 */
+  const rawInsertScript = rawActions.find(
+    (item): item is Record<string, unknown> =>
+      isPlainRecord(item) && item.type === RuleActionType.InsertScript,
+  );
+
+  if (rawInsertScript) {
+    /** 历史脚本注入若显式排除了 GET，迁移后按 fail-closed 停用。 */
+    const excludesGet = methods.length > 0 && !methods.includes(HttpMethod.Get);
+    /** 注入代码类型，异常值回退 JS。 */
+    const codeType = Object.values(InsertScriptCodeType).includes(
+      rawInsertScript.codeType as InsertScriptCodeType,
+    )
+      ? (rawInsertScript.codeType as InsertScriptCodeType)
+      : InsertScriptCodeType.JavaScript;
+    /** 注入时机，异常值回退 `document_end`。 */
+    const timing = Object.values(InsertScriptTiming).includes(
+      rawInsertScript.timing as InsertScriptTiming,
+    )
+      ? (rawInsertScript.timing as InsertScriptTiming)
+      : InsertScriptTiming.DocumentEnd;
+    return {
+      id,
+      name,
+      enabled: excludesGet ? false : enabled,
+      channel: RuleExecutionChannel.PagePatch,
+      pagePatch: {
+        target: PagePatchTarget.Document,
+        condition: {
+          matchType,
+          pattern,
+          ...(scope ? { scope } : {}),
+        },
+        action: {
+          type: RuleActionType.InsertScript,
+          codeType,
+          timing,
+          code: typeof rawInsertScript.code === 'string' ? rawInsertScript.code : '',
+        },
+      },
+    };
+  }
+
+  /** 归一化后的请求体匹配条件。 */
+  const bodyMatch = convertLegacyBodyMatch(record.bodyMatch);
+  /** 转换后的请求级动作列表。 */
+  const actions: PagePatchRequestAction[] = [];
+  /** 从旧版 `mock-response.delayMs` 提取出的正延迟毫秒数。 */
+  let legacyMockDelayMs: number | undefined;
+
+  for (const rawAction of rawActions) {
+    if (!isPlainRecord(rawAction)) {
+      continue;
+    }
+    if (isLegacyModifyRequestBodyAction(rawAction)) {
+      actions.push({
+        type: RuleActionType.ModifyRequest,
+        body: convertLegacyRequestBody(rawAction),
+      });
+      continue;
+    }
+    switch (rawAction.type) {
+      case RuleActionType.MockResponse: {
+        /** 收紧后的 Mock 动作及历史附加延迟。 */
+        const converted = convertLegacyMockAction(rawAction);
+        actions.push(converted.action);
+        if (converted.legacyDelayMs !== undefined && legacyMockDelayMs === undefined) {
+          legacyMockDelayMs = converted.legacyDelayMs;
+        }
+        break;
+      }
+      case RuleActionType.Delay:
+        actions.push(convertLegacyDelayAction(rawAction));
+        break;
+      case RuleActionType.ModifyRequest:
+        actions.push(convertLegacyModifyRequestAction(rawAction));
+        break;
+      default:
+        break;
+    }
+  }
+
+  // 关键步骤：v6 移除 MockResponseAction.delayMs；将历史正延迟累加合并进同规则的 delay 动作以保持总等待时长一致。
+  if (legacyMockDelayMs !== undefined) {
+    /** 规则中已有的限速动作下标。 */
+    const delayIndex = actions.findIndex((action) => action.type === RuleActionType.Delay);
+    if (delayIndex >= 0) {
+      /** 原限速动作对应的实际网络参数（预设档位先展开再累加延迟）。 */
+      const existingSettings = getNetworkThrottleSettings(actions[delayIndex] as DelayAction);
+      actions[delayIndex] = {
+        type: RuleActionType.Delay,
+        throttlePreset: NetworkThrottlePreset.Custom,
+        latencyMs: existingSettings.latencyMs + legacyMockDelayMs,
+        downloadKbps: existingSettings.downloadKbps,
+        uploadKbps: existingSettings.uploadKbps,
+      };
+    } else {
+      actions.push({
+        type: RuleActionType.Delay,
+        throttlePreset: NetworkThrottlePreset.Custom,
+        latencyMs: legacyMockDelayMs,
+        downloadKbps: 0,
+        uploadKbps: 0,
+      });
+    }
+    warnings.push({
+      code: MigrationWarningCode.PagePatchMockDelayMigrated,
+      ruleId: id,
+      delayMs: legacyMockDelayMs,
+    });
+  }
+
+  return {
+    id,
+    name,
+    enabled,
+    channel: RuleExecutionChannel.PagePatch,
+    pagePatch: {
+      target: PagePatchTarget.Request,
+      condition: {
+        matchType,
+        pattern,
+        ...(methods.length > 0 ? { methods } : {}),
+        ...(bodyMatch ? { bodyMatch } : {}),
+        ...(scope ? { scope } : {}),
+      },
+      actions,
+    },
+  };
 }
 
 /**
@@ -545,8 +1002,8 @@ function migrateLegacyDnrRule(
 
 /**
  * 幂等迁移规则分组中的历史结构，不修改原始入参：
- * - 页面补丁规则：仅将历史 `modify-request-body` 迁移为 `modify-request`，v4 `PagePatchRule` 原样保留；
- * - 旧版平铺 DNR 规则（v2–v4）：采用**双轮扫描**（先收集全部已有业务 ID 与 v5 `dnr.id`，再从 `1000` 起
+ * - 旧版平铺页面补丁规则（v2–v5，含 `modify-request-body` 与 `mock-response.delayMs`）：收紧迁移为 v6 `pagePatch` 判别联合；
+ * - 旧版平铺 DNR 规则（v2–v4）：采用**双轮扫描**（先收集全部已有业务 ID 与 `dnr.id`，再从 `1000` 起
  *   确定性分配），确保二次调用必定返回 `migrated: false, warnings: []`。
  * @param rawGroups storage 或旧版配置中读取的规则分组列表
  * @returns 迁移后的分组列表、是否发生迁移的标记与非阻塞提醒列表
@@ -598,26 +1055,9 @@ export function migrateRuleGroups(rawGroups: readonly RuleGroup[]): RuleGroupsMi
         rules.push(...migrateLegacyDnrRule(rawRule, usedRuleIds, usedDnrIds, warnings));
         continue;
       }
-      if (isPlainRecord(rawRule) && rawRule.channel === RuleExecutionChannel.PagePatch) {
-        /** 页面补丁规则视图。 */
-        const pageRule = rawRule as unknown as PagePatchRule;
-        /** 当前页面补丁规则内是否有动作发生迁移。 */
-        let ruleChanged = false;
-        /** 迁移后的页面补丁动作列表。 */
-        const actions = pageRule.actions.map((action) => {
-          /** 单个动作的迁移结果。 */
-          const result = migrateLegacyPagePatchAction(action);
-          if (result.migrated) {
-            ruleChanged = true;
-          }
-          return result.action;
-        });
-        if (ruleChanged) {
-          groupChanged = true;
-          rules.push({ ...pageRule, actions });
-        } else {
-          rules.push(pageRule);
-        }
+      if (isLegacyPagePatchRuleRecord(rawRule)) {
+        groupChanged = true;
+        rules.push(migrateLegacyPagePatchRule(rawRule, warnings));
         continue;
       }
       rules.push(rawRule as Rule);

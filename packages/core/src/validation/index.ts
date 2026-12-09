@@ -1,5 +1,4 @@
 export {
-  actionFieldKey,
   createActionValues,
   createDefaultRequestBody,
   normalizeRuleDraft,

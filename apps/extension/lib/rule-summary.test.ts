@@ -15,7 +15,10 @@ import {
   HeaderOperation,
   HttpMethod,
   MatchType,
+  MockBodyType,
+  MockResponseDelivery,
   MockResponseMode,
+  PagePatchTarget,
   RuleActionType,
   RuleExecutionChannel,
   isDnrRule,
@@ -117,17 +120,24 @@ describe('rule-summary 通道感知摘要与搜索索引', () => {
       name: '延迟接口',
       enabled: true,
       channel: RuleExecutionChannel.PagePatch,
-      matchType: MatchType.Contains,
-      pattern: '/slow',
-      methods: [HttpMethod.Get, HttpMethod.Post],
-      actions: [
-        {
-          type: RuleActionType.MockResponse,
-          mode: MockResponseMode.Static,
-          statusCode: 200,
-          body: '{}',
+      pagePatch: {
+        target: PagePatchTarget.Request,
+        condition: {
+          matchType: MatchType.Contains,
+          pattern: '/slow',
+          methods: [HttpMethod.Get, HttpMethod.Post],
         },
-      ],
+        actions: [
+          {
+            type: RuleActionType.MockResponse,
+            mode: MockResponseMode.Static,
+            delivery: MockResponseDelivery.Buffered,
+            bodyType: MockBodyType.Json,
+            statusCode: 200,
+            body: '{}',
+          },
+        ],
+      },
     };
 
     /** 生成的摘要。 */

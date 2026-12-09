@@ -4,11 +4,13 @@ import {
   HttpMethod,
   LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE,
   MatchType,
+  PagePatchTarget,
   RequestBodyMode,
   RequestBodySourceMode,
   RuleActionType,
   RuleExecutionChannel,
   isPagePatchRule,
+  isRequestPagePatchRule,
   type RuleGroup,
 } from '@req-freedom/shared';
 import { migrateRuleGroups } from './migration';
@@ -128,17 +130,27 @@ describe('migrateRuleGroups', () => {
     expect(first.migrated).toBe(true);
     /** 迁移后的首条规则。 */
     const migratedRule = first.groups[0]?.rules[0];
-    expect(migratedRule && isPagePatchRule(migratedRule) ? migratedRule.actions : undefined).toEqual([
-      {
-        type: RuleActionType.ModifyRequest,
-        body: {
-          sourceMode: RequestBodySourceMode.Dynamic,
-          mode: RequestBodyMode.MergeJson,
-          content: '{}',
-          functionCode: 'function modify(req) { return req.json; }',
-        },
+    expect(
+      migratedRule && isPagePatchRule(migratedRule) && isRequestPagePatchRule(migratedRule)
+        ? migratedRule.pagePatch
+        : undefined,
+    ).toEqual({
+      target: PagePatchTarget.Request,
+      condition: {
+        matchType: MatchType.Contains,
+        pattern: '/api/order',
+        methods: [HttpMethod.Post],
       },
-    ]);
+      actions: [
+        {
+          type: RuleActionType.ModifyRequest,
+          body: {
+            sourceMode: RequestBodySourceMode.Dynamic,
+            functionCode: 'function modify(req) { return req.json; }',
+          },
+        },
+      ],
+    });
 
     /** 再次执行迁移应保持幂等。 */
     const second = migrateRuleGroups(first.groups);

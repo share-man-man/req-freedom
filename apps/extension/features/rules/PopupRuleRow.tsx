@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type {
   DnrRegistrationIssue,
   LoadStatus,
-  MockResponseAction,
+  ManualSseMockResponseAction,
   Rule,
   RuleHitSkipReason,
   SseDebugSession,
@@ -49,7 +49,7 @@ interface PopupRuleRowProps {
   onToggleSseExpanded: (ruleId: string) => void;
   /** 向目标手动 SSE 连接发送下一条事件的回调。 */
   onSendNextSse: (
-    action: MockResponseAction,
+    action: ManualSseMockResponseAction,
     session: SseDebugSession,
     event: SseEvent,
   ) => Promise<void>;

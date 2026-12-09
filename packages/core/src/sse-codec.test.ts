@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { MockResponseAction } from '@req-freedom/shared';
+import type { AutoSseMockResponseAction } from '@req-freedom/shared';
 import {
   MockResponseDelivery,
-  MockResponseMode,
   RuleActionType,
   SseEndBehavior,
+  SseSendMode,
 } from '@req-freedom/shared';
 import {
   formatSseEvent,
@@ -19,13 +19,13 @@ import {
  * @param overrides 需要覆盖的动作字段
  * @returns SSE Mock 动作
  */
-function sseAction(overrides: Partial<MockResponseAction> = {}): MockResponseAction {
+function sseAction(
+  overrides: Partial<AutoSseMockResponseAction> = {},
+): AutoSseMockResponseAction {
   return {
     type: RuleActionType.MockResponse,
-    mode: MockResponseMode.Static,
     delivery: MockResponseDelivery.Sse,
-    statusCode: 200,
-    body: 'fallback',
+    sseSendMode: SseSendMode.Auto,
     sseEvents: [{ data: 'hello', delayMs: 0 }],
     sseEndBehavior: SseEndBehavior.Close,
     ...overrides,
@@ -94,15 +94,10 @@ data: {"seq":3,"type":"context.window.updated"}`;
 });
 
 describe('getSseEvents / getSseEventCount', () => {
-  it('存在事件列表时直接返回；缺少显式事件列表时回退为历史 body 单条事件', () => {
+  it('直接返回 v6 SSE 动作中的事件列表与长度', () => {
     /** 含两条显式事件的动作。 */
     const explicit = sseAction({ sseEvents: [{ data: 'a' }, { data: 'b' }] });
     expect(getSseEvents(explicit)).toEqual([{ data: 'a' }, { data: 'b' }]);
     expect(getSseEventCount(explicit)).toBe(2);
-
-    /** 未配置显式事件列表的历史动作。 */
-    const fallback = sseAction({ sseEvents: undefined, body: 'legacy' });
-    expect(getSseEvents(fallback)).toEqual([{ data: 'legacy' }]);
-    expect(getSseEventCount(fallback)).toBe(1);
   });
 });

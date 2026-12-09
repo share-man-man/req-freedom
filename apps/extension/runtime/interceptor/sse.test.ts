@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { MockResponseAction } from '@req-freedom/shared';
+import type { AutoSseMockResponseAction, SseMockResponseAction } from '@req-freedom/shared';
 import {
   MockResponseDelivery,
-  MockResponseMode,
   RuleActionType,
   SseEndBehavior,
+  SseSendMode,
 } from '@req-freedom/shared';
 import {
   createManualMockEventSource,
@@ -18,13 +18,13 @@ import {
  * @param overrides 需要覆盖的动作字段
  * @returns SSE Mock 动作
  */
-function sseAction(overrides: Partial<MockResponseAction> = {}): MockResponseAction {
+function sseAction(
+  overrides: Partial<Omit<AutoSseMockResponseAction, 'type' | 'mode' | 'delivery' | 'sseSendMode'>> = {},
+): SseMockResponseAction {
   return {
     type: RuleActionType.MockResponse,
-    mode: MockResponseMode.Static,
     delivery: MockResponseDelivery.Sse,
-    statusCode: 200,
-    body: '',
+    sseSendMode: SseSendMode.Auto,
     sseEvents: [{ data: 'hello', delayMs: 0 }],
     sseEndBehavior: SseEndBehavior.Close,
     ...overrides,

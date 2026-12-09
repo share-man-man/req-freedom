@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { MockResponseAction } from '@req-freedom/shared';
+import type { DynamicMockResponseAction } from '@req-freedom/shared';
 import {
   MockBodyType,
   MockResponseDelivery,
   MockResponseMode,
   RuleActionType,
+  SseEndBehavior,
+  SseSendMode,
 } from '@req-freedom/shared';
 import {
   buildMockResponseHeaders,
@@ -56,18 +58,20 @@ describe('dynamic-runtime 上下文与函数执行', () => {
     const res = createDynamicResponseContext('https://api.example.com/u?id=9', 200, 'OK', {}, '{"orig":1}');
 
     /** 异步返回对象的动态 Mock 动作。 */
-    const asyncAction: MockResponseAction = {
+    const asyncAction: DynamicMockResponseAction = {
       type: RuleActionType.MockResponse,
       mode: MockResponseMode.Dynamic,
+      delivery: MockResponseDelivery.Buffered,
       statusCode: 200,
-      body: '',
       functionCode: 'async function mock(req) { return { id: req.query.id }; }',
     };
     await expect(executeDynamicMock(asyncAction, req)).resolves.toBe('{"id":"9"}');
 
     /** 基于真实响应且未返回值时保留原响应体。 */
-    const noopPassthrough: MockResponseAction = {
-      ...asyncAction,
+    const noopPassthrough: DynamicMockResponseAction = {
+      type: RuleActionType.MockResponse,
+      mode: MockResponseMode.Dynamic,
+      delivery: MockResponseDelivery.Buffered,
       passthrough: true,
       functionCode: 'function mock() {}',
     };
@@ -76,7 +80,7 @@ describe('dynamic-runtime 上下文与函数执行', () => {
     /** 执行抛错时：基于真实响应回退原响应体，短路 Mock 返回结构化错误对象。 */
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     /** 会抛异常的动态 Mock 动作。 */
-    const brokenAction: MockResponseAction = {
+    const brokenAction: DynamicMockResponseAction = {
       ...asyncAction,
       functionCode: 'function mock() { throw new Error("boom"); }',
     };
@@ -118,6 +122,7 @@ describe('dynamic-runtime 响应头构造与解析', () => {
     const bufferedHeaders = buildMockResponseHeaders({
       type: RuleActionType.MockResponse,
       mode: MockResponseMode.Static,
+      delivery: MockResponseDelivery.Buffered,
       bodyType: MockBodyType.Json,
       statusCode: 200,
       body: '{}',
@@ -135,10 +140,10 @@ describe('dynamic-runtime 响应头构造与解析', () => {
     /** SSE 动作固定 Content-Type 并补齐 Cache-Control: no-cache。 */
     const sseHeaders = buildMockResponseHeaders({
       type: RuleActionType.MockResponse,
-      mode: MockResponseMode.Static,
       delivery: MockResponseDelivery.Sse,
-      statusCode: 200,
-      body: '',
+      sseSendMode: SseSendMode.Auto,
+      sseEndBehavior: SseEndBehavior.Close,
+      sseEvents: [{ data: 'ping' }],
       responseHeaders: { 'Content-Type': 'text/plain', 'X-Stream': '1' },
     });
     expect(sseHeaders).toEqual({

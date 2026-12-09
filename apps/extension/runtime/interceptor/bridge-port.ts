@@ -1,6 +1,7 @@
 import type {
   PagePatchRule,
   PagePortMessage,
+  RequestPagePatchRule,
   RuleHit,
   RuleHitSkipReason,
   SseDebugCommandResult,
@@ -38,8 +39,8 @@ interface InterceptorBridgeHandlers {
 export interface InterceptorBridgePort {
   /** 读取当前页面缓存的规则与开关状态。 */
   getState: () => InterceptorRuleState;
-  /** 按 URL + 方法初筛命中的页面补丁候选规则。 */
-  resolveCandidateRules: (url: string, method: string) => PagePatchRule[];
+  /** 按 URL + 方法初筛命中的请求级页面补丁候选规则。 */
+  resolveCandidateRules: (url: string, method: string) => RequestPagePatchRule[];
   /** 向桥接脚本上报实际执行或跳过的命中记录。 */
   reportRuleHits: (hits: RuleHit[]) => void;
   /** 上报 Mock 动作的命中记录；传入跳过原因时改写为 skipped。 */
@@ -147,7 +148,7 @@ export function createInterceptorBridgePort(): InterceptorBridgePort {
    * @param method 请求方法
    * @returns 命中 URL + 方法的页面补丁规则列表
    */
-  const resolveCandidateRules = (url: string, method: string): PagePatchRule[] => {
+  const resolveCandidateRules = (url: string, method: string): RequestPagePatchRule[] => {
     if (!state.enabled) {
       return [];
     }
