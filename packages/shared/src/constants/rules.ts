@@ -10,26 +10,8 @@ import {
 } from '../enums/rule';
 import type { DynamicVariableMeta, NetworkThrottleSettings } from '../types/rule';
 
-/** 匹配全部 URL 使用的通配模式，两条执行通道均匹配所有 URL。 */
+/** 匹配全部 URL 使用的通配模式（页面补丁通道使用；DNR 省略 `urlFilter` 与 `regexFilter`）。 */
 export const ALL_URLS_PATTERN = '*';
-
-/** declarativeNetRequest 动态规则 ID 起始偏移，避免与其他来源的规则 ID 冲突。 */
-export const DNR_RULE_ID_OFFSET = 1000;
-
-/** DNR 网络层通道支持的全部动作类型。 */
-export const DNR_ACTION_TYPES = [
-  RuleActionType.Block,
-  RuleActionType.Redirect,
-  RuleActionType.InjectParams,
-  RuleActionType.ModifyHeaders,
-] as const;
-
-/** 不能在单条 DNR 规则中同时生效的互斥路由动作类型。 */
-export const EXCLUSIVE_DNR_ACTION_TYPES = [
-  RuleActionType.Block,
-  RuleActionType.Redirect,
-  RuleActionType.InjectParams,
-] as const;
 
 /** 页面内补丁通道中可叠加组合的请求/响应动作类型（按请求生命周期排序）。 */
 export const PAGE_PATCH_ACTION_TYPES = [

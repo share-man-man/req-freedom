@@ -41,8 +41,5 @@ export const MAX_METHOD_LENGTH = 16;
 /** 命中日志镜像写回 storage.session 的防抖窗口（毫秒）。 */
 export const RULE_HIT_MIRROR_DEBOUNCE_MS = 1000;
 
-/** 标签事件风暴触发 DNR session 规则重算的防抖窗口（毫秒）。 */
-export const DNR_SESSION_RESYNC_DEBOUNCE_MS = 100;
-
 /** 运行时控制台日志统一前缀。 */
 export const LOG_PREFIX = '[req-freedom]';

@@ -23,3 +23,19 @@ export enum RuleHitSkipReason {
   /** 同步 XHR 要求 send 返回时响应已就绪，容不下页面补丁的异步处理 */
   SyncXhr = 'sync-xhr',
 }
+
+/** DNR 规则在预检或浏览器注册阶段失败的结构化错误分类码。 */
+export enum DnrRegistrationIssueCode {
+  /** 同规则集（dynamic 或 session）内存在重复的 `dnr.id`。 */
+  DuplicateRuleId = 'duplicate-rule-id',
+  /** 规则使用了当前 Chrome 版本尚不支持的高版本字段（如 `responseHeaders` / `topDomains`）。 */
+  UnsupportedChromeVersion = 'unsupported-chrome-version',
+  /** 超出浏览器 dynamic / unsafe dynamic / session / regex 规则数量配额。 */
+  QuotaExceeded = 'quota-exceeded',
+  /** RE2 正则语法错误或超出正则内存上限。 */
+  InvalidRegex = 'invalid-regex',
+  /** 整个 dynamic 或 session 规则集同步请求异常失败。 */
+  RuleSetSyncFailed = 'ruleset-sync-failed',
+  /** 浏览器返回的其他规则注册拒绝错误。 */
+  RegistrationRejected = 'registration-rejected',
+}

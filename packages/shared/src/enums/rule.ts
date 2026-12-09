@@ -6,12 +6,8 @@ export enum RuleExecutionChannel {
   PagePatch = 'page-patch',
 }
 
-/** 通道内可组合的动作类型；仅用于统一规则模型与执行分发。 */
+/** 页面补丁通道内可组合的动作类型（DNR 通道使用原生 `DnrRuleActionType`）。 */
 export enum RuleActionType {
-  Block = 'block',
-  Redirect = 'redirect',
-  InjectParams = 'inject-params',
-  ModifyHeaders = 'modify-headers',
   MockResponse = 'mock-response',
   Delay = 'delay',
   InsertScript = 'insert-script',
@@ -19,12 +15,10 @@ export enum RuleActionType {
 }
 
 /**
- * 规则作用域类型
+ * 页面补丁规则作用域类型
  *
- * 在 URL / 方法 / 请求体之外，把规则的生效范围进一步限定到具体的浏览器上下文。
- * 官方场景是安全考量：避免把 Authorization 等敏感 Header 误发到不想发的站点。
- * 两条通道均生效——页面补丁按内容脚本自身的 tab/窗口/分组过滤，
- * DNR 侧把作用域解析成一组 tabId 后以 session 规则的 tabIds 条件承载。
+ * 在 URL / 方法 / 请求体之外，把页面补丁规则的生效范围进一步限定到具体的浏览器上下文
+ * （DNR 通道改用原生 `condition.tabIds` / `condition.excludedTabIds`）。
  */
 export enum RuleScopeType {
   /** 全部标签页（默认，不限制生效范围） */
@@ -173,12 +167,11 @@ export enum BodyMatchType {
 }
 
 /**
- * 内置动态变量名
+ * 内置动态变量名（仅页面补丁通道支持）
  *
- * 规则的取值字段（重定向 URL、注入参数值、Header 值、Mock 响应体 / 响应头、静态改请求体内容）里可用
- * `{{name}}` 占位符引用；带参数的变量写作 `{{name(arg1,arg2)}}`。解析时机取决于通道：
- * 页面补丁通道逐请求解析（真·动态，每个请求可得到不同值），DNR 通道在规则同步时解析一次
- * （声明式规则无法逐请求求值）。
+ * 页面补丁规则的取值字段（Mock 响应体 / 响应头、静态改请求体内容、页面请求头值）里可用
+ * `{{name}}` 占位符引用；带参数的变量写作 `{{name(arg1,arg2)}}`，逐请求动态求值。
+ * DNR 规则保持纯原生声明式配置，不再在同步期解析动态变量。
  */
 export enum DynamicVariableName {
   /** 随机 UUID v4 */
@@ -197,15 +190,7 @@ export enum DynamicVariableName {
   RandomString = 'randomString',
 }
 
-/** Header 改写的作用目标。 */
-export enum HeaderTarget {
-  /** 请求头 */
-  Request = 'request',
-  /** 响应头 */
-  Response = 'response',
-}
-
-/** Header 改写操作。 */
+/** Header 改写操作（与 Chrome DNR `HeaderOperation` 字符串值一致，双通道共用）。 */
 export enum HeaderOperation {
   /** 设置（覆盖） */
   Set = 'set',

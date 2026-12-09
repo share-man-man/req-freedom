@@ -34,10 +34,10 @@ export const RULE_HIGHLIGHT_QUERY_PARAM = 'highlightRuleId';
 export const STORAGE_KEY_PENDING_RULE_HIGHLIGHT = 'req-freedom:pending-rule-highlight';
 
 /** 导入 / 导出文件当前使用的配置 schema 版本。 */
-export const CONFIG_EXPORT_SCHEMA_VERSION = 4;
+export const CONFIG_EXPORT_SCHEMA_VERSION = 5;
 
 /** 当前版本可以导入的配置 schema 版本。 */
-export const SUPPORTED_CONFIG_EXPORT_SCHEMA_VERSIONS = [2, 3, 4] as const;
+export const SUPPORTED_CONFIG_EXPORT_SCHEMA_VERSIONS = [2, 3, 4, 5] as const;
 
 /** 旧版本规则中「改请求体」动作的类型标识，用于兼容迁移到 ModifyRequest。 */
 export const LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE = 'modify-request-body';

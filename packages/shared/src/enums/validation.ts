@@ -76,6 +76,118 @@ export enum RuleValidationCode {
   RequestBodyContentRequired = 'requestBodyContentRequired',
   /** 动态请求体改写函数代码为空。 */
   RequestBodyFunctionRequired = 'requestBodyFunctionRequired',
+  /** DNR 规则数字 ID 不是 `1..2147483647` 范围内的整数。 */
+  DnrRuleIdInvalid = 'dnrRuleIdInvalid',
+  /** DNR 规则数字 ID 与其他规则重复。 */
+  DnrRuleIdDuplicate = 'dnrRuleIdDuplicate',
+  /** DNR 规则优先级不是 `1..2147483647` 范围内的整数。 */
+  DnrPriorityInvalid = 'dnrPriorityInvalid',
+  /** DNR 动作类型不在 Chrome 原生 6 种枚举内。 */
+  DnrActionTypeInvalid = 'dnrActionTypeInvalid',
+  /** DNR 动作携带了不属于当前动作类型的多余字段。 */
+  DnrActionUnexpectedFields = 'dnrActionUnexpectedFields',
+  /** DNR `redirect` 未精确四选一（`url` / `extensionPath` / `regexSubstitution` / `transform`）。 */
+  DnrRedirectModeConflict = 'dnrRedirectModeConflict',
+  /** DNR `redirect.url` 不是允许的绝对 URL（仅支持 `http:` / `https:` / `chrome-extension:`）。 */
+  DnrRedirectUrlInvalid = 'dnrRedirectUrlInvalid',
+  /** DNR `redirect.extensionPath` 必须以 `/` 开头且不含空白或控制字符。 */
+  DnrRedirectExtensionPathInvalid = 'dnrRedirectExtensionPathInvalid',
+  /** DNR `redirect.regexSubstitution` 为空。 */
+  DnrRegexSubstitutionRequired = 'dnrRegexSubstitutionRequired',
+  /** DNR `redirect.regexSubstitution` 必须配合 `condition.regexFilter` 使用。 */
+  DnrRegexSubstitutionRequiresFilter = 'dnrRegexSubstitutionRequiresFilter',
+  /** DNR `redirect.transform` 至少需配置 1 个已定义子字段。 */
+  DnrTransformEmpty = 'dnrTransformEmpty',
+  /** DNR `transform.scheme` 不在 `http` / `https` / `chrome-extension` / `ftp` 内。 */
+  DnrTransformSchemeInvalid = 'dnrTransformSchemeInvalid',
+  /** DNR `transform.host` 为空或不是合法 ASCII / punycode / IP 主机名。 */
+  DnrTransformHostInvalid = 'dnrTransformHostInvalid',
+  /** DNR `transform.port` 必须为 `""`（清空）或 `1–65535` 纯数字。 */
+  DnrTransformPortInvalid = 'dnrTransformPortInvalid',
+  /** DNR `transform.fragment` 非空时必须以 `#` 开头。 */
+  DnrTransformFragmentInvalid = 'dnrTransformFragmentInvalid',
+  /** DNR `transform.query` 非空时必须以 `?` 开头。 */
+  DnrTransformQueryInvalid = 'dnrTransformQueryInvalid',
+  /** DNR `transform.query` 与 `transform.queryTransform` 互斥。 */
+  DnrTransformQueryConflict = 'dnrTransformQueryConflict',
+  /** DNR `queryTransform` 至少需配置 `removeParams` 或 `addOrReplaceParams`。 */
+  DnrQueryTransformEmpty = 'dnrQueryTransformEmpty',
+  /** DNR `queryTransform` 中存在空参数名。 */
+  DnrQueryParamKeyRequired = 'dnrQueryParamKeyRequired',
+  /** DNR `action.requestHeaders` 或 `action.responseHeaders` 指定了空数组 `[]`。 */
+  DnrHeaderArrayEmpty = 'dnrHeaderArrayEmpty',
+  /** DNR Header `remove` 操作禁止携带 `value`。 */
+  DnrHeaderRemoveValueForbidden = 'dnrHeaderRemoveValueForbidden',
+  /** DNR Header `set` / `append` 操作必须提供字符串 `value`。 */
+  DnrHeaderValueRequired = 'dnrHeaderValueRequired',
+  /** DNR `allowAllRequests` 必须指定非空 `resourceTypes` 且仅允许 `main_frame` / `sub_frame`，禁止 `excludedResourceTypes`。 */
+  DnrAllowAllRequestsResourceTypesInvalid = 'dnrAllowAllRequestsResourceTypesInvalid',
+  /** DNR `condition.urlFilter` 与 `condition.regexFilter` 互斥。 */
+  DnrUrlFilterConflict = 'dnrUrlFilterConflict',
+  /** DNR `condition.urlFilter` 或 `condition.regexFilter` 不可为空字符串 `""`。 */
+  DnrUrlFilterEmpty = 'dnrUrlFilterEmpty',
+  /** DNR `condition.urlFilter` 禁止以 `||*` 开头。 */
+  DnrUrlFilterInvalidPrefix = 'dnrUrlFilterInvalidPrefix',
+  /** DNR `condition.isUrlFilterCaseSensitive` 必须为布尔值。 */
+  DnrCaseSensitiveInvalid = 'dnrCaseSensitiveInvalid',
+  /** DNR 正向域名列表不可为空数组 `[]`。 */
+  DnrDomainArrayEmpty = 'dnrDomainArrayEmpty',
+  /** DNR 域名格式不合法（需为纯 ASCII / punycode，禁首尾 `.`、`..`、协议、端口、路径、通配符）。 */
+  DnrDomainInvalid = 'dnrDomainInvalid',
+  /** 禁止混用旧域名对 `{domains, excludedDomains}` 与新域名对 `{initiatorDomains, excludedInitiatorDomains}`。 */
+  DnrDomainsConflict = 'dnrDomainsConflict',
+  /** DNR `condition.domainType` 不在 `firstParty` / `thirdParty` 内。 */
+  DnrDomainTypeInvalid = 'dnrDomainTypeInvalid',
+  /** DNR `condition.resourceTypes` 与 `condition.excludedResourceTypes` 互斥。 */
+  DnrResourceTypesConflict = 'dnrResourceTypesConflict',
+  /** DNR `condition.resourceTypes` 不可为空数组 `[]`。 */
+  DnrResourceTypesEmpty = 'dnrResourceTypesEmpty',
+  /** DNR 资源类型不在 Chrome 原生 15 种枚举内。 */
+  DnrResourceTypeInvalid = 'dnrResourceTypeInvalid',
+  /** DNR `condition.requestMethods` 与 `condition.excludedRequestMethods` 互斥。 */
+  DnrRequestMethodsConflict = 'dnrRequestMethodsConflict',
+  /** DNR `condition.requestMethods` 不可为空数组 `[]`。 */
+  DnrRequestMethodsEmpty = 'dnrRequestMethodsEmpty',
+  /** DNR 请求方法不在 Chrome 原生 9 种枚举内。 */
+  DnrRequestMethodInvalid = 'dnrRequestMethodInvalid',
+  /** DNR `condition.tabIds` 不可为空数组 `[]`。 */
+  DnrTabIdsEmpty = 'dnrTabIdsEmpty',
+  /** DNR `tabId` 必须为 `>= -1` 的安全整数（`-1` 表示非标签页请求）。 */
+  DnrTabIdInvalid = 'dnrTabIdInvalid',
+  /** DNR `condition.responseHeaders` 不可为空数组 `[]`。 */
+  DnrResponseHeadersEmpty = 'dnrResponseHeadersEmpty',
+  /** DNR `HeaderInfo.values` 不可为空数组 `[]`。 */
+  DnrResponseHeaderValuesEmpty = 'dnrResponseHeaderValuesEmpty',
+}
+
+/** DNR 规则的非阻塞校验警告码。 */
+export enum DnrRuleWarningCode {
+  /** 配置了响应头条件且动作包含 `requestHeaders`（响应头阶段请求头已发送）。 */
+  ResponseHeadersWithRequestHeaders = 'dnrResponseHeadersWithRequestHeaders',
+  /** 同步检测到前瞻/后瞻断言，Chrome RE2 引擎不支持（保留非阻塞以便由 `isRegexSupported` 与注册期隔离处理）。 */
+  RegexLookaroundUnsupported = 'dnrRegexLookaroundUnsupported',
+  /** 跨 dynamic 与 session 规则集存在相同 `dnr.id`（Chrome 允许，但增删 `tabIds` 时会撞号）。 */
+  CrossTargetDuplicateId = 'dnrCrossTargetDuplicateId',
+}
+
+/** 规则存储迁移或旧版配置导入时产生的非阻塞提醒码。 */
+export enum MigrationWarningCode {
+  /** 旧版单条多动作 DNR 规则已确定性拆分为多条 1:1 `DnrRule`。 */
+  DnrMultiActionSplit = 'dnrMultiActionSplit',
+  /** 旧版 DNR 规则使用了 `window` / `tab-group` 作用域，已按 fail-closed 自动停用。 */
+  DnrScopeWindowOrGroupDisabled = 'dnrScopeWindowOrGroupDisabled',
+  /** 旧版 DNR 规则异常携带了 `bodyMatch`（运行时本就忽略），迁移时已剥离。 */
+  DnrBodyMatchStripped = 'dnrBodyMatchStripped',
+  /** 旧版 DNR `wildcard` 规则迁移为未锚定的 `urlFilter`（子串匹配语义）。 */
+  DnrWildcardSubstringSemantics = 'dnrWildcardSubstringSemantics',
+  /** 旧版 DNR 匹配模式以 `||*` 开头，Chrome DNR 拒绝该前缀。 */
+  DnrUrlFilterInvalidPrefix = 'dnrUrlFilterInvalidPrefix',
+  /** 旧版 DNR 匹配模式包含非 ASCII 字符，Chrome DNR 会拒绝注册。 */
+  DnrPatternNonAscii = 'dnrPatternNonAscii',
+  /** 旧版 DNR 字符串字段包含 `{{...}}` 动态变量占位符，v5 起不再在同步期求值而按字面量保留。 */
+  DnrDynamicVariablesRemoved = 'dnrDynamicVariablesRemoved',
+  /** v5 配置中的已废弃 `domains` / `excludedDomains` 已自动迁移至 `initiatorDomains` / `excludedInitiatorDomains`。 */
+  DnrDeprecatedDomainsMigrated = 'dnrDeprecatedDomainsMigrated',
 }
 
 /** 配置文件导入解析错误码，与扩展端 `configTransfer.*` 文案键一一对应。 */
@@ -158,6 +270,12 @@ export enum ConfigExportErrorCode {
   InvalidHeaderTargetOrOperation = 'invalidHeaderTargetOrOperation',
   /** 规则未通过统一语义校验（复用 `RuleValidationCode` 错误文案）。 */
   RuleSemanticInvalid = 'ruleSemanticInvalid',
+  /** v5 DNR 规则缺少合法的 `dnr` 结构或字段类型不匹配。 */
+  InvalidDnrRuleStructure = 'invalidDnrRuleStructure',
+  /** v5 DNR 规则不允许携带旧版混合字段（`matchType`/`pattern`/`methods`/`actions`/`bodyMatch`/`scope`）。 */
+  LegacyDnrFieldsNotAllowed = 'legacyDnrFieldsNotAllowed',
+  /** 同规则集（dynamic 或 session）内存在重复的 `dnr.id`。 */
+  DuplicateDnrRuleId = 'duplicateDnrRuleId',
 }
 
 /** 配置导入错误中用于定位字段的标签键，与扩展端 `configTransfer.label.*` 一一对应。 */
@@ -210,4 +328,18 @@ export enum ConfigExportLabelKey {
   HeaderName = 'headerName',
   /** 请求体改写配置对象。 */
   RequestBody = 'requestBody',
+  /** v5 DNR 原生规则配置对象。 */
+  DnrRule = 'dnrRule',
+  /** v5 DNR 动作对象。 */
+  DnrAction = 'dnrAction',
+  /** v5 DNR 条件对象。 */
+  DnrCondition = 'dnrCondition',
+  /** v5 DNR 重定向对象。 */
+  DnrRedirect = 'dnrRedirect',
+  /** v5 DNR URL 变换对象。 */
+  DnrTransform = 'dnrTransform',
+  /** v5 DNR 查询参数变换对象。 */
+  DnrQueryTransform = 'dnrQueryTransform',
+  /** v5 DNR 响应头条件对象。 */
+  DnrResponseHeaderCondition = 'dnrResponseHeaderCondition',
 }

@@ -41,7 +41,7 @@ export const DEFAULT_MOCK_CONTENT_TYPE = MOCK_BODY_TYPE_CONTENT_TYPES[MockBodyTy
  * declarativeNetRequest 允许对「请求头」执行 append 操作的白名单（全部小写）。
  *
  * Chrome 规定：只有这些天然可多值的请求头才能用 append 追加，
- * 其余自定义头（如 X-AA）用 append 会被静默忽略，必须改用 set。
+ * 其余自定义头（如 X-AA）在 Chromium 校验阶段会被直接拒绝注册，必须改用 set。
  * 参考：https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest#type-HeaderInfo
  */
 export const APPENDABLE_REQUEST_HEADERS: readonly string[] = [

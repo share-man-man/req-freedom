@@ -1,12 +1,17 @@
-import type { RuleActionType } from '../enums/rule';
-import type { RuleHitOutcome, RuleHitSkipReason } from '../enums/hit';
+import type { DnrRuleActionType, DnrRuleTarget } from '../enums/dnr';
+import type {
+  DnrRegistrationIssueCode,
+  RuleHitOutcome,
+  RuleHitSkipReason,
+} from '../enums/hit';
+import type { RuleHitAction } from './rule';
 
 /** 命中记录的公共字段。 */
 interface BaseRuleHit {
   /** 业务规则 ID。 */
   ruleId: string;
-  /** 命中的动作类型。 */
-  action: RuleActionType;
+  /** 命中的动作类型（DNR 原生动作或页面补丁动作）。 */
+  action: RuleHitAction;
   /** 触发命中的请求 URL。 */
   url: string;
   /** 触发命中的请求方法。 */
@@ -83,10 +88,16 @@ export interface RuleHighlightRequest {
  * 规则明明没生效、界面却显示它命中了，会把排查引向错误方向。
  */
 export interface DnrRegistrationIssue {
-  /** 注册失败的动作类型；一条规则的多个动作各自独立注册，可能只有部分失败。 */
-  actions: RuleActionType[];
-  /** 浏览器返回的原始错误信息，用于定位具体哪里不合法。 */
+  /** 注册失败的 DNR 原生动作类型（1 条 `DnrRule` 严格对应 1 个动作）。 */
+  action: DnrRuleActionType;
+  /** 浏览器返回的原始错误信息或预检失败说明，用于定位具体哪里不合法。 */
   message: string;
+  /** 可选的结构化错误分类码，便于 UI 按类型展示提示与版本说明。 */
+  code?: DnrRegistrationIssueCode;
+  /** 发生失败的 DNR 数字规则 ID。 */
+  dnrId?: number;
+  /** 目标 DNR 规则集（`dynamic` / `session`）。 */
+  target?: DnrRuleTarget;
 }
 
 /** 按业务规则 ID 索引的 DNR 注册失败记录。 */

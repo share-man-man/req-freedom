@@ -17,7 +17,7 @@ import type {
   RUNTIME_MSG_SSE_SESSION_CHANGED,
 } from '../constants/messages';
 import type { RuleHit } from './hit';
-import type { Rule, ScopeContext } from './rule';
+import type { PagePatchRule, ScopeContext } from './rule';
 import type {
   SseDebugCommandResult,
   SseDebugSendNextCommand,
@@ -88,8 +88,8 @@ export type PagePortMessage =
       type: typeof PAGE_PORT_MSG_RULES;
       /** 全局规则总开关。 */
       enabled: boolean;
-      /** 作用域已过滤的生效规则列表。 */
-      rules: Rule[];
+      /** 作用域已过滤的生效页面补丁规则列表（不包含 DNR 规则）。 */
+      rules: PagePatchRule[];
     }
   | {
       /** MAIN world 向 bridge 上报页面补丁命中。 */

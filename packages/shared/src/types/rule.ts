@@ -1,8 +1,8 @@
+import type { DnrRuleActionType } from '../enums/dnr';
 import type {
   BodyMatchType,
   DynamicVariableName,
   HeaderOperation,
-  HeaderTarget,
   HttpMethod,
   InsertScriptCodeType,
   InsertScriptTiming,
@@ -19,6 +19,8 @@ import type {
   SseEndBehavior,
   SseSendMode,
 } from '../enums/rule';
+import type { MigrationWarningCode } from '../enums/validation';
+import type { DnrNativeRule } from './dnr';
 
 /**
  * 单个内置动态变量的展示元数据，供编辑器列出与插入占位符。
@@ -45,58 +47,14 @@ export interface NetworkThrottleSettings {
   uploadKbps: number;
 }
 
-/** 所有规则的公共字段。 */
-interface BaseRule {
-  /** 规则唯一 ID */
+/** 所有规则的公共业务元信息（不包含任何通道专属匹配或动作字段）。 */
+export interface BaseRule {
+  /** 业务规则唯一 ID（UUID 字符串，跨分组唯一；与 DNR 数字 ID 解耦）。 */
   id: string;
-  /** 规则名称（展示用） */
+  /** 规则名称（展示用）。 */
   name: string;
-  /** 是否启用 */
+  /** 是否启用。 */
   enabled: boolean;
-  /** URL 匹配方式 */
-  matchType: MatchType;
-  /** URL 匹配模式（子串 / 完整 URL / 通配符 / 正则，取决于 matchType） */
-  pattern: string;
-}
-
-interface BlockAction {
-  /** 动作类型。 */
-  type: RuleActionType.Block;
-}
-
-interface RedirectAction {
-  /** 动作类型。 */
-  type: RuleActionType.Redirect;
-  /** 重定向目标地址；正则匹配时支持 \1 形式的捕获组引用 */
-  redirectUrl: string;
-}
-
-/** 参数注入规则：向 URL 查询串中添加/覆盖参数。 */
-interface InjectParamsAction {
-  /** 动作类型。 */
-  type: RuleActionType.InjectParams;
-  /** 要注入的查询参数键值对 */
-  params: Record<string, string>;
-}
-
-/** 单条 Header 修改项。 */
-export interface HeaderModification {
-  /** 作用于请求头还是响应头 */
-  target: HeaderTarget;
-  /** 操作类型 */
-  operation: HeaderOperation;
-  /** Header 名称 */
-  header: string;
-  /** Header 值（Remove 操作时可省略） */
-  value?: string;
-}
-
-/** Header 改写规则。 */
-interface ModifyHeadersAction {
-  /** 动作类型。 */
-  type: RuleActionType.ModifyHeaders;
-  /** 修改项列表 */
-  headers: HeaderModification[];
 }
 
 /** SSE Mock 中按顺序发送的一条事件。 */
@@ -221,16 +179,22 @@ export interface ModifyRequestAction {
   body?: RequestBodyModification;
 }
 
-/** 规则内可组合的具体动作。 */
-export type RuleAction =
-  | BlockAction
-  | RedirectAction
-  | InjectParamsAction
-  | ModifyHeadersAction
+/** 页面补丁通道支持的动作类型联合（100% 保持 v4 语义）。 */
+export type PagePatchActionType =
+  | RuleActionType.MockResponse
+  | RuleActionType.Delay
+  | RuleActionType.InsertScript
+  | RuleActionType.ModifyRequest;
+
+/** 页面补丁规则内可组合的具体动作。 */
+export type PagePatchAction =
   | MockResponseAction
   | DelayAction
   | InsertScriptAction
   | ModifyRequestAction;
+
+/** 命中日志统一记录的动作类型联合（6 种 DNR 原生动作 + 4 种页面补丁动作）。 */
+export type RuleHitAction = DnrRuleActionType | PagePatchActionType;
 
 /**
  * 请求体匹配条件
@@ -287,23 +251,97 @@ export interface ScopeContext {
   groupId?: number;
 }
 
-/**
- * 统一规则模型。
- *
- * 一条规则只有一个执行通道；相同 URL / 方法匹配条件下可组合多个该通道支持的动作。
- */
-export interface Rule extends BaseRule {
-  /** 规则的执行通道。 */
-  channel: RuleExecutionChannel;
+/** 网络层（Chrome declarativeNetRequest）规则：1 规则严格对应 1 条原生 DNR 规则。 */
+export interface DnrRule extends BaseRule {
+  /** 执行通道判别字段。 */
+  channel: RuleExecutionChannel.Dnr;
+  /** 与 `chrome.declarativeNetRequest.Rule` 1:1 对应的纯数据配置。 */
+  dnr: DnrNativeRule;
+}
+
+/** 页面补丁（MAIN world）规则；持久化字段与 v4 完全一致，零改动兼容。 */
+export interface PagePatchRule extends BaseRule {
+  /** 执行通道判别字段。 */
+  channel: RuleExecutionChannel.PagePatch;
+  /** URL 匹配方式。 */
+  matchType: MatchType;
+  /** URL 匹配模式（子串 / 完整 URL / 通配符 / 正则，取决于 `matchType`）。 */
+  pattern: string;
   /** 允许命中的 HTTP 方法；空数组表示全部方法。 */
   methods: HttpMethod[];
-  /** 可选的请求体匹配条件；缺省表示不按请求体收敛。仅页面补丁通道生效。 */
+  /** 可选的请求体匹配条件；缺省表示不按请求体收敛。 */
   bodyMatch?: BodyMatcher;
-  /** 可选的作用域条件；缺省或 AllTabs 表示不限制生效范围。两条通道均生效。 */
+  /** 可选的作用域条件；缺省或 `AllTabs` 表示不限制生效范围。 */
   scope?: RuleScope;
-  /** 命中后依次执行的动作。 */
-  actions: RuleAction[];
+  /** 命中后依次执行的页面补丁动作。 */
+  actions: PagePatchAction[];
 }
+
+/** 统一规则判别联合。 */
+export type Rule = DnrRule | PagePatchRule;
+
+/** 存储迁移或旧版配置导入过程中产生的结构化非阻塞提醒。 */
+export type MigrationWarning =
+  | {
+      /** 旧版多动作 DNR 规则已拆分为多条相邻 `DnrRule`。 */
+      code: MigrationWarningCode.DnrMultiActionSplit;
+      /** 原规则业务 ID。 */
+      sourceRuleId: string;
+      /** 拆分后生成的全部规则业务 ID（含保留原 ID 的首条）。 */
+      generatedRuleIds: string[];
+    }
+  | {
+      /** 旧版 `window` / `tab-group` 作用域 DNR 规则已 fail-closed 停用。 */
+      code: MigrationWarningCode.DnrScopeWindowOrGroupDisabled;
+      /** 规则业务 ID。 */
+      ruleId: string;
+      /** 原作用域类型。 */
+      scopeType: RuleScopeType.Window | RuleScopeType.TabGroup;
+    }
+  | {
+      /** 旧版 DNR 规则异常携带的 `bodyMatch` 已被剥离。 */
+      code: MigrationWarningCode.DnrBodyMatchStripped;
+      /** 规则业务 ID。 */
+      ruleId: string;
+    }
+  | {
+      /** 旧版 DNR `wildcard` 规则迁移为未锚定的 `urlFilter` 子串语义。 */
+      code: MigrationWarningCode.DnrWildcardSubstringSemantics;
+      /** 规则业务 ID。 */
+      ruleId: string;
+      /** 原始匹配模式。 */
+      pattern: string;
+    }
+  | {
+      /** 旧版 DNR 规则匹配模式以 `||*` 开头，Chrome DNR 拒绝该前缀。 */
+      code: MigrationWarningCode.DnrUrlFilterInvalidPrefix;
+      /** 规则业务 ID。 */
+      ruleId: string;
+      /** 原始匹配模式。 */
+      pattern: string;
+    }
+  | {
+      /** 旧版 DNR 规则匹配模式包含非 ASCII 字符。 */
+      code: MigrationWarningCode.DnrPatternNonAscii;
+      /** 规则业务 ID。 */
+      ruleId: string;
+      /** 原始匹配模式。 */
+      pattern: string;
+    }
+  | {
+      /** 旧版 DNR 字符串字段包含 `{{...}}` 动态变量占位符，已按字面量保留。 */
+      code: MigrationWarningCode.DnrDynamicVariablesRemoved;
+      /** 规则业务 ID。 */
+      ruleId: string;
+      /** 命中动态变量占位符的字段路径列表。 */
+      fields: string[];
+    }
+  | {
+      /** v5 配置中的 `domains` / `excludedDomains` 已自动迁移至新字段。 */
+      code: MigrationWarningCode.DnrDeprecatedDomainsMigrated;
+      /** 规则业务 ID。 */
+      ruleId: string;
+    };
 
 /**
  * 规则分组：一组规则的收纳容器，可整组启停
