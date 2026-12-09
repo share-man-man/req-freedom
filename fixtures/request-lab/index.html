@@ -43,7 +43,7 @@
             <p class="eyebrow">NETWORK LAYER · DNR</p>
             <h2>网络层</h2>
             <p class="group-hint">作用于全部请求（含页面导航、静态资源），但读不到请求体。</p>
-            <p class="group-note">拦截 / 重定向 / 参数注入三选一，Header 改写可叠加。</p>
+            <p class="group-note">严格 1:1 对应 Chrome DNR 原生规则：1 条规则对应 1 个动作（同时改写参数与 Header 请拆分为 2 条规则）。</p>
           </div>
           <div class="grid">
             <article class="card" data-test="asset-block">
@@ -66,7 +66,8 @@
               <code>/api/redirect-source.json → http://127.0.0.1:4317/api/redirect-target.json</code>
               <details>
                 <summary>重定向规则示例</summary>
-                <pre>匹配：contains /api/redirect-source.json
+                <pre>urlFilter：/api/redirect-source.json
+动作：redirect（redirect.url）
 目标：http://127.0.0.1:4317/api/redirect-target.json
 （须填含协议的绝对地址，端口以当前页面为准）</pre>
               </details>
@@ -82,8 +83,9 @@
               <code>/api/params.json?from=lab</code>
               <details>
                 <summary>参数规则示例</summary>
-                <pre>匹配：contains /api/params.json
-注入：debug=1，environment=local</pre>
+                <pre>urlFilter：/api/params.json
+动作：redirect（transform.queryTransform）
+addOrReplaceParams：debug=1，environment=local</pre>
               </details>
               <button class="button" data-action="params" type="button">测试参数注入</button>
             </article>
@@ -97,8 +99,10 @@
               <code>/api/headers.json</code>
               <details>
                 <summary>Header 规则示例</summary>
-                <pre>请求头 set：X-Req-Freedom = enabled
-响应头 set：X-Response-Patched = true</pre>
+                <pre>urlFilter：/api/headers.json
+动作：modifyHeaders
+requestHeaders set：X-Req-Freedom = enabled
+responseHeaders set：X-Response-Patched = true</pre>
               </details>
               <button class="button" data-action="headers" type="button">测试 Header</button>
             </article>
@@ -129,11 +133,9 @@ lab_session  HttpOnly   JS 一律读不到，只能在
               <code id="cors-base">另一端口的跨域服务</code>
               <details>
                 <summary>解除 CORS 规则示例</summary>
-                <pre>匹配：contains /api/cross-origin/blocked
-类型：Header 改写
-作用于：响应头
-操作：设置
-Access-Control-Allow-Origin = *
+                <pre>urlFilter：/api/cross-origin/blocked
+动作：modifyHeaders
+responseHeaders set：Access-Control-Allow-Origin = *
 
 注意：CORS 由浏览器在网络层裁决，
 页面补丁通道看不到被拦下的响应，
@@ -188,7 +190,7 @@ popup：该规则显示黄色禁止图标，悬停说明「同步 XHR 容不下�
               <code>/api/registration-probe.json</code>
               <details>
                 <summary>预期表现</summary>
-                <pre>规则：regex /api/registration-probe(?=\.json) + 拦截
+                <pre>规则：regexFilter /api/registration-probe(?=\.json) + block
 请求：正常返回 200（规则没生效）
 popup：该规则右侧显示红色警告图标，且不计入命中
 管理页：被拒绝的动作标签变红，悬停可见浏览器原始报错

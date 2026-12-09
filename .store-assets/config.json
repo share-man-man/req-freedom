@@ -30,7 +30,7 @@
       "path": "/options.html?clickIn=Allow%20CORS%20on%20staging%20API%3A%3AEdit&ready=%5Brole%3D%22dialog%22%5D",
       "width": 1280,
       "height": 800,
-      "note": "规则编辑器 · 网络层通道：Header 改写与动态变量"
+      "note": "规则编辑器 · 网络层通道：Header 改写（DNR 原生配置）"
     },
     {
       "file": "04-request-log.png",

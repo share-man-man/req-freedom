@@ -1,115 +1,181 @@
 {
-  "schemaVersion": 4,
-  "exportedAt": "2026-08-19T00:00:00.000Z",
+  "schemaVersion": 5,
+  "exportedAt": "2026-12-08T00:00:00.000Z",
   "enabled": true,
   "groups": [
     {
       "id": "grp-dnr",
       "name": "01 DNR 网络规则",
       "enabled": true,
-      "updatedAt": "2026-07-25T00:00:00.000Z",
+      "updatedAt": "2026-12-08T00:00:00.000Z",
       "rules": [
         {
           "id": "rule-block-tracker",
           "name": "拦截 tracker.svg 资源",
           "enabled": true,
           "channel": "dnr",
-          "methods": ["GET"],
-          "matchType": "contains",
-          "pattern": "/assets/tracker.svg",
-          "actions": [{ "type": "block" }]
+          "dnr": {
+            "id": 1000,
+            "action": { "type": "block" },
+            "condition": {
+              "urlFilter": "/assets/tracker.svg",
+              "requestMethods": ["get"]
+            }
+          }
         },
         {
           "id": "rule-redirect-source",
           "name": "GET redirect-source → redirect-target",
           "enabled": true,
           "channel": "dnr",
-          "methods": ["GET"],
-          "matchType": "contains",
-          "pattern": "/api/redirect-source.json",
-          "actions": [{ "type": "redirect", "redirectUrl": "http://127.0.0.1:4317/api/redirect-target.json" }]
+          "dnr": {
+            "id": 1001,
+            "action": {
+              "type": "redirect",
+              "redirect": { "url": "http://127.0.0.1:4317/api/redirect-target.json" }
+            },
+            "condition": {
+              "urlFilter": "/api/redirect-source.json",
+              "requestMethods": ["get"]
+            }
+          }
         },
         {
           "id": "rule-inject-params",
           "name": "GET /api/params 注入查询参数",
           "enabled": true,
           "channel": "dnr",
-          "methods": ["GET"],
-          "matchType": "contains",
-          "pattern": "/api/params.json",
-          "actions": [
-            { "type": "inject-params", "params": { "debug": "1", "environment": "local" } },
-            {
-              "type": "modify-headers",
-              "headers": [{ "target": "request", "operation": "set", "header": "X-Req-Freedom", "value": "enabled" }]
+          "dnr": {
+            "id": 1002,
+            "action": {
+              "type": "redirect",
+              "redirect": {
+                "transform": {
+                  "queryTransform": {
+                    "addOrReplaceParams": [
+                      { "key": "debug", "value": "1" },
+                      { "key": "environment", "value": "local" }
+                    ]
+                  }
+                }
+              }
+            },
+            "condition": {
+              "urlFilter": "/api/params.json",
+              "requestMethods": ["get"]
             }
-          ]
+          }
+        },
+        {
+          "id": "rule-inject-params__modify-headers",
+          "name": "GET /api/params 附加请求头",
+          "enabled": true,
+          "channel": "dnr",
+          "dnr": {
+            "id": 1003,
+            "action": {
+              "type": "modifyHeaders",
+              "requestHeaders": [
+                { "header": "X-Req-Freedom", "operation": "set", "value": "enabled" }
+              ]
+            },
+            "condition": {
+              "urlFilter": "/api/params.json",
+              "requestMethods": ["get"]
+            }
+          }
         },
         {
           "id": "rule-modify-headers",
           "name": "GET /api/headers 改写请求和响应 Header",
           "enabled": true,
           "channel": "dnr",
-          "methods": ["GET"],
-          "matchType": "contains",
-          "pattern": "/api/headers.json",
-          "actions": [{
-            "type": "modify-headers",
-            "headers": [
-              { "target": "request", "operation": "set", "header": "X-Req-Freedom", "value": "enabled" },
-              { "target": "request", "operation": "remove", "header": "X-Remove-Me" },
-              { "target": "response", "operation": "set", "header": "X-Response-Patched", "value": "true" }
-            ]
-          }]
+          "dnr": {
+            "id": 1004,
+            "action": {
+              "type": "modifyHeaders",
+              "requestHeaders": [
+                { "header": "X-Req-Freedom", "operation": "set", "value": "enabled" },
+                { "header": "X-Remove-Me", "operation": "remove" }
+              ],
+              "responseHeaders": [
+                { "header": "X-Response-Patched", "operation": "set", "value": "true" }
+              ]
+            },
+            "condition": {
+              "urlFilter": "/api/headers.json",
+              "requestMethods": ["get"]
+            }
+          }
         },
         {
           "id": "rule-modify-cookies",
           "name": "GET /api/cookies 双向追加 Cookie",
           "enabled": true,
           "channel": "dnr",
-          "methods": ["GET"],
-          "matchType": "contains",
-          "pattern": "/api/cookies",
-          "actions": [{
-            "type": "modify-headers",
-            "headers": [
-              { "target": "request", "operation": "append", "header": "Cookie", "value": "req_freedom_request=enabled" },
-              { "target": "response", "operation": "append", "header": "Set-Cookie", "value": "req_freedom_response=enabled; Path=/" }
-            ]
-          }]
+          "dnr": {
+            "id": 1005,
+            "action": {
+              "type": "modifyHeaders",
+              "requestHeaders": [
+                { "header": "Cookie", "operation": "append", "value": "req_freedom_request=enabled" }
+              ],
+              "responseHeaders": [
+                { "header": "Set-Cookie", "operation": "append", "value": "req_freedom_response=enabled; Path=/" }
+              ]
+            },
+            "condition": {
+              "urlFilter": "/api/cookies",
+              "requestMethods": ["get"]
+            }
+          }
         },
         {
           "id": "rule-enable-cors",
           "name": "为被拦跨域端点补充 CORS 响应头",
           "enabled": true,
           "channel": "dnr",
-          "methods": ["GET"],
-          "matchType": "contains",
-          "pattern": "/api/cross-origin/blocked",
-          "actions": [{
-            "type": "modify-headers",
-            "headers": [{ "target": "response", "operation": "set", "header": "Access-Control-Allow-Origin", "value": "*" }]
-          }]
+          "dnr": {
+            "id": 1006,
+            "action": {
+              "type": "modifyHeaders",
+              "responseHeaders": [
+                { "header": "Access-Control-Allow-Origin", "operation": "set", "value": "*" }
+              ]
+            },
+            "condition": {
+              "urlFilter": "/api/cross-origin/blocked",
+              "requestMethods": ["get"]
+            }
+          }
         },
         {
           "id": "rule-block-delete",
           "name": "DELETE /api/methods 直接拦截",
           "enabled": true,
           "channel": "dnr",
-          "methods": ["DELETE"],
-          "matchType": "contains",
-          "pattern": "/api/methods",
-          "actions": [{ "type": "block" }]
+          "dnr": {
+            "id": 1007,
+            "action": { "type": "block" },
+            "condition": {
+              "urlFilter": "/api/methods",
+              "requestMethods": ["delete"]
+            }
+          }
         },
         {
           "id": "rule-invalid-regex",
           "name": "非法正则（浏览器会拒绝注册）",
           "enabled": true,
           "channel": "dnr",
-          "methods": ["GET"],
-          "matchType": "regex",
-          "pattern": "/api/registration-probe(?=\\.json)",
-          "actions": [{ "type": "block" }]
+          "dnr": {
+            "id": 1008,
+            "action": { "type": "block" },
+            "condition": {
+              "regexFilter": "/api/registration-probe(?=\\.json)",
+              "requestMethods": ["get"]
+            }
+          }
         }
       ]
     },

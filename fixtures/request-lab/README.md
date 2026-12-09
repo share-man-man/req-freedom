@@ -38,7 +38,7 @@ mise exec -- pnpm dev:lab
 
 ## 示例配置
 
-导入同目录的 `req-freedom-config.json` 后，所有可交互卡片均有一条已启用的对应规则：DNR 覆盖资源拦截、重定向、参数、Header、Cookie、CORS 与 DELETE 方法；页面补丁覆盖 Fetch / XHR Mock、SSE 手动单步、状态码 Mock、上下行限速、改请求体与 GraphQL；页面脚本区会在刷新后显示注入结果。
+导入同目录的 `req-freedom-config.json`（`schemaVersion: 5`）后，所有可交互卡片均有一条或多条已启用的对应规则：DNR 严格按「1 条规则 1 个原生动作」组织，覆盖资源拦截、重定向、URL 查询参数变换（`redirect.transform.queryTransform`）与附加请求头（拆分为独立规则）、Header、Cookie、CORS 与 DELETE 方法；页面补丁覆盖 Fetch / XHR Mock、SSE 手动单步、状态码 Mock、上下行限速、改请求体与 GraphQL；页面脚本区会在刷新后显示注入结果。
 
 SSE 卡片使用 `/api/manual-sse` 作为纯 Mock 地址。Fetch 流与 EventSource 各有独立的启动、停止按钮和“接收时间”；同时建立两路连接后，在扩展 popup 展开命中规则，可以分别对每个连接点击“下一条”。卡片会追加一条包含客户端、事件类型、ID 和 data 的记录，并独立刷新对应客户端的接收时间。示例规则发完三条事件后保持连接，便于继续观察中间状态并显式测试“停止”；该卡片刻意不加入“运行全部请求”，避免批量流程等待长连接结束。
 
