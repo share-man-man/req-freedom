@@ -1,0 +1,344 @@
+{
+  "schemaVersion": 5,
+  "exportedAt": "2026-12-08T08:00:00.000Z",
+  "enabled": true,
+  "groups": [
+    {
+      "id": "group-network",
+      "name": "网络层规则（DNR）",
+      "enabled": true,
+      "updatedAt": "2026-12-08T08:00:00.000Z",
+      "rules": [
+        {
+          "id": "rule-block-tracker",
+          "name": "阻止第三方统计请求",
+          "enabled": true,
+          "channel": "dnr",
+          "dnr": {
+            "id": 1000,
+            "priority": 1,
+            "action": { "type": "block" },
+            "condition": {
+              "urlFilter": "||analytics.example.com^",
+              "excludedRequestDomains": ["allow.analytics.example.com"],
+              "domainType": "thirdParty",
+              "resourceTypes": ["script", "image", "ping", "xmlhttprequest"]
+            }
+          }
+        },
+        {
+          "id": "rule-redirect-url",
+          "name": "精确地址重定向",
+          "enabled": true,
+          "channel": "dnr",
+          "dnr": {
+            "id": 1001,
+            "priority": 2,
+            "action": {
+              "type": "redirect",
+              "redirect": { "url": "https://sandbox.example.com/api/v2/health" }
+            },
+            "condition": {
+              "urlFilter": "|https://api.example.com/v1/health|",
+              "isUrlFilterCaseSensitive": true,
+              "requestMethods": ["get"]
+            }
+          }
+        },
+        {
+          "id": "rule-redirect-assets",
+          "name": "正则映射本地资源",
+          "enabled": true,
+          "channel": "dnr",
+          "dnr": {
+            "id": 1002,
+            "priority": 2,
+            "action": {
+              "type": "redirect",
+              "redirect": { "regexSubstitution": "http://localhost:5173/\\1" }
+            },
+            "condition": {
+              "regexFilter": "^https://cdn\\.example\\.com/(.*)$",
+              "initiatorDomains": ["app.example.com"],
+              "excludedInitiatorDomains": ["legacy.app.example.com"],
+              "requestMethods": ["get"]
+            }
+          }
+        },
+        {
+          "id": "rule-redirect-transform",
+          "name": "URL 分段变换与查询参数增改删",
+          "enabled": false,
+          "channel": "dnr",
+          "dnr": {
+            "id": 1003,
+            "action": {
+              "type": "redirect",
+              "redirect": {
+                "transform": {
+                  "scheme": "https",
+                  "host": "staging.example.com",
+                  "port": "",
+                  "path": "/v2/orders",
+                  "fragment": "",
+                  "queryTransform": {
+                    "removeParams": ["utm_source"],
+                    "addOrReplaceParams": [
+                      { "key": "debug", "value": "1" },
+                      { "key": "env", "value": "gray", "replaceOnly": true }
+                    ]
+                  }
+                }
+              }
+            },
+            "condition": {
+              "requestDomains": ["api.example.com"],
+              "excludedRequestMethods": ["delete", "options"]
+            }
+          }
+        },
+        {
+          "id": "rule-redirect-clear-query",
+          "name": "清空静态资源查询串",
+          "enabled": false,
+          "channel": "dnr",
+          "dnr": {
+            "id": 1004,
+            "action": {
+              "type": "redirect",
+              "redirect": {
+                "transform": {
+                  "query": ""
+                }
+              }
+            },
+            "condition": {
+              "urlFilter": "https://static.example.com/assets/",
+              "isUrlFilterCaseSensitive": false
+            }
+          }
+        },
+        {
+          "id": "rule-modify-headers",
+          "name": "改写请求头与响应头",
+          "enabled": true,
+          "channel": "dnr",
+          "dnr": {
+            "id": 1005,
+            "action": {
+              "type": "modifyHeaders",
+              "requestHeaders": [
+                { "header": "X-Env", "operation": "set", "value": "staging" },
+                { "header": "Cookie", "operation": "append", "value": "debug=1" },
+                { "header": "X-Legacy-Token", "operation": "remove" }
+              ],
+              "responseHeaders": [
+                { "header": "Access-Control-Allow-Origin", "operation": "set", "value": "*" },
+                { "header": "Set-Cookie", "operation": "append", "value": "preview=1; Path=/" }
+              ]
+            },
+            "condition": {
+              "urlFilter": "https://api.example.com/",
+              "requestMethods": ["get", "post"]
+            }
+          }
+        },
+        {
+          "id": "rule-response-header-condition",
+          "name": "按响应头条件禁用 JSON 缓存（Chrome 128+）",
+          "enabled": false,
+          "channel": "dnr",
+          "dnr": {
+            "id": 1006,
+            "action": {
+              "type": "modifyHeaders",
+              "responseHeaders": [
+                { "header": "cache-control", "operation": "set", "value": "no-store" }
+              ]
+            },
+            "condition": {
+              "requestDomains": ["api.example.com"],
+              "responseHeaders": [
+                {
+                  "header": "content-type",
+                  "values": ["application/json*"],
+                  "excludedValues": ["*charset=latin1*"]
+                },
+                {
+                  "header": "x-empty-flag",
+                  "values": [""]
+                }
+              ],
+              "excludedResponseHeaders": [
+                { "header": "x-bypass-cache" }
+              ]
+            }
+          }
+        },
+        {
+          "id": "rule-upgrade-scheme",
+          "name": "全资源强制升级 HTTPS（含主文档）",
+          "enabled": false,
+          "channel": "dnr",
+          "dnr": {
+            "id": 1007,
+            "action": { "type": "upgradeScheme" },
+            "condition": {
+              "urlFilter": "|http://",
+              "excludedResourceTypes": []
+            }
+          }
+        },
+        {
+          "id": "rule-allow-health",
+          "name": "高优先级放行健康检查（topDomains 需 Chrome 145+）",
+          "enabled": false,
+          "channel": "dnr",
+          "dnr": {
+            "id": 1008,
+            "priority": 10,
+            "action": { "type": "allow" },
+            "condition": {
+              "urlFilter": "https://analytics.example.com/health",
+              "topDomains": ["admin.example.com"],
+              "excludedTopDomains": ["public.admin.example.com"]
+            }
+          }
+        },
+        {
+          "id": "rule-allow-all-requests",
+          "name": "放行受信任文档子树下的全部请求",
+          "enabled": false,
+          "channel": "dnr",
+          "dnr": {
+            "id": 1009,
+            "priority": 20,
+            "action": { "type": "allowAllRequests" },
+            "condition": {
+              "urlFilter": "||trusted.example.com^",
+              "resourceTypes": ["main_frame", "sub_frame"]
+            }
+          }
+        },
+        {
+          "id": "rule-session-tab-headers",
+          "name": "仅对指定标签页与非标签页请求附加调试头（session 规则）",
+          "enabled": false,
+          "channel": "dnr",
+          "dnr": {
+            "id": 1010,
+            "action": {
+              "type": "modifyHeaders",
+              "requestHeaders": [
+                { "header": "X-Tab-Debug", "operation": "set", "value": "1" }
+              ]
+            },
+            "condition": {
+              "requestDomains": ["api.example.com"],
+              "tabIds": [101, -1],
+              "excludedTabIds": [102]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "group-page-patch",
+      "name": "页面补丁规则",
+      "enabled": true,
+      "updatedAt": "2026-12-08T08:00:00.000Z",
+      "rules": [
+        {
+          "id": "rule-mock-orders",
+          "name": "Mock GraphQL 订单",
+          "enabled": true,
+          "channel": "page-patch",
+          "methods": ["POST"],
+          "matchType": "equals",
+          "pattern": "https://api.example.com/graphql",
+          "bodyMatch": { "type": "graphql-operation", "value": "GetOrders" },
+          "actions": [
+            {
+              "type": "mock-response",
+              "mode": "static",
+              "statusCode": 200,
+              "bodyType": "json",
+              "body": "{\"data\":{\"orders\":[]}}",
+              "responseHeaders": { "x-mock-source": "req-freedom" }
+            },
+            {
+              "type": "delay",
+              "throttlePreset": "custom",
+              "latencyMs": 300,
+              "downloadKbps": 0,
+              "uploadKbps": 0
+            }
+          ]
+        },
+        {
+          "id": "rule-rewrite-request",
+          "name": "改写提交请求头与请求体",
+          "enabled": true,
+          "channel": "page-patch",
+          "methods": ["POST", "PUT", "PATCH"],
+          "matchType": "contains",
+          "pattern": "/v1/orders",
+          "actions": [
+            {
+              "type": "modify-request",
+              "headers": [
+                { "operation": "set", "header": "X-Debug-Trace", "value": "{{uuid}}" }
+              ],
+              "body": {
+                "sourceMode": "static",
+                "mode": "merge-json",
+                "content": "{\"source\":\"local-debug\"}"
+              }
+            }
+          ]
+        },
+        {
+          "id": "rule-insert-debug-style",
+          "name": "注入调试样式",
+          "enabled": false,
+          "channel": "page-patch",
+          "methods": ["GET"],
+          "matchType": "wildcard",
+          "pattern": "https://app.example.com/*",
+          "actions": [
+            {
+              "type": "insert-script",
+              "codeType": "css",
+              "timing": "document_end",
+              "code": "body::before { content: 'DEBUG'; position: fixed; z-index: 999999; }"
+            }
+          ]
+        },
+        {
+          "id": "rule-sse-progress",
+          "name": "手动 Mock SSE 进度",
+          "enabled": false,
+          "channel": "page-patch",
+          "methods": ["GET"],
+          "matchType": "equals",
+          "pattern": "https://api.example.com/v1/progress",
+          "actions": [
+            {
+              "type": "mock-response",
+              "mode": "static",
+              "delivery": "sse",
+              "statusCode": 200,
+              "body": "",
+              "sseSendMode": "manual",
+              "sseEvents": [
+                { "event": "progress", "data": "{\"percent\":50}", "id": "1" },
+                { "event": "progress", "data": "{\"percent\":100}", "id": "2" }
+              ],
+              "sseEndBehavior": "close"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

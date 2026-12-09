@@ -14,13 +14,13 @@
 | --- | --- | --- | --- |
 | 解除 CORS 跨域限制 | 跨域 CORS | DNR | 为响应补上 `Access-Control-Allow-Origin: *`、`Access-Control-Allow-Methods`、`Access-Control-Allow-Headers: *` |
 | 禁用缓存 | 缓存控制 | DNR | 为请求与响应补上不缓存的 `Cache-Control` / `Pragma` |
-| 强制 HTTPS | 协议与重定向 | DNR | 按正则把 `http://` 请求重定向到同地址的 `https://` |
+| 强制 HTTPS | 协议与重定向 | DNR | 使用原生 `upgradeScheme` 与 `excludedResourceTypes: []`，把全部 `http://` 请求（含主文档）升级为 `https://` |
 | 移动端 UA · iPhone | User-Agent | DNR | 把 `User-Agent` 改成 iOS Safari |
 | 移动端 UA · Android | User-Agent | DNR | 把 `User-Agent` 改成 Android Chrome |
 
 ## 说明
 
-- 模板本质是 [Header 改写](./modify-headers.md) 与 [重定向](./redirect.md) 的语法糖，全部走 DNR 通道，对全部请求（含页面导航、静态资源）生效。
+- 模板直接实例化为 v5 原生 DNR 规则（[Header 改写](./modify-headers.md) `modifyHeaders` 或[协议升级](./redirect.md) `upgradeScheme`），并自动分配唯一 `dnr.id`；其中「强制 HTTPS」显式携带 `excludedResourceTypes: []` 以覆盖全部 15 种资源类型（含主文档 `main_frame`），其余模板可在编辑器中按需调整 `resourceTypes` / `excludedResourceTypes`。
 - **解除 CORS**：DNR 拿不到请求的 `Origin`，无法回显，因此用通配 `*`；与 `*` 搭配的凭据模式（`Access-Control-Allow-Credentials`）会被浏览器拒绝，模板未设置该头，覆盖最常见的无凭据跨域场景。
 - 涉及具体接口 / 站点的模板（解除 CORS、禁用缓存、UA 切换）默认填示例域名占位，**请改成自己的目标地址**再保存，避免一键就对全站生效造成误伤。
 - **强制 HTTPS** 按协议前缀命中，天然适合全量匹配，默认命中全部 `http://` 请求。

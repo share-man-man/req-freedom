@@ -4,7 +4,9 @@
 
 > **状态：已实施**（分支 `refactor/rule-hit`）。第五节的阶段划分保留作为实施记录；第一至四、七节的设计与取舍仍然是现行实现的依据。
 >
-> 实施中发现的一处既有问题见 [Wildcard 匹配语义不一致](#附录--wildcard-匹配语义不一致)。
+> 实施中发现的一处既有问题见 [Wildcard 匹配语义不一致](#附录--wildcard-匹配语义不一致)（**已由后续 v5 DNR 通道分离重构解决**）。
+>
+> **v5 演进补充**：规则协议升级至 `schemaVersion: 5` 后，`DnrRule` 与 `PagePatchRule` 彻底解耦。DNR 命中观测器不再复用 `core.findMatchedRules`，而是切换为原生语义的 `core.matchDnrCondition`（并在存在已注册响应头条件规则时按需挂接 `webRequest.onHeadersReceived`）；`RuleHit.action` 同步扩展为 `RuleHitAction`（6 个 DNR 原生 camelCase 动作 + 4 个页面补丁动作，共 10 个枚举值）；命中日志仍按 `tabId >= 0` 归档，非标签页请求（`tabId = -1`）暂不写入日志。下文正文保留为原始重构设计记录。
 
 ---
 
@@ -392,6 +394,8 @@ chrome.webRequest.onBeforeRequest.addListener(
 即 **DNR 实际拦截的范围比规则作者预期的更宽**。重构前这只影响拦截行为本身；重构后统计也用 `core.matchUrl` 判定，于是这类请求会被拦截却不计入命中——**少报，但不会错误归因到其他规则**。
 
 修正它意味着改变规则的实际拦截行为（例如把 Wildcard 编译成 `|` 锚定的 urlFilter），属于规则语义变更，超出本次重构范围，故只在测试中钉住现状。**建议单独立项处理。**
+
+> **后续状态（v5 已解决）**：v5 重构将 DNR 规则切换为 1:1 原生 `urlFilter` / `regexFilter`，DNR 命中观测改用 `core.matchDnrCondition` 按 Chrome 原生子串与锚定语义（`|`、`||`、`^`、`*`）判定，不再与页面补丁的首尾锚定 `MatchType.Wildcard` 混用。旧版 DNR `wildcard` 规则迁移时会显式给出 `dnrWildcardSubstringSemantics` 提醒。
 
 ## 附录 · 调研依据
 

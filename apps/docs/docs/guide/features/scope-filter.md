@@ -1,57 +1,43 @@
-# 作用域过滤（标签页 / 窗口 / 标签组）
+# 作用域过滤与标签页限定
 
-在 URL、请求方法、请求体之外，把规则的**生效范围**进一步限定到具体的浏览器上下文：只在指定的标签页、窗口或标签组里生效。
+在 URL、请求方法之外，把规则的生效范围进一步收敛到指定浏览器上下文，避免把调试用的 `Authorization` / `Cookie` 或 Mock 误应用到其他标签页。
 
-这不只是便利性，更是**安全考量**：像 `Authorization`、`Cookie` 这类敏感 Header 改写，若对全部标签页生效，很容易把 token 误发到不该发的站点。限定作用域后，规则只在你选定的范围内生效。
+v5 起，两条通道各自采用原生匹配的限定机制，不再共用同一个 `scope` 字段：
 
-## 作用域类型
+| 通道 | 配置字段 | 支持粒度 | 底层机制 |
+| --- | --- | --- | --- |
+| **页面补丁（`page-patch`）** | `scope` | `all-tabs` / `tab` / `window` / `tab-group` | 桥接脚本按自身 `tabId` / `windowId` / `groupId` 实时过滤 |
+| **网络层（`dnr`）** | `dnr.condition.tabIds` / `excludedTabIds` | 标签页 ID（含 `-1` 非标签页请求） | 自动注册到 `session` 规则集（`updateSessionRules`） |
+
+## 页面补丁：`scope`（标签页 / 窗口 / 标签组）
 
 | 类型 | 说明 |
 | --- | --- |
-| `all-tabs` | 全部标签页（默认，不限制） |
-| `tab` | 仅指定的标签页 |
-| `window` | 仅指定窗口下的标签页 |
-| `tab-group` | 仅指定标签组下的标签页 |
+| `all-tabs` | 全部标签页（默认，不限制；规则不携带 `scope` 字段） |
+| `tab` | 仅指定的标签页（可多选） |
+| `window` | 仅指定窗口下的标签页（可多选） |
+| `tab-group` | 仅指定标签组下的标签页（可多选） |
 
-`tab` / `window` / `tab-group` 均可多选。作用域为「全部标签页」时等价于不限制（规则不携带 `scope` 字段）。
+规则编辑器「对哪些请求生效」下的**高级（选填）**面板会**实时列出当前打开的**标签页 / 窗口 / 标签组供勾选。已关闭的目标会标注「已关闭」；目标失效后规则不再命中（fail-closed）。
 
-## 怎么选择
+- `scope.type`：`all-tabs` / `tab` / `window` / `tab-group`
+- `scope.targets`：`{ id, label }[]`（`id` 为浏览器会话级数字 ID，`label` 仅用于展示）
 
-规则编辑器「对哪些请求生效」下的**高级（选填）**面板里有「作用域」一栏，会**实时列出当前打开的**标签页 / 窗口 / 标签组供勾选。因为管理页是独立整页、没有「当前标签」的概念，所以采用列表勾选而非「锁定到当前标签」。
+内容脚本向后台获取自身标签上下文后调用 `matchScope` 过滤，只向页面 MAIN world 推送命中的规则；标签移入 / 移出分组或跨窗口移动时后台主动同步新上下文。
 
-> 标签页 / 窗口 / 标签组的 ID 都是**会话级**的：浏览器重启后会失效。已选但已关闭的对象会在列表里标注「已关闭」，方便识别与清理。对安全用途而言这是 fail-closed 的——目标失效后规则不再命中，不会把敏感请求误发出去。
+## 网络层（DNR）：`tabIds` / `excludedTabIds`
 
-## 两条通道如何生效
+Chrome `declarativeNetRequest` 原生不支持 `window` 与 `tab-group`，仅在 **session 规则**中支持 `tabIds` 与 `excludedTabIds`：
 
-作用域对两条执行通道都生效，但底层机制不同：
-
-```text
-                          规则带作用域 scope
-                                 │
-                ┌────────────────┴─────────────────┐
-                ▼                                   ▼
-         页面补丁通道                             DNR 通道
-   桥接脚本按自身标签的               后台把作用域解析成一组 tabId，
-   tabId / windowId / groupId       用 session 规则的 tabIds 条件承载，
-   过滤，只把命中的规则下发给页面      随标签 / 窗口 / 分组事件动态重算；
-                                     不限定作用域的规则仍走 dynamic 规则
-```
-
-- **页面补丁通道**：内容脚本拿不到自己的 `tabId`，先向后台请求自身标签上下文，再用 `matchScope` 过滤掉不在作用域内的规则，只把命中的规则推送给页面拦截脚本。标签被移入 / 移出分组、跨窗口移动后，后台会主动下发新的上下文，过滤保持实时。
-- **DNR 通道**：`declarativeNetRequest` 只有 **session 规则**支持 `tabIds` 条件（且没有 window / group 条件），因此窗口 / 标签组作用域会先解析成它当前包含的标签页集合。不限定作用域的规则仍走可跨浏览器重启保留的 **dynamic 规则**；限定作用域的规则改走 **session 规则**，并在标签的创建 / 关闭 / 移动 / 归组事件后重新计算 `tabIds`。作用域当前没有任何匹配标签时，规则不注册（fail-closed）。
-
-## 规则字段
-
-作用域是规则的可选条件（`scope`），与 URL、方法、请求体条件并列：
-
-| 字段 | 说明 |
-| --- | --- |
-| `scope.type` | 作用域类型：`all-tabs` / `tab` / `window` / `tab-group` |
-| `scope.targets` | 目标对象列表；每项 `{ id, label }`，`id` 为浏览器运行时数字 ID，`label` 仅用于展示 |
-
-导入 / 导出配置时 `scope` 会被完整保留与校验；由于目标 ID 是会话级的，导入到其他设备 / 会话后可能需要重新选择目标对象。
+- 在 DNR 规则编辑器中，可直接勾选当前打开的标签页、手动输入数字 ID，或勾选 **`-1`（非标签页请求，如 Service Worker / 后台请求，对应 `chrome.tabs.TAB_ID_NONE`）**。
+- 只要 `tabIds` 已定义或 `excludedTabIds` 非空，同步器会自动把该规则写入 **`updateSessionRules`**；未配置标签页条件的规则仍写入可跨浏览器重启保留的 **`updateDynamicRules`**。
+- `tabIds` 与 `excludedTabIds` 允许同时存在，`excludedTabIds` 优先级更高；正向 `tabIds` 不可为空数组 `[]`。
+- **会话生命周期与重启注意**：
+  - `tabId` 属于浏览器会话，重启后所有 session 规则会被 Chrome 清空，重新同步时旧 `tabId` 可能已关闭或被复用到其他新标签页。
+  - 特别地，**仅配置 `excludedTabIds`**（排除某标签）在重启后旧 ID 失效时可能表现为对新标签生效（fail-open），敏感规则建议优先使用正向 `tabIds` 或域名条件收紧范围。
+  - **旧版迁移**：导入 v2 / v3 / v4 配置时，DNR 的 `tab` 作用域会自动迁移为 `condition.tabIds`；`window` / `tab-group` 作用域会按 **fail-closed 自动停用**（`enabled: false`）并给出 `dnrScopeWindowOrGroupDisabled` 提醒。
 
 ## 浏览器兼容性
 
-- 标签组作用域依赖 `chrome.tabGroups`（`tabGroups` 权限），Chromium 系可用；Firefox 无该 API，标签组选项会为空，标签页 / 窗口作用域不受影响。
-- DNR session 规则的 `tabIds` 条件为 Chromium 系完整支持。
+- 标签组作用域依赖 `chrome.tabGroups`（`tabGroups` 权限），Chromium 系可用；Firefox 无该 API 时标签组选项为空。
+- DNR session 规则的 `tabIds` / `excludedTabIds` 由 Chromium 系完整支持。

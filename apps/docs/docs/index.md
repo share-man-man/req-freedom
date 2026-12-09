@@ -4,7 +4,7 @@ pageType: home
 hero:
   name: ReqFreedom
   text: 浏览器请求调试插件
-  tagline: 请求拦截、重定向、参数注入、Header 改写、返回值 Mock、延迟模拟、脚本注入、改请求体，一站式全链路能力
+  tagline: 网络层（DNR 原生 1:1）与页面补丁双通道协同：拦截、重定向与 URL 变换、放行、协议升级、Header 改写、返回值 Mock、限速、请求改写与脚本注入
   actions:
     - theme: brand
       text: 快速开始
@@ -17,11 +17,11 @@ features:
   - title: 请求拦截
     details: 按 URL 匹配规则直接阻断请求，快速验证降级与兜底逻辑。
     icon: 🚫
-  - title: 重定向
-    details: 把线上接口重定向到本地或测试环境，支持正则捕获组替换。
+  - title: 重定向与 URL 变换
+    details: 把线上接口重定向到本地或测试环境，支持正则捕获组替换、协议升级与 URL 各分段变换。
     icon: 🔀
-  - title: 参数注入
-    details: 向命中请求的 URL 自动追加或覆盖查询参数。
+  - title: 参数注入（QueryTransform）
+    details: 通过 DNR 原生 URLTransform 向命中请求的 URL 自动追加、覆盖或删除查询参数。
     icon: 💉
   - title: Header 改写
     details: 对请求头 / 响应头进行设置、追加、移除，轻松处理鉴权与 CORS 调试。

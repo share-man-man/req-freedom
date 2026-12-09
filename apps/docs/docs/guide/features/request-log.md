@@ -29,7 +29,7 @@ popup 只回答「**哪些**规则在本页生效过」，请求日志回答「*
 | 筛选项 | 说明 |
 | --- | --- |
 | 关键词 | 同时匹配请求 URL、请求方法与规则名称，大小写不敏感 |
-| 动作 | 只看某一类动作（拦截 / 重定向 / Mock / 限速…）的记录 |
+| 动作 | 只看某一类动作的记录（DNR：`block` / `redirect` / `allow` / `upgradeScheme` / `modifyHeaders` / `allowAllRequests`；页面补丁：`mock-response` / `delay` / `insert-script` / `modify-request`） |
 | 执行结果 | 只看「已生效」或「未应用」的记录 |
 
 ### 记录列
@@ -58,4 +58,5 @@ popup 只回答「**哪些**规则在本页生效过」，请求日志回答「*
 
 - 日志保存在后台的内存里（并镜像到 `storage.session`），随浏览器会话有效，**不会持久化到磁盘**。
 - iframe 内部的请求只有 DNR 通道的规则会记录；页面补丁通道只作用于顶层文档。
-- DNR 通道的命中是**预测**而非浏览器回执：后台用同一套匹配器对每个请求重新判定。因此规则被浏览器拒绝注册时（popup 里会有红色警告图标），它不会产生命中记录。
+- DNR 通道的命中是**预测**而非浏览器回执：后台通过 `packages/core` 的 `matchDnrCondition` 按原生 DNR 条件语义对请求判定（存在响应头条件规则时按需挂接 `webRequest.onHeadersReceived`）。因此规则被浏览器拒绝注册时（popup 里会有红色警告图标），它不会产生命中记录。
+- 命中日志目前仅归档带有效标签页的请求（`tabId >= 0`）；DNR 通过 `tabIds: [-1]` 匹配到的非标签页请求（如 Service Worker / 后台请求）可正常在网络层生效，但暂不写入日志。

@@ -30,14 +30,14 @@ flowchart LR
 
 ### 已具备
 
-规则模型已收敛为 `RuleExecutionChannel`（`dnr` / `page-patch`）与可组合的 `RuleActionType`，见 [packages/shared/src/enums.ts](packages/shared/src/enums.ts)。请求方法是每条规则的公共匹配条件；编辑器会基于通道和方法仅展示可执行的动作。
+规则模型已在 v5 拆分为严格的判别联合 `Rule = DnrRule | PagePatchRule`（`RuleExecutionChannel`：`dnr` / `page-patch`），见 [packages/shared/src/enums/](packages/shared/src/enums/) 与 [packages/shared/src/types/](packages/shared/src/types/)。DNR 通道严格 1:1 映射 `chrome.declarativeNetRequest.Rule`（1 条规则 = 1 个原生动作，覆盖全部 6 种 `DnrRuleActionType` 与 20 个 `condition` 字段）；页面补丁通道保持既有扁平模型与可组合的 `RuleActionType`。
 
-- [x] `Block` 拦截阻断
-- [x] `Redirect` 重定向（支持正则捕获组）
-- [x] `InjectParams` 查询参数注入
-- [x] `ModifyHeaders` 请求 / 响应 Header 改写
+- [x] DNR `block` / `allow` / `allowAllRequests`（拦截与高优先级放行）
+- [x] DNR `redirect`（`url` / `extensionPath` / `regexSubstitution` / `transform` 含 `queryTransform` 参数增改删）与 `upgradeScheme`（强制 HTTPS）
+- [x] DNR `modifyHeaders` 请求 / 响应 Header 改写（含 21 头请求 `append` 白名单与 `remove` 禁填 `value` 校验）
+- [x] DNR 全量 20 个原生条件（`urlFilter` / `regexFilter`、域名、`domainType`、`resourceTypes` / `excludedResourceTypes`、小写 `requestMethods`、`tabIds` / `excludedTabIds`、`responseHeaders` / `excludedResponseHeaders`）
 - [x] `MockResponse` 返回值 Mock（普通响应 / SSE 事件流）
-- [x] `Delay` 延迟模拟
+- [x] `Delay` 延迟与网络限速模拟
 
 > 这 6 项已覆盖同类插件的核心盘，属于合格的最小完备集。以下是相对竞品的实际缺口。
 
@@ -66,15 +66,15 @@ flowchart LR
 
 - [x] ~~**P0 · 规则分组 + 分组开关**~~ — 采用嵌套结构（`RuleGroup { id, name, enabled, rules: Rule[] }`），storage 顶层键 `req-freedom:groups`；生效判定 = 全局开关 && `group.enabled` && `rule.enabled`，`core.collectActiveRules(groups)` 统一扁平化供 background / bridge / popup 复用。options 支持分组卡片、组开关、就地重命名、组间/组内拖拽，规则编辑器可改「所属分组」跨组移动。
 
-- [x] ~~**P0 · 导入 / 导出**~~ — 规则管理页可导入 / 导出完整 JSON 配置（全局开关 + 分组 + 统一规则），当前导出 `schemaVersion: 3`、导入兼容 v2；导入完整校验通道、动作、请求方法与正则并经确认后整体替换。文档见 [导入与导出配置](apps/docs/docs/guide/import-export.md)。
+- [x] ~~**P0 · 导入 / 导出**~~ — 规则管理页可导入 / 导出完整 JSON 配置（全局开关 + 分组 + 规则），当前导出 `schemaVersion: 5`、导入兼容 v2 / v3 / v4（自动迁移旧版 DNR 多动作拆分、`inject-params` / `modify-headers`、旧 `window` / `tab-group` 作用域 fail-closed 停用及历史 `modify-request-body`，并汇总非阻塞迁移提醒）；导入完整校验通道、动作、条件与正则并经确认后整体替换。文档见 [导入与导出配置](apps/docs/docs/guide/import-export.md)。
 
-- [x] ~~**P1 · 作用域过滤（tab / 窗口 / 标签组）**~~ — 规则新增可选 `scope`（`RuleScopeType`：`all-tabs` / `tab` / `window` / `tab-group`，多选目标）。两条通道均生效：页面补丁按桥接脚本自身 `tabId` / `windowId` / `groupId` 过滤（`core.matchScope`），DNR 把作用域解析成 `tabId` 集合以 session 规则的 `tabIds` 条件承载（`utils/scope.resolveScopeTabIds`）并随标签事件重算，不限定作用域的规则仍走可跨重启的 dynamic 规则；编辑器实时列出可选对象，已关闭目标标注失效（fail-closed）。文档见 [作用域过滤](apps/docs/docs/guide/features/scope-filter.md)。
+- [x] ~~**P1 · 作用域过滤（tab / 窗口 / 标签组）与 DNR 标签页条件**~~ — v5 起按通道分离：页面补丁保留 `scope`（`RuleScopeType`：`all-tabs` / `tab` / `window` / `tab-group`，多选目标），由桥接脚本按自身 `tabId` / `windowId` / `groupId` 过滤（`core.matchScope`）；DNR 改为原生 `condition.tabIds` / `excludedTabIds`（支持 `-1` 非标签页请求），自动走 `updateSessionRules`（其余走 `updateDynamicRules`），旧版 DNR `window` / `tab-group` 作用域按 fail-closed 停用迁移。文档见 [作用域过滤与标签页限定](apps/docs/docs/guide/features/scope-filter.md)。
 
-- [x] ~~**P1 · 动态变量**~~ — 取值字段支持 `{{变量}}` 占位符（`{{uuid}}` / `{{timestamp}}` / `{{timestampMs}}` / `{{isoTime}}` / `{{randomFloat}}` / `{{randomInt(min,max)}}` / `{{randomString(length)}}`），元数据在 `shared` 单一维护，解析器 `core.resolveDynamicVariables`。页面补丁通道（静态 Mock 响应体 / 响应头、静态改请求体）逐请求求值，DNR 通道（重定向 / 注入参数 / Header 值）在规则同步时解析一次，未识别占位符原样保留；编辑器提供「变量」浮层一键复制占位符。文档见 [动态变量](apps/docs/docs/guide/features/dynamic-variables.md)。
+- [x] ~~**P1 · 动态变量**~~ — 取值字段支持 `{{变量}}` 占位符（`{{uuid}}` / `{{timestamp}}` / `{{timestampMs}}` / `{{isoTime}}` / `{{randomFloat}}` / `{{randomInt(min,max)}}` / `{{randomString(length)}}`），元数据在 `shared` 单一维护，解析器 `core.resolveDynamicVariables`。v5 起仅在**页面补丁通道**（静态 Mock 响应体 / SSE 事件 / 响应头、请求改写的请求头与静态请求体）**逐请求求值**；DNR 通道因无法逐请求求值已移除同步期解析（旧配置按字面量保留并提示 `dnrDynamicVariablesRemoved`）。文档见 [动态变量](apps/docs/docs/guide/features/dynamic-variables.md)。
 
-- [x] ~~**P1 · 常用规则模板库（含 CORS 解除预设）**~~ — 内置一批开箱预设：解除 CORS（补 `Access-Control-Allow-*`）、禁用缓存、强制 HTTPS、移动端 UA（iPhone / Android）。模板在 `shared` 单一维护（`RULE_TEMPLATES`），选用后不直接落库而是把预填草稿交给规则编辑器微调匹配范围（`utils/factories.instantiateRuleTemplate`），入口收在「添加规则 / 新建规则」下拉里，从某分组进入即落到该组。文档见 [常用规则模板库](apps/docs/docs/guide/features/template-library.md)。
+- [x] ~~**P1 · 常用规则模板库（含 CORS 解除预设）**~~ — 内置一批开箱预设：解除 CORS（补 `Access-Control-Allow-*`）、禁用缓存、强制 HTTPS（v5 使用 `upgradeScheme` + `excludedResourceTypes: []`）、移动端 UA（iPhone / Android）。模板在 `shared` 单一维护（`RULE_TEMPLATES`），选用后不直接落库而是把预填草稿交给规则编辑器微调匹配范围，入口收在「添加规则 / 新建规则」下拉里，从某分组进入即落到该组。文档见 [常用规则模板库](apps/docs/docs/guide/features/template-library.md)。
 
-- [x] ~~**P1 · 图标徽标 + 全局暂停开关**~~ — 统计以「命中日志」为唯一原始数据，总数与逐规则计数都是它的投影。图标徽标只表达状态（本页有规则生效即点亮），数量在 popup 内按规则展示并可一键清空。DNR 通道的命中由观测式 `webRequest` 配合 `core.findMatchedRules` 判定，页面补丁通道在执行计划中同步产出。顶部总开关同步暂停两条执行通道。文档见 [查看规则命中](apps/docs/docs/guide/getting-started.md#查看规则命中)，设计依据见 [docs/refactor-rule-hit.md](docs/refactor-rule-hit.md)。
+- [x] ~~**P1 · 图标徽标 + 全局暂停开关**~~ — 统计以「命中日志」为唯一原始数据，总数与逐规则计数都是它的投影。图标徽标只表达状态（本页有规则生效即点亮），数量在 popup 内按规则展示并可一键清空。v5 起 DNR 通道的命中由观测式 `webRequest`（含按需挂接的 `onHeadersReceived`）配合 `core.matchDnrCondition` 判定，页面补丁通道在执行计划中同步产出。顶部总开关同步暂停两条执行通道。文档见 [查看规则命中](apps/docs/docs/guide/getting-started.md#查看规则命中)，设计依据见 [docs/refactor-rule-hit.md](docs/refactor-rule-hit.md)。
 
 - [x] ~~**P1 · cURL / HAR 导入生成规则**~~ — cURL 以安全解析方式提取 URL、方法与 GraphQL 操作，选择 Redirect / Mock 后进入原有单条编辑器补齐配置；HAR 读取 Fetch / XHR 文本响应，批量生成静态 Mock，支持统一选择分组、逐条选择、手风琴编辑、重复请求提示与安全停用策略。两者复用统一 `Rule` 模型和校验，但以追加方式保存，不会触发现有配置导入的整体替换语义。XHR Mock 同步补齐响应头 API、状态说明、响应 URL 与常见 `responseType`。文档见 [从 cURL / HAR 创建规则](apps/docs/docs/guide/features/curl-har-import.md)。
 
@@ -161,10 +161,9 @@ Resource Override 因未升级 MV3 已经停止维护，用户正在外流寻找
   - **DNR 无法对动态值做精细的局部改写**。它可以设置或移除完整 Header，却不能读取服务端返回的 `Set-Cookie` 后仅修改其中某个属性；页面补丁通道也无法可靠介入浏览器 Cookie 存储语义。
   - 替代方案：若后续需求明确，在 `ModifyHeaders` 中增加 Cookie / Set-Cookie 模板或结构化输入辅助，最终仍生成现有 Header 修改项。
 
-- **资源类型过滤 — 不做**
-  - **只有 DNR 通道能准确识别资源类型**。DNR 原生支持 `xhr`、`script`、`image` 等条件，但页面补丁通道只能拦截 `fetch` / XHR，无法为统一规则模型提供一致语义。
-  - **收益不足以覆盖协议复杂度**。新增公共匹配字段需要同步维护共享协议、核心过滤、持久化校验、导入导出、编辑器与双通道行为说明，却只增强部分 DNR 规则。
-  - 替代方案：使用 URL 路径、文件扩展名、请求方法与作用域缩小匹配范围；若未来出现明确的高频需求，再以 DNR 专属高级条件单独评估。
+- ~~**资源类型过滤 — 不做**~~ → **已在 v5 通过 DNR 通道分离实现**
+  - 原否决前提是「双通道共用统一规则模型，无法为页面补丁提供一致语义」。
+  - v5 将 DNR 与页面补丁拆分为严格独立的判别联合后，DNR 专属分支已原生完整支持 `condition.resourceTypes` 与 `condition.excludedResourceTypes`（覆盖全部 15 种 Chrome 资源类型，并严格保留 `excludedResourceTypes: []` 以匹配含 `main_frame` 的全部类型）；页面补丁分支保持不变。
 
 - **随机 Mock 数据生成器 — 不做**
   - **现有能力已经覆盖主要场景**。静态 Mock 可通过 `{{uuid}}`、`{{randomInt}}`、`{{randomFloat}}`、`{{randomString}}` 等动态变量逐请求生成简单随机值，复杂对象与数组可使用 JavaScript 动态 Mock。
