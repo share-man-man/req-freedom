@@ -18,7 +18,7 @@
     },
     "forceHttps": {
       "name": "強制 HTTPS",
-      "description": "把匹配到的 http 請求重定向到同地址的 https。預設命中全部 http 請求。"
+      "description": "使用原生 DNR upgradeScheme 動作將符合的 http 請求（|http://）升級為 https，預設包含主文件（main_frame）在內的全部資源類型。"
     },
     "mobileUaIos": {
       "name": "移動端 UA · iPhone",
@@ -121,10 +121,20 @@
       "insertScriptCode": "注入程式碼",
       "headerModification": "Header 修改項",
       "headerName": "Header 名稱",
-      "requestBody": "請求體改寫"
+      "requestBody": "請求體改寫",
+      "dnrRule": "規則「{{ruleId}}」的 dnr 設定",
+      "dnrAction": "規則「{{ruleId}}」的 DNR action",
+      "dnrCondition": "規則「{{ruleId}}」的 DNR condition",
+      "dnrRedirect": "規則「{{ruleId}}」的 DNR redirect",
+      "dnrTransform": "規則「{{ruleId}}」的 DNR transform",
+      "dnrQueryTransform": "規則「{{ruleId}}」的 DNR queryTransform",
+      "dnrResponseHeaderCondition": "規則「{{ruleId}}」的 DNR 回應標頭條件"
     },
     "invalidModifyRequestConfig": "規則「{{ruleId}}」的請求改寫至少需要設定請求頭或請求體之一。",
-    "ruleSemanticInvalid": "規則「{{ruleId}}」不合法：{{reason}}"
+    "ruleSemanticInvalid": "規則「{{ruleId}}」不合法：{{reason}}",
+    "invalidDnrRuleStructure": "規則「{{ruleId}}」的 DNR 設定結構或欄位類型不合法。",
+    "legacyDnrFieldsNotAllowed": "v5 網路層規則「{{ruleId}}」不允許攜帶舊版混合欄位（matchType / pattern / methods / actions / bodyMatch / scope）。",
+    "duplicateDnrRuleId": "同一規則集內存在重複的 DNR 規則 ID #{{id}}。"
   },
   "ruleEditor": {
     "titleNew": "新建規則",
@@ -144,10 +154,6 @@
     "deleteActionSr": "刪除動作",
     "selectActionHint": "勾選一個「{{groupTitle}}」動作開始配置",
     "actionDescription": {
-      "block": "直接阻斷匹配到的請求",
-      "redirect": "把請求轉發到另一個地址",
-      "injectParams": "向 URL 查詢串追加或覆蓋參數",
-      "modifyHeaders": "增刪改請求頭或響應頭",
       "mockResponse": "攔截請求並自訂返回狀態碼、回應頭與回應體",
       "delay": "為請求注入延遲與頻寬限制",
       "insertScript": "按頁面 URL 注入 JS / CSS",
@@ -155,14 +161,11 @@
     },
     "actionGroup": {
       "selectionMode": {
-        "exclusive": "互斥選項 · 選擇一項",
         "combinable": "可組合選項",
         "standalone": "單獨使用"
       },
       "dnr": {
-        "title": "網路層",
-        "hint": "作用於全部請求（含頁面導航、靜態資源），但讀不到請求體",
-        "note": "攔截 / 重定向 / 參數注入三選一，Header 改寫可疊加"
+        "hint": "作用於全部請求（含頁面導航、靜態資源），但讀不到請求體"
       },
       "pagePatch": {
         "title": "頁面內補丁",
@@ -172,11 +175,7 @@
     },
     "describeAction": {
       "mockResponseSse": "SSE mock · {{count}} events",
-      "block": "攔截：請求被直接阻斷",
-      "redirect": "重定向 → {{url}}",
-      "injectParams": "注入參數：{{params}}",
       "empty": "（空）",
-      "modifyHeaders": "改寫 Header：{{count}} 項",
       "mockResponse": "Mock 返回 HTTP {{statusCode}}",
       "mockResponsePassthrough": "Mock 改寫真實回應",
       "delay": "限速：{{preset}}",
@@ -231,7 +230,48 @@
       "mockDelayInvalid": "Mock 延遲必須是非負有限數字",
       "mockPassthroughRequiresDynamic": "「基於真實回應」僅在動態 Mock 模式下可用",
       "mockSseConfigInvalid": "SSE Mock 須為靜態模式、狀態碼 200、關閉基於真實回應、事件有效且手動模式不可循環",
-      "delayConfigInvalid": "限速設定檔或延遲、頻寬數值無效，須為非負有限數字"
+      "delayConfigInvalid": "限速設定檔或延遲、頻寬數值無效，須為非負有限數字",
+      "dnrRuleIdInvalid": "DNR 規則 ID 必須為 1–2147483647 之間的整數",
+      "dnrRuleIdDuplicate": "規則內部識別與其他規則衝突，請重新儲存以自動修復",
+      "dnrPriorityInvalid": "優先級必須為 1–2147483647 之間的整數",
+      "dnrActionTypeInvalid": "不支援的 DNR 動作類型",
+      "dnrActionUnexpectedFields": "DNR 動作包含與目前動作類型不相符的多餘欄位",
+      "dnrRedirectModeConflict": "redirect 必須在 url、extensionPath、regexSubstitution、transform 中精確四選一",
+      "dnrRedirectUrlInvalid": "重新導向 URL 必須為合法的 http:、https: 或 chrome-extension: 絕對位址",
+      "dnrRedirectExtensionPathInvalid": "extensionPath 必須以 / 開頭，且不能包含空白或控制字元",
+      "dnrRegexSubstitutionRequired": "正規取代範本（regexSubstitution）不能為空",
+      "dnrRegexSubstitutionRequiresFilter": "使用 regexSubstitution 時必須同時設定 condition.regexFilter",
+      "dnrTransformEmpty": "URL 轉換（transform）至少需要設定一個子欄位",
+      "dnrTransformSchemeInvalid": "transform.scheme 僅支援 http、https、chrome-extension 或 ftp",
+      "dnrTransformHostInvalid": "transform.host 必須為合法的 ASCII / punycode 網域、IPv4 或方括號 IPv6",
+      "dnrTransformPortInvalid": "transform.port 必須為空字串 \"\" 或 1–65535 之間的純數字",
+      "dnrTransformFragmentInvalid": "transform.fragment 非空時必須以 # 開頭",
+      "dnrTransformQueryInvalid": "transform.query 非空時必須以 ? 開頭",
+      "dnrTransformQueryConflict": "transform.query 與 transform.queryTransform 不能同時設定",
+      "dnrQueryTransformEmpty": "queryTransform 至少需要設定 removeParams 或 addOrReplaceParams",
+      "dnrQueryParamKeyRequired": "查詢參數名稱（key）不能為空",
+      "dnrHeaderArrayEmpty": "Header 修改清單指定時不能為空陣列",
+      "dnrHeaderRemoveValueForbidden": "remove 操作禁止填寫 Header 值（value）",
+      "dnrHeaderValueRequired": "set / append 操作必須提供字串類型的 Header 值",
+      "dnrAllowAllRequestsResourceTypesInvalid": "allowAllRequests 必須指定非空 resourceTypes 且僅允許 main_frame / sub_frame，不可使用 excludedResourceTypes",
+      "dnrUrlFilterConflict": "urlFilter 與 regexFilter 不能同時設定",
+      "dnrUrlFilterEmpty": "urlFilter 或 regexFilter 不能為空",
+      "dnrUrlFilterInvalidPrefix": "Chrome DNR 禁止 urlFilter 以 ||* 開頭（請改用 *）",
+      "dnrCaseSensitiveInvalid": "isUrlFilterCaseSensitive 必須為布林值",
+      "dnrDomainArrayEmpty": "正向網域清單不能為空陣列",
+      "dnrDomainInvalid": "網域格式不合法：僅支援 ASCII / punycode 網域或 IPv4，禁止萬用字元、通訊協定、連接埠、路徑及首尾或連續點號",
+      "dnrDomainsConflict": "禁止混用已棄用的 domains / excludedDomains 與 initiatorDomains / excludedInitiatorDomains",
+      "dnrDomainTypeInvalid": "domainType 僅支援 firstParty 或 thirdParty",
+      "dnrResourceTypesConflict": "resourceTypes 與 excludedResourceTypes 不能同時設定",
+      "dnrResourceTypesEmpty": "「僅包含」模式下至少需要選擇一種資源類型",
+      "dnrResourceTypeInvalid": "包含不受支援的 DNR 資源類型",
+      "dnrRequestMethodsConflict": "requestMethods 與 excludedRequestMethods 不能同時設定",
+      "dnrRequestMethodsEmpty": "「僅包含」模式下至少需要選擇一種請求方法",
+      "dnrRequestMethodInvalid": "包含不受支援的 DNR 請求方法",
+      "dnrTabIdsEmpty": "tabIds 不能為空陣列",
+      "dnrTabIdInvalid": "分頁 ID 必須為不小於 -1 的安全整數（-1 表示非分頁請求）",
+      "dnrResponseHeadersEmpty": "responseHeaders 條件清單不能為空陣列",
+      "dnrResponseHeaderValuesEmpty": "回應標頭條件的 values 不能為空陣列（比對任意值請省略 values，比對空值請新增 \"\"）"
     },
     "matchTester": {
       "trigger": "命中測試",
@@ -336,6 +376,232 @@
       "addHeader": "新增請求頭",
       "headersHint": "僅作用於頁面 fetch / 非同步 XHR；跨來源新增自訂頭會觸發 CORS 預檢，修改 Cookie、Origin、Referer 等受保護頭請改用「網路層」。",
       "forbiddenHeaderWarning": "瀏覽器規範禁止頁面腳本修改此請求頭，儲存後會被靜默忽略；如需修改請改用「網路層」的 Header 改寫。"
+    },
+    "channelSwitch": {
+      "label": "執行通道",
+      "dnrDescription": "原生宣告式規則，涵蓋導覽與靜態資源",
+      "pagePatchDescription": "fetch / XHR 與腳本注入，支援 Mock 與請求本文",
+      "embeddedLockedHint": "HAR 匯入僅支援頁面修補",
+      "editSwitchWarning": "已切換通道，儲存將覆寫原設定；儲存前切回可還原。"
+    },
+    "enabled": {
+      "ariaLabel": "啟用或停用目前規則",
+      "label": "是否啟用",
+      "on": "已啟用",
+      "off": "已停用"
+    },
+    "jsonPreview": {
+      "title": "規則預覽",
+      "ariaLabel": "DNR 規則唯讀預覽",
+      "copy": "複製",
+      "copied": "已複製",
+      "openSplit": "右側並排",
+      "closeSplit": "收合分欄",
+      "docHintTrigger": "檢視規則結構說明",
+      "docHint": "即時顯示最終提交給瀏覽器的 Chrome DNR Rule JSON（已省略內部託管 id，敏感憑證已遮罩）。",
+      "docLinkLabel": "Chrome declarativeNetRequest.Rule 文件"
+    },
+    "dnr": {
+      "channelTitle": "網路層（DNR）",
+      "common": {
+        "removeToken": "移除 {{token}}",
+        "unsupportedFieldNotice": "目前瀏覽器不支援，規則未生效",
+        "removeField": "移除"
+      },
+      "target": {
+        "dynamic": "Dynamic",
+        "session": "Session"
+      },
+      "basic": {
+        "priorityLabel": "優先級",
+        "priorityHint": "正整數，預設 1，越大越優先。同級：allow > allowAllRequests > block > upgradeScheme > redirect。"
+      },
+      "action": {
+        "sectionTitle": "執行動作",
+        "typeLabel": "動作類型",
+        "allowAllRequestsNotice": "僅允許 resourceTypes 為 main_frame / sub_frame，禁用 excludedResourceTypes。",
+        "allowAllRequestsPreset": "設為 main_frame + sub_frame"
+      },
+      "actionType": {
+        "block": "攔截",
+        "redirect": "重新導向",
+        "allow": "放行",
+        "upgradeScheme": "升級 HTTPS",
+        "modifyHeaders": "改寫標頭",
+        "allowAllRequests": "放行整頁"
+      },
+      "actionDescription": {
+        "block": "阻斷命中請求，無需額外參數。",
+        "allow": "放行命中請求，抑制不高於本優先權的攔截、重新導向與改寫標頭。",
+        "upgradeScheme": "將 HTTP / FTP 請求升級為 HTTPS。",
+        "allowAllRequests": "放行命中文件及其發起的全部子請求。"
+      },
+      "redirect": {
+        "modeLabel": "重新導向方式",
+        "modeUrl": "目標 URL",
+        "modeRegexSubstitution": "正規取代",
+        "modeTransform": "URL 轉換",
+        "urlLabel": "目標位址",
+        "urlHint": "絕對 URL，僅限 http: / https: / chrome-extension:。",
+        "regexSubstitutionLabel": "正規取代範本",
+        "regexSubstitutionHint": "支援 \\0 與 \\1–\\9 擷取群組，字面反斜線寫 \\\\。",
+        "regexRequiresFilterWarning": "需搭配 condition.regexFilter 使用。",
+        "switchToRegexFilter": "切到 regexFilter",
+        "extensionPathPrunedNotice": "匯入的 redirect.extensionPath 將原樣保留；切換上方模式可替換。",
+        "restoreExtensionPath": "還原 extensionPath"
+      },
+      "transform": {
+        "unchanged": "不修改",
+        "clearChip": "移除原值",
+        "clearChipTitle": "輸出 \"\"，移除原 URL 中的該項",
+        "clearedPlaceholder": "將移除原值",
+        "schemeLabel": "通訊協定",
+        "schemeHint": "僅限 http、https、chrome-extension、ftp（不可移除）。",
+        "hostLabel": "主機名稱",
+        "hostHint": "ASCII / punycode 網域、IPv4 或 [IPv6]，不含協定與連接埠。",
+        "portLabel": "連接埠",
+        "portHint": "1–65535；點「移除原值」輸出 \"\" 去掉連接埠。",
+        "pathLabel": "路徑",
+        "pathHint": "取代路徑（通常 / 開頭）；點「移除原值」輸出 \"\"。",
+        "fragmentLabel": "錨點",
+        "fragmentHint": "需以 # 開頭；點「移除原值」輸出 \"\" 去掉錨點。",
+        "credentialsPrunedNotice": "匯入的 URL 憑證（username / password）已遮罩唯讀保留，可按需刪除。",
+        "credentialClearedValue": "已移除 (\"\")",
+        "removeCredential": "清除",
+        "querySectionLabel": "查詢字串改寫",
+        "querySectionHint": "query 與 queryTransform 互斥。",
+        "queryModeOmit": "不修改",
+        "queryModeReplace": "整段",
+        "queryModeParams": "依參數",
+        "queryLabel": "完整查詢字串",
+        "queryHint": "需以 ? 開頭；點「移除原值」輸出 \"\" 去掉全部參數。",
+        "removeParamsLabel": "移除參數名",
+        "removeParamsHint": "Enter / 逗號新增，支援多行貼上。",
+        "removeParamsPlaceholder": "如 utm_source, token",
+        "addOrReplaceLabel": "新增 / 取代參數",
+        "addOrReplaceHint": "依序套用，允許空值。",
+        "paramKeyPlaceholder": "參數名 key",
+        "paramValuePlaceholder": "參數值 value（可空）",
+        "replaceOnly": "僅取代既有",
+        "replaceOnlyHint": "僅在原 URL 已有該參數時取代，不新增。",
+        "addParam": "新增參數",
+        "queryOverlapWarning": "參數 {{keys}} 同時在移除與新增/取代清單中。"
+      },
+      "modifyHeaders": {
+        "requestLabel": "請求標頭",
+        "requestHint": "requestHeaders 與 responseHeaders 至少填一項。",
+        "addRequestHeader": "新增請求標頭",
+        "responseLabel": "回應標頭",
+        "responseHint": "append 支援任意合法標頭名；remove 無值。",
+        "addResponseHeader": "新增回應標頭"
+      },
+      "condition": {
+        "sectionTitle": "比對條件"
+      },
+      "url": {
+        "cardTitle": "URL 比對",
+        "modeNone": "不限 URL",
+        "modeNoneHint": "未設 URL 過濾，符合全部 URL（仍受其他條件限制）。",
+        "urlFilterLabel": "URL 過濾",
+        "urlFilterHint": "僅 ASCII，預設子字串比對，禁止 ||* 開頭。",
+        "syntaxTitle": "urlFilter 語法速查：",
+        "syntaxWildcard": "* 比對任意數量字元",
+        "syntaxSeparator": "^ 比對分隔字元或 URL 結尾",
+        "syntaxDomainAnchor": "|| 錨定網域開頭（含子網域）",
+        "syntaxEdgeAnchor": "| 錨定 URL 開頭或結尾",
+        "syntaxForbidden": "注意：禁止以 ||* 開頭（請直接寫 *）。",
+        "regexFilterLabel": "RE2 正規",
+        "regexFilterHint": "Chrome RE2（僅 ASCII），停頓或失焦時自動預檢。",
+        "regexQuotaHint": "上限 1,000 條/規則集，不支援前後瞻與反向參照。",
+        "regexSupported": "瀏覽器 RE2 預先驗證通過",
+        "caseSensitiveLabel": "區分大小寫",
+        "caseSensitiveHint": "預設不區分大小寫"
+      },
+      "tester": {
+        "anyMethod": "略過方法",
+        "anyResourceType": "略過資源類型",
+        "scopeNote": "檢驗 URL、requestDomains、方法與資源類型；未填維度略過。"
+      },
+      "typeMethod": {
+        "modeInclude": "僅包含",
+        "modeExclude": "排除",
+        "resourceTypesLabel": "資源類型",
+        "resourceTypesHint": "resourceTypes 與 excludedResourceTypes 互斥。",
+        "resourceModeDefault": "預設",
+        "presetAllWithMainFrame": "全部（含 main_frame）",
+        "presetApi": "API (xhr + ws)",
+        "presetNavigation": "頁面導覽 (main_frame)",
+        "presetStatic": "靜態資源",
+        "defaultMainFrameExcludedNotice": "預設符合除 main_frame 外的 14 類；需命中導覽請選「全部（含 main_frame）」。",
+        "excludedEmptyAllMatchedNotice": "excludedResourceTypes: []，符合含 main_frame 的全部 15 類。",
+        "excludedIncludesMainFrameNotice": "未排除 main_frame，將同時命中頁面導覽。",
+        "excludedExcludesMainFrameNotice": "符合除標紅項外的其餘類型。",
+        "allowAllRequestsLockedHint": "allowAllRequests 僅允許 main_frame / sub_frame。",
+        "requestMethodsLabel": "請求方法",
+        "requestMethodsHint": "requestMethods 與 excludedRequestMethods 互斥。",
+        "methodModeAll": "不限",
+        "methodModeAllHint": "不限請求方法。",
+        "requestMethodsHttpOnlyNotice": "指定後僅符合 HTTP / HTTPS 請求。",
+        "excludedRequestMethodsNonHttpNotice": "排除所選方法；注意不會排除非 HTTP / HTTPS 請求。",
+        "presetsLabel": "快捷："
+      },
+      "domains": {
+        "sectionHint": "ASCII / punycode（含子網域），excluded* 優先。",
+        "commonHint": "Enter / 逗號新增，IDN 請轉 punycode。",
+        "requestDomainsLabel": "請求網域",
+        "requestDomainsHint": "比對請求 URL 網域。",
+        "excludedRequestDomainsLabel": "排除請求網域",
+        "initiatorDomainsLabel": "發起方網域",
+        "initiatorDomainsHint": "比對發起文件 / Worker 網域。",
+        "excludedInitiatorDomainsLabel": "排除發起方網域",
+        "domainTypeLabel": "網域關係",
+        "domainTypeHint": "依請求與發起方是否同站過濾。",
+        "domainTypeAll": "不限",
+        "domainType": {
+          "firstParty": "第一方",
+          "thirdParty": "第三方"
+        },
+        "topDomainsHint": "比對頂層頁面網域（含 iframe 所屬主文件）。",
+        "topDomainsLabel": "頂層網域",
+        "excludedTopDomainsLabel": "排除頂層網域"
+      },
+      "tabs": {
+        "tabIdsLabel": "僅限分頁",
+        "tabIdsHint": "可與 excludedTabIds 共存（排除優先）；留空不限。",
+        "excludedTabIdsLabel": "排除分頁",
+        "excludedTabIdsHint": "優先於 tabIds；選 -1 排除非分頁請求。",
+        "nonTabShort": "非分頁",
+        "pickOpenTabs": "展開分頁清單",
+        "openTabsTitle": "選擇分頁",
+        "inputPlaceholder": "搜尋或輸入分頁 ID（支援 -1），Enter 新增",
+        "nonTabOption": "非分頁請求（背景 / SW）",
+        "sessionNotice": "僅本次工作階段有效，重啟後 ID 失效（excludedTabIds 可能符合全部）；-1 暫不記入命中紀錄。"
+      },
+      "responseHeaders": {
+        "stageAndGlobHint": "回應標頭階段評估（excludedResponseHeaders 優先）。支援 *（任意）、?（0 或 1 字元）、\\* / \\? 跳脫、逗號與 \"\" 空值；僅設 excludedValues 仍要求標頭存在。",
+        "includeLabel": "比對回應標頭",
+        "includeHint": "符合任一條即生效；省略 values 僅檢查標頭存在。",
+        "addInclude": "新增比對回應標頭",
+        "excludeLabel": "排除回應標頭",
+        "excludeHint": "優先於 responseHeaders；符合即略過。",
+        "addExclude": "新增排除回應標頭",
+        "headerNameLabel": "回應標頭名",
+        "valuesLabel": "允許值",
+        "valuesPlaceholder": "Enter 新增，如 text/html*",
+        "excludedValuesLabel": "排除值",
+        "excludedValuesPlaceholder": "Enter 新增，如 *no-store*",
+        "emptyValueToken": "\"\" (空值)",
+        "addEmptyValueTitle": "新增 \"\" 比對空標頭值"
+      },
+      "warnings": {
+        "responseHeadersWithRequestHeaders": "於回應標頭階段評估，無法修改已送出的 requestHeaders。",
+        "regexLookaroundUnsupported": "Chrome RE2 不支援前後瞻斷言（(?= / (?! / (?<= / (?<!）。"
+      },
+      "toolbar": {
+        "advanced": "進階設定",
+        "advancedHint": "展開後可設定區分大小寫、資源類型、網域、分頁、回應標頭與優先順序；關閉不會清空已填值。",
+        "configuredCount": "已設 {{count}}"
+      }
     }
   },
   "app": {
@@ -580,7 +846,6 @@
     "valuePlaceholder": "值（移除時留空）",
     "appendHint": "「追加」僅支援以上少數可多值的標準頭；公司自定義頭請改用「設定」，頭名可任意填寫。",
     "ineffectiveAppendWarning": "自定義請求頭不支援「追加」，會被瀏覽器靜默忽略，請改用「設定」。僅 Cookie、User-Agent、X-Forwarded-For 等少數標準頭可追加。",
-    "addItem": "新增修改項",
     "responseHeaderHint": "提示：<strong>響應頭</strong>的改寫不會顯示在瀏覽器「網路」面板裡，看不到不等於沒生效，可在控制台用 <code>fetch(url).then((r) =&gt; r.headers.get('...'))</code> 讀取驗證。"
   },
   "templateLibrary": {
@@ -599,12 +864,14 @@
     "ruleActionType": {
       "block": "攔截請求",
       "redirect": "重定向",
-      "injectParams": "參數注入",
       "modifyHeaders": "Header 改寫",
       "mockResponse": "返回 Mock",
       "delay": "網路限速",
       "insertScript": "指令碼注入",
-      "modifyRequest": "請求改寫"
+      "modifyRequest": "請求改寫",
+      "allow": "放行",
+      "upgradeScheme": "升級通訊協定",
+      "allowAllRequests": "放行整頁請求"
     },
     "requestBodyMode": {
       "replace": "整體替換",
@@ -655,10 +922,6 @@
       "wildcard": "萬用字元",
       "regex": "正則"
     },
-    "headerTarget": {
-      "request": "請求頭",
-      "response": "響應頭"
-    },
     "headerOperation": {
       "set": "設定",
       "append": "追加",
@@ -667,6 +930,10 @@
     "ruleHitSkipReason": {
       "opaqueResponse": "回應不透明（no-cors），讀不到回應內容",
       "syncXhr": "同步 XMLHttpRequest 容不下非同步處理"
+    },
+    "dnrRuleTarget": {
+      "dynamic": "動態規則",
+      "session": "工作階段規則"
     }
   },
   "requestLog": {
@@ -707,5 +974,70 @@
     "loading": "正在讀取請求日誌…",
     "backToRules": "返回規則管理",
     "clearConfirm": "確定清空此分頁的 {{count}} 筆記錄嗎？此操作無法復原。"
+  },
+  "dnrIssue": {
+    "duplicateRuleId": "在{{target}}池中與其他規則發生內部衝突，請重新儲存規則以自動修復",
+    "unsupportedChromeVersion": "目前 Chrome 版本不支援此規則的條件欄位（已隔離未生效）：{{message}}",
+    "quotaExceeded": "超出瀏覽器 DNR 規則數量配額：{{message}}",
+    "invalidRegex": "正規表達式不被瀏覽器 RE2 引擎支援：{{message}}",
+    "rulesetSyncFailed": "{{target}}規則集同步失敗：{{message}}",
+    "registrationRejected": "瀏覽器拒絕註冊此規則：{{message}}"
+  },
+  "migration": {
+    "importSummary": "匯入已完成，請留意以下 {{count}} 項舊版設定遷移提醒：",
+    "dnrMultiActionSplit": "規則 {{ruleId}} 包含多個網路層動作，已拆分為 {{count}} 條獨立 DNR 規則。",
+    "dnrScopeWindowOrGroupDisabled": "規則 {{ruleId}} 原使用「{{scopeLabel}}」作用範圍，DNR 僅支援依分頁 ID 過濾，已自動停用。",
+    "dnrBodyMatchStripped": "規則 {{ruleId}} 攜帶的請求主體比對條件不適用於網路層，已移除。",
+    "dnrWildcardSubstringSemantics": "規則 {{ruleId}} 的萬用字元「{{pattern}}」已轉為 DNR urlFilter（子字串比對語意），請確認比對範圍。",
+    "dnrUrlFilterInvalidPrefix": "規則 {{ruleId}} 的比對模式「{{pattern}}」以 ||* 開頭，Chrome DNR 不支援該前綴。",
+    "dnrPatternNonAscii": "規則 {{ruleId}} 的比對模式「{{pattern}}」含非 ASCII 字元，Chrome DNR 將拒絕註冊。",
+    "dnrDynamicVariablesRemoved": "規則 {{ruleId}} 的欄位（{{fields}}）包含雙大括號動態變數預留位置，v5 起 DNR 不再解析動態變數而按字面值保留。",
+    "dnrDeprecatedDomainsMigrated": "規則 {{ruleId}} 中已棄用的 domains / excludedDomains 已自動遷移為 initiatorDomains / excludedInitiatorDomains。"
+  },
+  "ruleList": {
+    "sessionBadge": "工作階段",
+    "sessionBadgeTitle": "含 tabIds / excludedTabIds，註冊於 session 規則集（分頁 ID 在瀏覽器重啟後可能失效）",
+    "priorityTitle": "DNR 規則優先級：{{priority}}（數值越大越優先）",
+    "matchMode": {
+      "urlFilter": "urlFilter",
+      "regexFilter": "regexFilter",
+      "conditions": "條件比對"
+    },
+    "methods": {
+      "excluded": "排除 {{methods}}",
+      "excludedShort": "≠ {{methods}}"
+    },
+    "condition": {
+      "allUrls": "全部請求",
+      "requestDomains": "目標網域: {{value}}",
+      "excludedRequestDomains": "排除目標網域: {{value}}",
+      "initiatorDomains": "發起網域: {{value}}",
+      "excludedInitiatorDomains": "排除發起網域: {{value}}",
+      "topDomains": "頂層網域: {{value}}",
+      "excludedTopDomains": "排除頂層網域: {{value}}",
+      "resourceTypes": "資源: {{value}}",
+      "excludedResourceTypes": "排除資源: {{value}}",
+      "allResourceTypes": "全部資源（含主文件）",
+      "tabIds": "分頁: {{value}}",
+      "excludedTabIds": "排除分頁: {{value}}",
+      "responseHeaders": "回應標頭: {{value}}",
+      "excludedResponseHeaders": "排除回應標頭: {{value}}",
+      "domainTypeFirstParty": "僅第一方",
+      "domainTypeThirdParty": "僅第三方",
+      "extraCount": "+{{count}}"
+    },
+    "redirectKind": {
+      "extensionPath": "擴充路徑",
+      "regexSubstitution": "正規取代",
+      "transform": "URL 轉換",
+      "queryTransform": "參數轉換"
+    }
+  },
+  "curlImport": {
+    "targetLabel": "匯入目標通道",
+    "targetPagePatch": "頁面補丁 · Mock 回應",
+    "targetDnr": "網路層 DNR · 重新導向",
+    "targetPagePatchHint": "保留 URL、方法與請求主體，預設建立 Mock 回應草稿。",
+    "targetDnrHint": "產生原生 DNR 重新導向草稿（不含請求本文比對）。"
   }
 }

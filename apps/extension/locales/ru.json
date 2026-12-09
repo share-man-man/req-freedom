@@ -18,7 +18,7 @@
     },
     "forceHttps": {
       "name": "Принудительно использовать HTTPS",
-      "description": "Перенаправляет совпавшие http-запросы на тот же адрес по https. По умолчанию совпадают все http-запросы."
+      "description": "Использует нативное действие DNR upgradeScheme для перевода совпавших http-запросов (|http://) на https, включая основные навигации (main_frame)."
     },
     "mobileUaIos": {
       "name": "Мобильный UA · iPhone",
@@ -121,10 +121,20 @@
       "insertScriptCode": "внедрённый код",
       "headerModification": "изменение заголовка",
       "headerName": "имя заголовка",
-      "requestBody": "изменение тела запроса"
+      "requestBody": "изменение тела запроса",
+      "dnrRule": "конфигурация dnr правила «{{ruleId}}»",
+      "dnrAction": "действие DNR правила «{{ruleId}}»",
+      "dnrCondition": "условие DNR правила «{{ruleId}}»",
+      "dnrRedirect": "перенаправление DNR правила «{{ruleId}}»",
+      "dnrTransform": "преобразование DNR правила «{{ruleId}}»",
+      "dnrQueryTransform": "queryTransform DNR правила «{{ruleId}}»",
+      "dnrResponseHeaderCondition": "условие заголовка ответа DNR правила «{{ruleId}}»"
     },
     "invalidModifyRequestConfig": "Действие modify-request правила «{{ruleId}}» должно содержать хотя бы один заголовок или настройку тела запроса.",
-    "ruleSemanticInvalid": "Правило «{{ruleId}}» некорректно: {{reason}}"
+    "ruleSemanticInvalid": "Правило «{{ruleId}}» некорректно: {{reason}}",
+    "invalidDnrRuleStructure": "Правило «{{ruleId}}» имеет недопустимую структуру или тип поля DNR.",
+    "legacyDnrFieldsNotAllowed": "Правило DNR v5 «{{ruleId}}» не может содержать устаревшие смешанные поля (matchType / pattern / methods / actions / bodyMatch / scope).",
+    "duplicateDnrRuleId": "Повторяющийся ID правила DNR #{{id}} в том же наборе правил."
   },
   "ruleEditor": {
     "titleNew": "Новое правило",
@@ -144,10 +154,6 @@
     "deleteActionSr": "Удалить действие",
     "selectActionHint": "Выберите действие «{{groupTitle}}», чтобы начать настройку",
     "actionDescription": {
-      "block": "Сразу блокировать совпавший запрос",
-      "redirect": "Перенаправить запрос на другой адрес",
-      "injectParams": "Добавить или заменить параметры запроса",
-      "modifyHeaders": "Добавить, удалить или изменить заголовки запроса/ответа",
       "mockResponse": "Перехватить запрос и задать статус, заголовки и тело ответа",
       "delay": "Добавить задержку и ограничение пропускной способности",
       "insertScript": "Внедрить JS / CSS по URL страницы",
@@ -155,14 +161,11 @@
     },
     "actionGroup": {
       "selectionMode": {
-        "exclusive": "Взаимоисключающие · Выберите один",
         "combinable": "Совместимые параметры",
         "standalone": "Использовать отдельно"
       },
       "dnr": {
-        "title": "Сетевой уровень",
-        "hint": "Применяется ко всем запросам, включая навигацию и статические ресурсы, но не читает тело",
-        "note": "Блокировка / перенаправление / параметры взаимоисключающие; изменение заголовков можно сочетать"
+        "hint": "Применяется ко всем запросам, включая навигацию и статические ресурсы, но не читает тело"
       },
       "pagePatch": {
         "title": "Патч страницы",
@@ -172,11 +175,7 @@
     },
     "describeAction": {
       "mockResponseSse": "SSE mock · {{count}} events",
-      "block": "Блокировка: запрос заблокирован",
-      "redirect": "Перенаправить → {{url}}",
-      "injectParams": "Добавить параметры: {{params}}",
       "empty": "(пусто)",
-      "modifyHeaders": "Изменить заголовки: {{count}}",
       "mockResponse": "Mock возвращает HTTP {{statusCode}}",
       "mockResponsePassthrough": "Mock переписывает реальный ответ",
       "delay": "Ограничение: {{preset}}",
@@ -231,7 +230,48 @@
       "mockDelayInvalid": "Задержка mock-ответа должна быть неотрицательным конечным числом",
       "mockPassthroughRequiresDynamic": "«На основе реального ответа» доступно только в динамическом режиме mock",
       "mockSseConfigInvalid": "SSE-mock требует статический режим, статус 200, отключённый passthrough, корректные события и без цикла в ручном режиме",
-      "delayConfigInvalid": "Некорректный профиль ограничения или значения задержки/пропускной способности (нужны неотрицательные конечные числа)"
+      "delayConfigInvalid": "Некорректный профиль ограничения или значения задержки/пропускной способности (нужны неотрицательные конечные числа)",
+      "dnrRuleIdInvalid": "ID правила DNR должен быть целым числом от 1 до 2147483647",
+      "dnrRuleIdDuplicate": "Внутренний конфликт с другим правилом; сохраните ещё раз для автоматического исправления",
+      "dnrPriorityInvalid": "Приоритет должен быть целым числом от 1 до 2147483647",
+      "dnrActionTypeInvalid": "Неподдерживаемый тип действия DNR",
+      "dnrActionUnexpectedFields": "Действие DNR содержит лишние поля для данного типа",
+      "dnrRedirectModeConflict": "redirect должен задавать ровно одно из полей: url, extensionPath, regexSubstitution или transform",
+      "dnrRedirectUrlInvalid": "URL перенаправления должен быть корректным абсолютным адресом http:, https: или chrome-extension:",
+      "dnrRedirectExtensionPathInvalid": "extensionPath должен начинаться с / и не содержать пробелов или управляющих символов",
+      "dnrRegexSubstitutionRequired": "Шаблон подстановки (regexSubstitution) не может быть пустым",
+      "dnrRegexSubstitutionRequiresFilter": "Для regexSubstitution необходимо задать condition.regexFilter",
+      "dnrTransformEmpty": "Преобразование URL (transform) требует хотя бы одного заданного подполя",
+      "dnrTransformSchemeInvalid": "transform.scheme допускает только http, https, chrome-extension или ftp",
+      "dnrTransformHostInvalid": "transform.host должен быть корректным доменом ASCII / punycode, IPv4 или IPv6 в квадратных скобках",
+      "dnrTransformPortInvalid": "transform.port должен быть пустой строкой \"\" или числом от 1 до 65535",
+      "dnrTransformFragmentInvalid": "Непустой transform.fragment должен начинаться с #",
+      "dnrTransformQueryInvalid": "Непустой transform.query должен начинаться с ?",
+      "dnrTransformQueryConflict": "transform.query и transform.queryTransform нельзя использовать одновременно",
+      "dnrQueryTransformEmpty": "queryTransform требует removeParams или addOrReplaceParams",
+      "dnrQueryParamKeyRequired": "Имя параметра запроса не может быть пустым",
+      "dnrHeaderArrayEmpty": "Список изменений заголовков не может быть пустым массивом",
+      "dnrHeaderRemoveValueForbidden": "Операция remove не должна содержать значение заголовка",
+      "dnrHeaderValueRequired": "Операции set / append требуют строковое значение заголовка",
+      "dnrAllowAllRequestsResourceTypesInvalid": "allowAllRequests требует непустой resourceTypes только из main_frame / sub_frame (excludedResourceTypes запрещён)",
+      "dnrUrlFilterConflict": "urlFilter и regexFilter нельзя задавать одновременно",
+      "dnrUrlFilterEmpty": "urlFilter или regexFilter не может быть пустым",
+      "dnrUrlFilterInvalidPrefix": "Chrome DNR отклоняет urlFilter, начинающийся с ||* (используйте *)",
+      "dnrCaseSensitiveInvalid": "isUrlFilterCaseSensitive должно быть логическим значением",
+      "dnrDomainArrayEmpty": "Список включаемых доменов не может быть пустым массивом",
+      "dnrDomainInvalid": "Недопустимый домен: укажите домен ASCII / punycode или IPv4 без масок, протокола, порта, пути, а также начальных, конечных или двойных точек",
+      "dnrDomainsConflict": "Нельзя смешивать устаревшие domains / excludedDomains с initiatorDomains / excludedInitiatorDomains",
+      "dnrDomainTypeInvalid": "domainType должно быть firstParty или thirdParty",
+      "dnrResourceTypesConflict": "resourceTypes и excludedResourceTypes нельзя задавать одновременно",
+      "dnrResourceTypesEmpty": "В режиме «Включить» выберите хотя бы один тип ресурса",
+      "dnrResourceTypeInvalid": "Содержит неподдерживаемый тип ресурса DNR",
+      "dnrRequestMethodsConflict": "requestMethods и excludedRequestMethods нельзя задавать одновременно",
+      "dnrRequestMethodsEmpty": "В режиме «Включить» выберите хотя бы один метод запроса",
+      "dnrRequestMethodInvalid": "Содержит неподдерживаемый метод запроса DNR",
+      "dnrTabIdsEmpty": "tabIds не может быть пустым массивом",
+      "dnrTabIdInvalid": "ID вкладки должен быть целым числом >= -1 (-1 означает запросы вне вкладок)",
+      "dnrResponseHeadersEmpty": "Список условий responseHeaders не может быть пустым массивом",
+      "dnrResponseHeaderValuesEmpty": "values заголовка ответа не может быть пустым массивом (опустите values для проверки наличия или добавьте \"\" для пустого значения)"
     },
     "matchTester": {
       "trigger": "Проверить совпадение",
@@ -336,6 +376,232 @@
       "addHeader": "Добавить заголовок запроса",
       "headersHint": "Работает только для fetch / асинхронного XHR страницы. Добавление пользовательских cross-origin заголовков вызывает CORS preflight; для Cookie, Origin или Referer используйте сетевой уровень.",
       "forbiddenHeaderWarning": "Браузер запрещает скриптам страницы изменять этот заголовок и молча его проигнорирует. Используйте изменение заголовков на сетевом уровне."
+    },
+    "channelSwitch": {
+      "label": "Канал выполнения",
+      "dnrDescription": "Нативные правила для навигации и статики",
+      "pagePatchDescription": "fetch / XHR, скрипты, моки и доступ к телу",
+      "embeddedLockedHint": "HAR только для «Патч страницы»",
+      "editSwitchWarning": "Канал изменён. Сохранение заменит старую конфигурацию; вернитесь для отмены."
+    },
+    "enabled": {
+      "ariaLabel": "Включить или отключить это правило",
+      "label": "Включено",
+      "on": "Включено",
+      "off": "Отключено"
+    },
+    "jsonPreview": {
+      "title": "Предпросмотр правила",
+      "ariaLabel": "Предпросмотр правила DNR только для чтения",
+      "copy": "Копировать",
+      "copied": "Скопировано",
+      "openSplit": "Закрепить справа",
+      "closeSplit": "Свернуть",
+      "docHintTrigger": "Открыть справку по схеме правила",
+      "docHint": "Предпросмотр Chrome DNR Rule JSON, отправляемого в браузер (внутренний id скрыт, учётные данные замаскированы).",
+      "docLinkLabel": "Документация Chrome declarativeNetRequest.Rule"
+    },
+    "dnr": {
+      "channelTitle": "Сеть (DNR)",
+      "common": {
+        "removeToken": "Удалить {{token}}",
+        "unsupportedFieldNotice": "Не поддерживается этим браузером; правило неактивно.",
+        "removeField": "Удалить"
+      },
+      "target": {
+        "dynamic": "Dynamic",
+        "session": "Session"
+      },
+      "basic": {
+        "priorityLabel": "Приоритет",
+        "priorityHint": "Целое >= 1 (по умолчанию 1, больше — выше). При равенстве: allow > allowAllRequests > block > upgradeScheme > redirect."
+      },
+      "action": {
+        "sectionTitle": "Действие",
+        "typeLabel": "Тип действия",
+        "allowAllRequestsNotice": "Только resourceTypes с main_frame / sub_frame (без excludedResourceTypes).",
+        "allowAllRequestsPreset": "Задать main_frame + sub_frame"
+      },
+      "actionType": {
+        "block": "Блокировать",
+        "redirect": "Перенаправить",
+        "allow": "Разрешить",
+        "upgradeScheme": "В HTTPS",
+        "modifyHeaders": "Заголовки",
+        "allowAllRequests": "Разрешить всё"
+      },
+      "actionDescription": {
+        "block": "Блокирует совпавшие запросы.",
+        "allow": "Разрешает запрос и подавляет правила с равным/меньшим приоритетом.",
+        "upgradeScheme": "Переводит HTTP/FTP-запросы на HTTPS.",
+        "allowAllRequests": "Разрешает все запросы внутри совпавшего фрейма."
+      },
+      "redirect": {
+        "modeLabel": "Режим перенаправления",
+        "modeUrl": "Целевой URL",
+        "modeRegexSubstitution": "Regex-подстановка",
+        "modeTransform": "Преобразование URL",
+        "urlLabel": "Целевой URL",
+        "urlHint": "Абсолютный URL: http:, https: или chrome-extension:.",
+        "regexSubstitutionLabel": "Regex-подстановка",
+        "regexSubstitutionHint": "Поддерживает \\0 и \\1–\\9; экранируйте \\ как \\\\.",
+        "regexRequiresFilterWarning": "Требуется condition.regexFilter.",
+        "switchToRegexFilter": "Переключить на regexFilter",
+        "extensionPathPrunedNotice": "Импортированный redirect.extensionPath сохранится, пока вы не смените режим выше.",
+        "restoreExtensionPath": "Восстановить extensionPath"
+      },
+      "transform": {
+        "unchanged": "Без изменений",
+        "clearChip": "Удалить значение",
+        "clearChipTitle": "Передаёт \"\", удаляя эту часть из исходного URL",
+        "clearedPlaceholder": "Исходное значение будет удалено",
+        "schemeLabel": "Схема",
+        "schemeHint": "Только http, https, chrome-extension или ftp (нельзя удалить).",
+        "hostLabel": "Хост",
+        "hostHint": "Домен ASCII/punycode, IPv4 или [IPv6]; без схемы и порта.",
+        "portLabel": "Порт",
+        "portHint": "1–65535; «Удалить значение» задаёт \"\" и убирает порт.",
+        "pathLabel": "Путь",
+        "pathHint": "Заменяет путь (обычно /...); «Удалить значение» задаёт \"\".",
+        "fragmentLabel": "Фрагмент",
+        "fragmentHint": "Должен начинаться с #; «Удалить значение» задаёт \"\".",
+        "credentialsPrunedNotice": "Импортированные учётные данные URL (username / password) скрыты только для чтения.",
+        "credentialClearedValue": "Удалено (\"\")",
+        "removeCredential": "Удалить",
+        "querySectionLabel": "Изменение строки запроса",
+        "querySectionHint": "query и queryTransform взаимоисключаемы.",
+        "queryModeOmit": "Без изменений",
+        "queryModeReplace": "Заменить",
+        "queryModeParams": "По параметрам",
+        "queryLabel": "Полная строка запроса",
+        "queryHint": "Должна начинаться с ?; «Удалить значение» задаёт \"\" для всех параметров.",
+        "removeParamsLabel": "Удалить параметры",
+        "removeParamsHint": "Enter / запятая для добавления; многострочная вставка.",
+        "removeParamsPlaceholder": "напр., utm_source, token",
+        "addOrReplaceLabel": "Добавить / заменить",
+        "addOrReplaceHint": "По порядку; пустые значения разрешены.",
+        "paramKeyPlaceholder": "Ключ",
+        "paramValuePlaceholder": "Значение (необяз.)",
+        "replaceOnly": "Только замена",
+        "replaceOnlyHint": "Обновлять, только если параметр уже есть в URL.",
+        "addParam": "Добавить параметр",
+        "queryOverlapWarning": "Параметр(ы) {{keys}} есть и в removeParams, и в addOrReplaceParams."
+      },
+      "modifyHeaders": {
+        "requestLabel": "Заголовки запроса",
+        "requestHint": "Заполните requestHeaders или responseHeaders (минимум одно).",
+        "addRequestHeader": "Добавить заголовок запроса",
+        "responseLabel": "Заголовки ответа",
+        "responseHint": "append принимает любой валидный заголовок; remove без значения.",
+        "addResponseHeader": "Добавить заголовок ответа"
+      },
+      "condition": {
+        "sectionTitle": "Условие"
+      },
+      "url": {
+        "cardTitle": "Фильтр URL",
+        "modeNone": "Любой URL",
+        "modeNoneHint": "Совпадает со всеми URL (с учётом других условий).",
+        "urlFilterLabel": "Фильтр URL",
+        "urlFilterHint": "Только ASCII, подстрока, нельзя начинать с ||*.",
+        "syntaxTitle": "Синтаксис urlFilter:",
+        "syntaxWildcard": "* соответствует любым символам",
+        "syntaxSeparator": "^ соответствует разделителю или концу URL",
+        "syntaxDomainAnchor": "|| привязывает к началу домена (вкл. поддомены)",
+        "syntaxEdgeAnchor": "| привязывает к началу или концу URL",
+        "syntaxForbidden": "Примечание: нельзя начинать с ||* (используйте *).",
+        "regexFilterLabel": "RE2 regex",
+        "regexFilterHint": "Chrome RE2 (ASCII). Проверка isRegexSupported при паузе/выходе.",
+        "regexQuotaHint": "Лимит: 1 000/набор. Без lookaround и обратных ссылок.",
+        "regexSupported": "Поддерживается движком RE2 браузера",
+        "caseSensitiveLabel": "Учитывать регистр",
+        "caseSensitiveHint": "По умолчанию без учёта регистра"
+      },
+      "tester": {
+        "anyMethod": "Пропустить метод",
+        "anyResourceType": "Пропустить тип ресурса",
+        "scopeNote": "Проверяет URL, requestDomains, метод и resourceType; остальное пропускается."
+      },
+      "typeMethod": {
+        "modeInclude": "Включить",
+        "modeExclude": "Исключить",
+        "resourceTypesLabel": "Типы ресурсов",
+        "resourceTypesHint": "Взаимоисключаемо с excludedResourceTypes.",
+        "resourceModeDefault": "По умолчанию",
+        "presetAllWithMainFrame": "Все (вкл. main_frame)",
+        "presetApi": "API (xhr + ws)",
+        "presetNavigation": "Навигация (main_frame)",
+        "presetStatic": "Статические ресурсы",
+        "defaultMainFrameExcludedNotice": "По умолчанию без main_frame (14 типов). Для навигации выберите «Все (вкл. main_frame)».",
+        "excludedEmptyAllMatchedNotice": "excludedResourceTypes: [] — все 15 типов, вкл. main_frame.",
+        "excludedIncludesMainFrameNotice": "Включает навигации main_frame.",
+        "excludedExcludesMainFrameNotice": "Все типы, кроме выделенных.",
+        "allowAllRequestsLockedHint": "Для allowAllRequests доступно только main_frame / sub_frame.",
+        "requestMethodsLabel": "Методы запроса",
+        "requestMethodsHint": "Взаимоисключаемы.",
+        "methodModeAll": "Любой",
+        "methodModeAllHint": "Любой HTTP-метод.",
+        "requestMethodsHttpOnlyNotice": "Только HTTP / HTTPS запросы.",
+        "excludedRequestMethodsNonHttpNotice": "Исключает выбранные; НЕ исключает не-HTTP/HTTPS запросы.",
+        "presetsLabel": "Шаблоны:"
+      },
+      "domains": {
+        "sectionHint": "ASCII/punycode (вкл. поддомены); excluded* приоритетнее.",
+        "commonHint": "Enter / запятая; для IDN используйте punycode.",
+        "requestDomainsLabel": "Целевые домены",
+        "requestDomainsHint": "Домен целевого URL.",
+        "excludedRequestDomainsLabel": "Искл. целевые домены",
+        "initiatorDomainsLabel": "Домены-инициаторы",
+        "initiatorDomainsHint": "Домен документа/воркера-инициатора.",
+        "excludedInitiatorDomainsLabel": "Искл. домены-инициаторы",
+        "domainTypeLabel": "Тип домена",
+        "domainTypeHint": "Фильтр по совпадению сайта.",
+        "domainTypeAll": "Любой",
+        "domainType": {
+          "firstParty": "Собственный",
+          "thirdParty": "Сторонний"
+        },
+        "topDomainsHint": "Домен страницы верхнего уровня (вкл. родителя iframe).",
+        "topDomainsLabel": "Верхние домены",
+        "excludedTopDomainsLabel": "Искл. верхние домены"
+      },
+      "tabs": {
+        "tabIdsLabel": "Включаемые ID вкладок",
+        "tabIdsHint": "Совместимо с excludedTabIds (исключения приоритетнее). Пусто = все.",
+        "excludedTabIdsLabel": "Исключаемые ID вкладок",
+        "excludedTabIdsHint": "Приоритетнее tabIds; -1 исключает запросы вне вкладок.",
+        "nonTabShort": "вне вкладок",
+        "pickOpenTabs": "Показать/скрыть список вкладок",
+        "openTabsTitle": "Выберите вкладки",
+        "inputPlaceholder": "Поиск или ID вкладки (-1 поддерживается), Enter",
+        "nonTabOption": "Вне вкладок (фон / SW)",
+        "sessionNotice": "Только сессия; после перезапуска ID сбрасываются (excludedTabIds может срабатывать на все). -1 не пишется в журнал."
+      },
+      "responseHeaders": {
+        "stageAndGlobHint": "Проверяется на этапе заголовков ответа (excludedResponseHeaders приоритетнее). * (любые), ? (0–1 симв.), \\* / \\?, запятые, \"\" пусто. Только excludedValues всё равно требует наличия заголовка.",
+        "includeLabel": "Совпадающие заголовки ответа",
+        "includeHint": "Достаточно одного совпадения; без values проверяется наличие.",
+        "addInclude": "Добавить условие заголовка",
+        "excludeLabel": "Исключаемые заголовки ответа",
+        "excludeHint": "Приоритетнее responseHeaders; совпадение пропускает правило.",
+        "addExclude": "Добавить исключаемый заголовок",
+        "headerNameLabel": "Имя заголовка",
+        "valuesLabel": "Значения",
+        "valuesPlaceholder": "Enter, напр. text/html*",
+        "excludedValuesLabel": "Исключаемые значения",
+        "excludedValuesPlaceholder": "Enter, напр. *no-store*",
+        "emptyValueToken": "\"\" (пусто)",
+        "addEmptyValueTitle": "Добавить \"\" для пустого значения"
+      },
+      "warnings": {
+        "responseHeadersWithRequestHeaders": "Вычисляется на ответе; изменить requestHeaders уже нельзя.",
+        "regexLookaroundUnsupported": "RE2 не поддерживает lookaround ((?= / (?! / (?<= / (?<!)."
+      },
+      "toolbar": {
+        "advanced": "Расширенные настройки",
+        "advancedHint": "Показывает учёт регистра, типы ресурсов, домены, вкладки, заголовки ответа и приоритет. Отключение сохраняет введённые значения.",
+        "configuredCount": "Задано: {{count}}"
+      }
     }
   },
   "app": {
@@ -580,7 +846,6 @@
     "valuePlaceholder": "Значение (оставьте пустым для удаления)",
     "appendHint": "«Добавить» поддерживает только стандартные многозначные заголовки выше; для своих используйте «Установить».",
     "ineffectiveAppendWarning": "Пользовательские заголовки не поддерживают «Добавить» — браузер игнорирует операцию. Используйте «Установить». Добавлять можно лишь Cookie, User-Agent, X-Forwarded-For и т. п.",
-    "addItem": "Добавить изменение",
     "responseHeaderHint": "Изменения <strong>заголовков ответа</strong> не видны в панели «Сеть». Проверьте в консоли: <code>fetch(url).then((r) =&gt; r.headers.get('...'))</code>."
   },
   "templateLibrary": {
@@ -599,12 +864,14 @@
     "ruleActionType": {
       "block": "Блокировать запрос",
       "redirect": "Перенаправить",
-      "injectParams": "Добавить параметры",
       "modifyHeaders": "Изменить заголовки",
       "mockResponse": "Мок ответа",
       "delay": "Ограничить сеть",
       "insertScript": "Внедрить скрипт",
-      "modifyRequest": "Изменить запрос"
+      "modifyRequest": "Изменить запрос",
+      "allow": "Разрешить",
+      "upgradeScheme": "Повысить протокол",
+      "allowAllRequests": "Разрешить все запросы"
     },
     "requestBodyMode": {
       "replace": "Заменить полностью",
@@ -655,10 +922,6 @@
       "wildcard": "Шаблон",
       "regex": "Регулярное выражение"
     },
-    "headerTarget": {
-      "request": "Заголовок запроса",
-      "response": "Заголовок ответа"
-    },
     "headerOperation": {
       "set": "Установить",
       "append": "Добавить",
@@ -667,6 +930,10 @@
     "ruleHitSkipReason": {
       "opaqueResponse": "Ответ непрозрачный (no-cors), его тело недоступно для чтения",
       "syncXhr": "Синхронный XMLHttpRequest не допускает асинхронной обработки"
+    },
+    "dnrRuleTarget": {
+      "dynamic": "Динамический",
+      "session": "Сессионный"
     }
   },
   "requestLog": {
@@ -707,5 +974,70 @@
     "loading": "Загрузка журнала запросов…",
     "backToRules": "Назад к правилам",
     "clearConfirm": "Очистить все записи этой вкладки ({{count}})? Отменить это действие нельзя."
+  },
+  "dnrIssue": {
+    "duplicateRuleId": "Внутренний конфликт с другим правилом в наборе {{target}}; пересохраните правило для автоматического исправления",
+    "unsupportedChromeVersion": "Текущая версия Chrome не поддерживает поля условий этого правила (изолировано): {{message}}",
+    "quotaExceeded": "Превышена квота браузера на правила DNR: {{message}}",
+    "invalidRegex": "Регулярное выражение не поддерживается движком Chrome RE2: {{message}}",
+    "rulesetSyncFailed": "Не удалось синхронизировать набор правил {{target}}: {{message}}",
+    "registrationRejected": "Браузер отклонил это правило: {{message}}"
+  },
+  "migration": {
+    "importSummary": "Импорт завершён, предупреждений миграции: {{count}}:",
+    "dnrMultiActionSplit": "Правило {{ruleId}} содержало несколько сетевых действий и было разделено на {{count}} отдельных правил DNR.",
+    "dnrScopeWindowOrGroupDisabled": "Правило {{ruleId}} использовало область «{{scopeLabel}}», не поддерживаемую DNR, и было отключено.",
+    "dnrBodyMatchStripped": "Условие сопоставления тела запроса в правиле DNR {{ruleId}} было удалено.",
+    "dnrWildcardSubstringSemantics": "Маска «{{pattern}}» в правиле {{ruleId}} перенесена в непривязанный DNR urlFilter (поиск подстроки).",
+    "dnrUrlFilterInvalidPrefix": "Шаблон «{{pattern}}» в правиле {{ruleId}} начинается с ||*, что отклоняется Chrome DNR.",
+    "dnrPatternNonAscii": "Шаблон «{{pattern}}» в правиле {{ruleId}} содержит не-ASCII символы и будет отклонён Chrome DNR.",
+    "dnrDynamicVariablesRemoved": "Поля ({{fields}}) в правиле {{ruleId}} содержат заполнители динамических переменных; начиная с v5, DNR сохраняет их буквально.",
+    "dnrDeprecatedDomainsMigrated": "Устаревшие domains / excludedDomains в правиле {{ruleId}} перенесены в initiatorDomains / excludedInitiatorDomains."
+  },
+  "ruleList": {
+    "sessionBadge": "Сессия",
+    "sessionBadgeTitle": "Использует tabIds / excludedTabIds; регистрируется в наборе session (ID вкладок могут измениться после перезапуска браузера)",
+    "priorityTitle": "Приоритет правила DNR: {{priority}} (выше — приоритетнее)",
+    "matchMode": {
+      "urlFilter": "urlFilter",
+      "regexFilter": "regexFilter",
+      "conditions": "Условия"
+    },
+    "methods": {
+      "excluded": "Кроме {{methods}}",
+      "excludedShort": "≠ {{methods}}"
+    },
+    "condition": {
+      "allUrls": "Все запросы",
+      "requestDomains": "Целевые домены: {{value}}",
+      "excludedRequestDomains": "Искл. целевые домены: {{value}}",
+      "initiatorDomains": "Домены-инициаторы: {{value}}",
+      "excludedInitiatorDomains": "Искл. домены-инициаторы: {{value}}",
+      "topDomains": "Верхние домены: {{value}}",
+      "excludedTopDomains": "Искл. верхние домены: {{value}}",
+      "resourceTypes": "Типы: {{value}}",
+      "excludedResourceTypes": "Искл. типы: {{value}}",
+      "allResourceTypes": "Все типы ресурсов (вкл. main_frame)",
+      "tabIds": "Вкладки: {{value}}",
+      "excludedTabIds": "Искл. вкладки: {{value}}",
+      "responseHeaders": "Заголовки ответа: {{value}}",
+      "excludedResponseHeaders": "Искл. заголовки ответа: {{value}}",
+      "domainTypeFirstParty": "Только собственные",
+      "domainTypeThirdParty": "Только сторонние",
+      "extraCount": "+{{count}}"
+    },
+    "redirectKind": {
+      "extensionPath": "Путь расширения",
+      "regexSubstitution": "Regex-подстановка",
+      "transform": "Преобразование URL",
+      "queryTransform": "Преобразование параметров"
+    }
+  },
+  "curlImport": {
+    "targetLabel": "Целевой канал",
+    "targetPagePatch": "Патч страницы · Мок-ответ",
+    "targetDnr": "Сеть DNR · Перенаправление",
+    "targetPagePatchHint": "Сохраняет URL, метод и тело запроса в виде черновика мок-ответа.",
+    "targetDnrHint": "Создаёт черновик нативного DNR-перенаправления (без фильтрации тела)."
   }
 }

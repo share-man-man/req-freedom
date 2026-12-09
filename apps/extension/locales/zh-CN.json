@@ -18,7 +18,7 @@
     },
     "forceHttps": {
       "name": "强制 HTTPS",
-      "description": "把匹配到的 http 请求重定向到同地址的 https。默认命中全部 http 请求。"
+      "description": "使用原生 DNR upgradeScheme 动作将匹配的 http 请求（|http://）升级为 https，默认包含主文档（main_frame）在内的全部资源类型。"
     },
     "mobileUaIos": {
       "name": "移动端 UA · iPhone",
@@ -121,10 +121,20 @@
       "insertScriptCode": "注入代码",
       "headerModification": "Header 修改项",
       "headerName": "Header 名称",
-      "requestBody": "请求体改写"
+      "requestBody": "请求体改写",
+      "dnrRule": "规则「{{ruleId}}」的 dnr 配置",
+      "dnrAction": "规则「{{ruleId}}」的 DNR action",
+      "dnrCondition": "规则「{{ruleId}}」的 DNR condition",
+      "dnrRedirect": "规则「{{ruleId}}」的 DNR redirect",
+      "dnrTransform": "规则「{{ruleId}}」的 DNR transform",
+      "dnrQueryTransform": "规则「{{ruleId}}」的 DNR queryTransform",
+      "dnrResponseHeaderCondition": "规则「{{ruleId}}」的 DNR 响应头条件"
     },
     "invalidModifyRequestConfig": "规则「{{ruleId}}」的请求改写至少需要配置请求头或请求体之一。",
-    "ruleSemanticInvalid": "规则「{{ruleId}}」不合法：{{reason}}"
+    "ruleSemanticInvalid": "规则「{{ruleId}}」不合法：{{reason}}",
+    "invalidDnrRuleStructure": "规则「{{ruleId}}」的 DNR 配置结构或字段类型不合法。",
+    "legacyDnrFieldsNotAllowed": "v5 网络层规则「{{ruleId}}」不允许携带旧版混合字段（matchType / pattern / methods / actions / bodyMatch / scope）。",
+    "duplicateDnrRuleId": "同一规则集内存在重复的 DNR 规则 ID #{{id}}。"
   },
   "ruleEditor": {
     "titleNew": "新建规则",
@@ -144,10 +154,6 @@
     "deleteActionSr": "删除动作",
     "selectActionHint": "勾选一个「{{groupTitle}}」动作开始配置",
     "actionDescription": {
-      "block": "直接阻断匹配到的请求",
-      "redirect": "把请求转发到另一个地址",
-      "injectParams": "向 URL 查询串追加或覆盖参数",
-      "modifyHeaders": "增删改请求头或响应头",
       "mockResponse": "拦截请求并自定义返回状态码、响应头与响应体",
       "delay": "为请求注入延迟与带宽限制",
       "insertScript": "按页面 URL 注入 JS / CSS",
@@ -155,14 +161,11 @@
     },
     "actionGroup": {
       "selectionMode": {
-        "exclusive": "互斥选项 · 选择一项",
         "combinable": "可组合选项",
         "standalone": "单独使用"
       },
       "dnr": {
-        "title": "网络层",
-        "hint": "作用于全部请求（含页面导航、静态资源），但读不到请求体",
-        "note": "拦截 / 重定向 / 参数注入三选一，Header 改写可叠加"
+        "hint": "作用于全部请求（含页面导航、静态资源），但读不到请求体"
       },
       "pagePatch": {
         "title": "页面内补丁",
@@ -171,11 +174,7 @@
       }
     },
     "describeAction": {
-      "block": "拦截：请求被直接阻断",
-      "redirect": "重定向 → {{url}}",
-      "injectParams": "注入参数：{{params}}",
       "empty": "（空）",
-      "modifyHeaders": "改写 Header：{{count}} 项",
       "mockResponse": "Mock 返回 HTTP {{statusCode}}",
       "mockResponsePassthrough": "Mock 改写真实响应",
       "mockResponseSse": "SSE Mock · {{count}} 条事件",
@@ -231,7 +230,48 @@
       "mockDelayInvalid": "Mock 延迟必须是非负有限数字",
       "mockPassthroughRequiresDynamic": "「基于真实响应」仅在动态 Mock 模式下可用",
       "mockSseConfigInvalid": "SSE Mock 须为静态模式、状态码 200、关闭基于真实响应、事件合法且手动模式不可循环",
-      "delayConfigInvalid": "限速档位或延迟、带宽数值不合法，需为非负有限数字"
+      "delayConfigInvalid": "限速档位或延迟、带宽数值不合法，需为非负有限数字",
+      "dnrRuleIdInvalid": "DNR 规则 ID 必须为 1–2147483647 之间的整数",
+      "dnrRuleIdDuplicate": "规则内部标识与其他规则冲突，请重新保存以自动修复",
+      "dnrPriorityInvalid": "优先级必须为 1–2147483647 之间的整数",
+      "dnrActionTypeInvalid": "不支持的 DNR 动作类型",
+      "dnrActionUnexpectedFields": "DNR 动作包含与当前动作类型不匹配的多余字段",
+      "dnrRedirectModeConflict": "redirect 必须在 url、extensionPath、regexSubstitution、transform 中精确四选一",
+      "dnrRedirectUrlInvalid": "重定向 URL 必须为合法的 http:、https: 或 chrome-extension: 绝对地址",
+      "dnrRedirectExtensionPathInvalid": "extensionPath 必须以 / 开头，且不能包含空白或控制字符",
+      "dnrRegexSubstitutionRequired": "正则替换模板（regexSubstitution）不能为空",
+      "dnrRegexSubstitutionRequiresFilter": "使用 regexSubstitution 时必须同时配置 condition.regexFilter",
+      "dnrTransformEmpty": "URL 变换（transform）至少需要配置一个子字段",
+      "dnrTransformSchemeInvalid": "transform.scheme 仅支持 http、https、chrome-extension 或 ftp",
+      "dnrTransformHostInvalid": "transform.host 必须为合法的 ASCII / punycode 域名、IPv4 或方括号 IPv6",
+      "dnrTransformPortInvalid": "transform.port 必须为空字符串 \"\" 或 1–65535 之间的纯数字",
+      "dnrTransformFragmentInvalid": "transform.fragment 非空时必须以 # 开头",
+      "dnrTransformQueryInvalid": "transform.query 非空时必须以 ? 开头",
+      "dnrTransformQueryConflict": "transform.query 与 transform.queryTransform 不能同时配置",
+      "dnrQueryTransformEmpty": "queryTransform 至少需要配置 removeParams 或 addOrReplaceParams",
+      "dnrQueryParamKeyRequired": "查询参数名（key）不能为空",
+      "dnrHeaderArrayEmpty": "Header 修改列表指定时不能为空数组",
+      "dnrHeaderRemoveValueForbidden": "remove 操作禁止填写 Header 值（value）",
+      "dnrHeaderValueRequired": "set / append 操作必须提供字符串类型的 Header 值",
+      "dnrAllowAllRequestsResourceTypesInvalid": "allowAllRequests 必须指定非空 resourceTypes 且仅允许 main_frame / sub_frame，不可使用 excludedResourceTypes",
+      "dnrUrlFilterConflict": "urlFilter 与 regexFilter 不能同时配置",
+      "dnrUrlFilterEmpty": "urlFilter 或 regexFilter 不能为空",
+      "dnrUrlFilterInvalidPrefix": "Chrome DNR 禁止 urlFilter 以 ||* 开头（请改用 *）",
+      "dnrCaseSensitiveInvalid": "isUrlFilterCaseSensitive 必须为布尔值",
+      "dnrDomainArrayEmpty": "正向域名列表不能为空数组",
+      "dnrDomainInvalid": "域名格式不合法：仅支持 ASCII / punycode 域名或 IPv4，禁止通配符、协议、端口、路径及首尾或连续点号",
+      "dnrDomainsConflict": "禁止混用已废弃的 domains / excludedDomains 与 initiatorDomains / excludedInitiatorDomains",
+      "dnrDomainTypeInvalid": "domainType 仅支持 firstParty 或 thirdParty",
+      "dnrResourceTypesConflict": "resourceTypes 与 excludedResourceTypes 不能同时配置",
+      "dnrResourceTypesEmpty": "「仅包含」模式下至少需要选择一种资源类型",
+      "dnrResourceTypeInvalid": "包含不受支持的 DNR 资源类型",
+      "dnrRequestMethodsConflict": "requestMethods 与 excludedRequestMethods 不能同时配置",
+      "dnrRequestMethodsEmpty": "「仅包含」模式下至少需要选择一种请求方法",
+      "dnrRequestMethodInvalid": "包含不受支持的 DNR 请求方法",
+      "dnrTabIdsEmpty": "tabIds 不能为空数组",
+      "dnrTabIdInvalid": "标签页 ID 必须为不小于 -1 的安全整数（-1 表示非标签页请求）",
+      "dnrResponseHeadersEmpty": "responseHeaders 条件列表不能为空数组",
+      "dnrResponseHeaderValuesEmpty": "响应头条件的 values 不能为空数组（匹配任意值请省略 values，匹配空值请添加 \"\"）"
     },
     "matchTester": {
       "trigger": "命中测试",
@@ -336,6 +376,232 @@
       "addHeader": "添加请求头",
       "headersHint": "仅作用于页面 fetch / 异步 XHR；跨域新增自定义头会触发 CORS 预检，修改 Cookie、Origin、Referer 等受保护头请改用「网络层」。",
       "forbiddenHeaderWarning": "浏览器规范禁止页面脚本修改该请求头，保存后会被静默忽略；如需修改请改用「网络层」的 Header 改写。"
+    },
+    "channelSwitch": {
+      "label": "执行通道",
+      "dnrDescription": "原生声明式规则，覆盖导航与静态资源",
+      "pagePatchDescription": "fetch / XHR 与脚本注入，支持 Mock 与请求体",
+      "embeddedLockedHint": "HAR 导入仅支持页面补丁",
+      "editSwitchWarning": "已切换通道，保存将覆盖原配置；保存前切回可恢复。"
+    },
+    "enabled": {
+      "ariaLabel": "启用或停用当前规则",
+      "label": "是否启用",
+      "on": "已启用",
+      "off": "已停用"
+    },
+    "jsonPreview": {
+      "title": "规则预览",
+      "ariaLabel": "DNR 规则只读预览",
+      "copy": "复制",
+      "copied": "已复制",
+      "openSplit": "右侧分栏",
+      "closeSplit": "收起分栏",
+      "docHintTrigger": "查看规则结构说明",
+      "docHint": "实时展示最终提交给浏览器的 Chrome DNR Rule JSON（已省略内部托管 id，敏感凭证已脱敏）。",
+      "docLinkLabel": "Chrome declarativeNetRequest.Rule 文档"
+    },
+    "dnr": {
+      "channelTitle": "网络层（DNR）",
+      "common": {
+        "removeToken": "移除 {{token}}",
+        "unsupportedFieldNotice": "当前浏览器不支持，规则未生效",
+        "removeField": "移除"
+      },
+      "target": {
+        "dynamic": "Dynamic",
+        "session": "Session"
+      },
+      "basic": {
+        "priorityLabel": "优先级",
+        "priorityHint": "正整数，默认 1，越大越优先。同级：allow > allowAllRequests > block > upgradeScheme > redirect。"
+      },
+      "action": {
+        "sectionTitle": "执行动作",
+        "typeLabel": "动作类型",
+        "allowAllRequestsNotice": "仅允许 resourceTypes 为 main_frame / sub_frame，禁用 excludedResourceTypes。",
+        "allowAllRequestsPreset": "设为 main_frame + sub_frame"
+      },
+      "actionType": {
+        "block": "拦截",
+        "redirect": "重定向",
+        "allow": "放行",
+        "upgradeScheme": "升级 HTTPS",
+        "modifyHeaders": "改写头",
+        "allowAllRequests": "放行整页"
+      },
+      "actionDescription": {
+        "block": "阻断命中请求，无需额外参数。",
+        "allow": "放行命中请求，抑制不高于本优先级的拦截、重定向与改写头。",
+        "upgradeScheme": "将 HTTP / FTP 请求升级为 HTTPS。",
+        "allowAllRequests": "放行命中文档及其发起的全部子请求。"
+      },
+      "redirect": {
+        "modeLabel": "重定向方式",
+        "modeUrl": "目标 URL",
+        "modeRegexSubstitution": "正则替换",
+        "modeTransform": "URL 变换",
+        "urlLabel": "目标地址",
+        "urlHint": "绝对 URL，仅限 http: / https: / chrome-extension:。",
+        "regexSubstitutionLabel": "正则替换模板",
+        "regexSubstitutionHint": "支持 \\0 与 \\1–\\9 捕获组，字面反斜杠写 \\\\。",
+        "regexRequiresFilterWarning": "需配合 condition.regexFilter 使用。",
+        "switchToRegexFilter": "切到 regexFilter",
+        "extensionPathPrunedNotice": "导入的 redirect.extensionPath 将原样保留；切换上方模式可替换。",
+        "restoreExtensionPath": "恢复 extensionPath"
+      },
+      "transform": {
+        "unchanged": "不修改",
+        "clearChip": "移除原值",
+        "clearChipTitle": "输出 \"\"，移除原 URL 中的该项",
+        "clearedPlaceholder": "将移除原值",
+        "schemeLabel": "协议",
+        "schemeHint": "仅限 http、https、chrome-extension、ftp（不可移除）。",
+        "hostLabel": "主机名",
+        "hostHint": "ASCII / punycode 域名、IPv4 或 [IPv6]，不含协议与端口。",
+        "portLabel": "端口",
+        "portHint": "1–65535；点「移除原值」输出 \"\" 去掉端口。",
+        "pathLabel": "路径",
+        "pathHint": "替换路径（通常 / 开头）；点「移除原值」输出 \"\"。",
+        "fragmentLabel": "锚点",
+        "fragmentHint": "需以 # 开头；点「移除原值」输出 \"\" 去掉锚点。",
+        "credentialsPrunedNotice": "导入的 URL 凭证（username / password）已脱敏只读保留，可按需删除。",
+        "credentialClearedValue": "已移除 (\"\")",
+        "removeCredential": "清除",
+        "querySectionLabel": "查询串改写",
+        "querySectionHint": "query 与 queryTransform 互斥。",
+        "queryModeOmit": "不修改",
+        "queryModeReplace": "整段",
+        "queryModeParams": "按参数",
+        "queryLabel": "完整查询串",
+        "queryHint": "需以 ? 开头；点「移除原值」输出 \"\" 去掉全部参数。",
+        "removeParamsLabel": "移除参数名",
+        "removeParamsHint": "Enter / 逗号添加，支持多行粘贴。",
+        "removeParamsPlaceholder": "如 utm_source, token",
+        "addOrReplaceLabel": "新增 / 替换参数",
+        "addOrReplaceHint": "按顺序应用，允许空值。",
+        "paramKeyPlaceholder": "参数名 key",
+        "paramValuePlaceholder": "参数值 value（可空）",
+        "replaceOnly": "仅替换已有",
+        "replaceOnlyHint": "仅在原 URL 已有该参数时替换，不新增。",
+        "addParam": "添加参数",
+        "queryOverlapWarning": "参数 {{keys}} 同时在移除与新增/替换列表中。"
+      },
+      "modifyHeaders": {
+        "requestLabel": "请求头",
+        "requestHint": "requestHeaders 与 responseHeaders 至少填一项。",
+        "addRequestHeader": "添加请求头",
+        "responseLabel": "响应头",
+        "responseHint": "append 支持任意合法头名；remove 无值。",
+        "addResponseHeader": "添加响应头"
+      },
+      "condition": {
+        "sectionTitle": "匹配条件"
+      },
+      "url": {
+        "cardTitle": "URL 匹配",
+        "modeNone": "不限 URL",
+        "modeNoneHint": "未设 URL 过滤，匹配全部 URL（仍受其他条件限制）。",
+        "urlFilterLabel": "URL 过滤",
+        "urlFilterHint": "仅 ASCII，默认子串匹配，禁止 ||* 开头。",
+        "syntaxTitle": "urlFilter 语法速查：",
+        "syntaxWildcard": "* 匹配任意数量字符",
+        "syntaxSeparator": "^ 匹配分隔符或 URL 末尾",
+        "syntaxDomainAnchor": "|| 锚定域名开头（含子域名）",
+        "syntaxEdgeAnchor": "| 锚定 URL 开头或结尾",
+        "syntaxForbidden": "注意：禁止以 ||* 开头（请直接写 *）。",
+        "regexFilterLabel": "RE2 正则",
+        "regexFilterHint": "Chrome RE2（仅 ASCII），停顿或失焦时自动预校验。",
+        "regexQuotaHint": "上限 1,000 条/规则集，不支持前后瞻与反向引用。",
+        "regexSupported": "浏览器 RE2 预校验通过",
+        "caseSensitiveLabel": "区分大小写",
+        "caseSensitiveHint": "默认不区分大小写"
+      },
+      "tester": {
+        "anyMethod": "跳过方法",
+        "anyResourceType": "跳过资源类型",
+        "scopeNote": "校验 URL、requestDomains、方法与资源类型；未填维度跳过。"
+      },
+      "typeMethod": {
+        "modeInclude": "仅包含",
+        "modeExclude": "排除",
+        "resourceTypesLabel": "资源类型",
+        "resourceTypesHint": "resourceTypes 与 excludedResourceTypes 互斥。",
+        "resourceModeDefault": "默认",
+        "presetAllWithMainFrame": "全部（含 main_frame）",
+        "presetApi": "API (xhr + ws)",
+        "presetNavigation": "页面导航 (main_frame)",
+        "presetStatic": "静态资源",
+        "defaultMainFrameExcludedNotice": "默认匹配除 main_frame 外的 14 类；需命中导航请选「全部（含 main_frame）」。",
+        "excludedEmptyAllMatchedNotice": "excludedResourceTypes: []，匹配含 main_frame 的全部 15 类。",
+        "excludedIncludesMainFrameNotice": "未排除 main_frame，将同时命中页面导航。",
+        "excludedExcludesMainFrameNotice": "匹配除标红项外的其余类型。",
+        "allowAllRequestsLockedHint": "allowAllRequests 仅允许 main_frame / sub_frame。",
+        "requestMethodsLabel": "请求方法",
+        "requestMethodsHint": "requestMethods 与 excludedRequestMethods 互斥。",
+        "methodModeAll": "不限",
+        "methodModeAllHint": "不限请求方法。",
+        "requestMethodsHttpOnlyNotice": "指定后仅匹配 HTTP / HTTPS 请求。",
+        "excludedRequestMethodsNonHttpNotice": "排除所选方法；注意不会排除非 HTTP / HTTPS 请求。",
+        "presetsLabel": "快捷："
+      },
+      "domains": {
+        "sectionHint": "ASCII / punycode（含子域），excluded* 优先。",
+        "commonHint": "Enter / 逗号添加，IDN 请转 punycode。",
+        "requestDomainsLabel": "请求域名",
+        "requestDomainsHint": "匹配请求 URL 域名。",
+        "excludedRequestDomainsLabel": "排除请求域名",
+        "initiatorDomainsLabel": "发起方域名",
+        "initiatorDomainsHint": "匹配发起文档 / Worker 域名。",
+        "excludedInitiatorDomainsLabel": "排除发起方域名",
+        "domainTypeLabel": "域关系",
+        "domainTypeHint": "按请求与发起方是否同站过滤。",
+        "domainTypeAll": "不限",
+        "domainType": {
+          "firstParty": "第一方",
+          "thirdParty": "第三方"
+        },
+        "topDomainsHint": "匹配顶层页面域名（含 iframe 所属主文档）。",
+        "topDomainsLabel": "顶层域名",
+        "excludedTopDomainsLabel": "排除顶层域名"
+      },
+      "tabs": {
+        "tabIdsLabel": "仅限标签页",
+        "tabIdsHint": "可与 excludedTabIds 共存（排除优先）；留空不限。",
+        "excludedTabIdsLabel": "排除标签页",
+        "excludedTabIdsHint": "优先于 tabIds；选 -1 排除非标签页请求。",
+        "nonTabShort": "非标签页",
+        "pickOpenTabs": "展开标签页列表",
+        "openTabsTitle": "选择标签页",
+        "inputPlaceholder": "搜索或输入标签 ID（支持 -1），Enter 添加",
+        "nonTabOption": "非标签页请求（后台 / SW）",
+        "sessionNotice": "会话级生效，重启后 ID 失效（excludedTabIds 可能命中全部）；-1 暂不记入命中日志。"
+      },
+      "responseHeaders": {
+        "stageAndGlobHint": "响应头阶段评估（excludedResponseHeaders 优先）。支持 *（任意）、?（0 或 1 字符）、\\* / \\? 转义、逗号与 \"\" 空值；仅设 excludedValues 仍要求头存在。",
+        "includeLabel": "匹配响应头",
+        "includeHint": "命中任意一条即生效；省略 values 仅检查头存在。",
+        "addInclude": "添加匹配响应头",
+        "excludeLabel": "排除响应头",
+        "excludeHint": "优先于 responseHeaders；命中即跳过。",
+        "addExclude": "添加排除响应头",
+        "headerNameLabel": "响应头名",
+        "valuesLabel": "允许值",
+        "valuesPlaceholder": "Enter 添加，如 text/html*",
+        "excludedValuesLabel": "排除值",
+        "excludedValuesPlaceholder": "Enter 添加，如 *no-store*",
+        "emptyValueToken": "\"\" (空值)",
+        "addEmptyValueTitle": "添加 \"\" 匹配空头值"
+      },
+      "warnings": {
+        "responseHeadersWithRequestHeaders": "响应头阶段评估，无法修改已发出的 requestHeaders。",
+        "regexLookaroundUnsupported": "Chrome RE2 不支持前后瞻断言（(?= / (?! / (?<= / (?<!）。"
+      },
+      "toolbar": {
+        "advanced": "高级配置",
+        "advancedHint": "展开后可配置区分大小写、资源类型、域名、标签页、响应头与优先级；关闭不会清空已填值。",
+        "configuredCount": "已配 {{count}}"
+      }
     }
   },
   "app": {
@@ -580,7 +846,6 @@
     "valuePlaceholder": "值（移除时留空）",
     "appendHint": "「追加」仅支持以上少数可多值的标准头；公司自定义头请改用「设置」，头名可任意填写。",
     "ineffectiveAppendWarning": "自定义请求头不支持「追加」，会被浏览器静默忽略，请改用「设置」。仅 Cookie、User-Agent、X-Forwarded-For 等少数标准头可追加。",
-    "addItem": "添加修改项",
     "responseHeaderHint": "提示：<strong>响应头</strong>的改写不会显示在浏览器「网络」面板里，看不到不等于没生效，可在控制台用 <code>fetch(url).then((r) =&gt; r.headers.get('...'))</code> 读取验证。"
   },
   "templateLibrary": {
@@ -599,12 +864,14 @@
     "ruleActionType": {
       "block": "拦截请求",
       "redirect": "重定向",
-      "injectParams": "参数注入",
       "modifyHeaders": "Header 改写",
       "mockResponse": "返回 Mock",
       "delay": "网络限速",
       "insertScript": "脚本注入",
-      "modifyRequest": "请求改写"
+      "modifyRequest": "请求改写",
+      "allow": "放行",
+      "upgradeScheme": "升级协议",
+      "allowAllRequests": "放行整页请求"
     },
     "requestBodyMode": {
       "replace": "整体替换",
@@ -655,10 +922,6 @@
       "wildcard": "通配符",
       "regex": "正则"
     },
-    "headerTarget": {
-      "request": "请求头",
-      "response": "响应头"
-    },
     "headerOperation": {
       "set": "设置",
       "append": "追加",
@@ -667,6 +930,10 @@
     "ruleHitSkipReason": {
       "opaqueResponse": "响应不透明（no-cors），读不到响应体",
       "syncXhr": "同步 XMLHttpRequest 容不下异步处理"
+    },
+    "dnrRuleTarget": {
+      "dynamic": "动态规则",
+      "session": "会话规则"
     }
   },
   "requestLog": {
@@ -707,5 +974,70 @@
     "loading": "正在读取请求日志…",
     "backToRules": "返回规则管理",
     "clearConfirm": "确定清空该标签页的 {{count}} 条记录吗？此操作不可撤销。"
+  },
+  "dnrIssue": {
+    "duplicateRuleId": "在{{target}}池中与其他规则发生内部冲突，请重新保存规则以自动修复",
+    "unsupportedChromeVersion": "当前 Chrome 版本不支持此规则的条件字段（已隔离未生效）：{{message}}",
+    "quotaExceeded": "超出浏览器 DNR 规则数量配额：{{message}}",
+    "invalidRegex": "正则表达式不被浏览器 RE2 引擎支持：{{message}}",
+    "rulesetSyncFailed": "{{target}}规则集同步失败：{{message}}",
+    "registrationRejected": "浏览器拒绝注册此规则：{{message}}"
+  },
+  "migration": {
+    "importSummary": "导入已完成，以下 {{count}} 项旧版配置迁移提醒请留意：",
+    "dnrMultiActionSplit": "规则 {{ruleId}} 包含多个网络层动作，已拆分为 {{count}} 条独立 DNR 规则。",
+    "dnrScopeWindowOrGroupDisabled": "规则 {{ruleId}} 原使用「{{scopeLabel}}」作用域，DNR 仅支持按标签页 ID 过滤，已自动停用。",
+    "dnrBodyMatchStripped": "规则 {{ruleId}} 携带的请求体匹配条件不适用于网络层，已移除。",
+    "dnrWildcardSubstringSemantics": "规则 {{ruleId}} 的通配符「{{pattern}}」已转为 DNR urlFilter（子串匹配语义），请确认匹配范围。",
+    "dnrUrlFilterInvalidPrefix": "规则 {{ruleId}} 的匹配模式「{{pattern}}」以 ||* 开头，Chrome DNR 不支持该前缀。",
+    "dnrPatternNonAscii": "规则 {{ruleId}} 的匹配模式「{{pattern}}」含非 ASCII 字符，Chrome DNR 将拒绝注册。",
+    "dnrDynamicVariablesRemoved": "规则 {{ruleId}} 的字段（{{fields}}）包含双花括号动态变量占位符，v5 起 DNR 不再解析动态变量而按字面量保留。",
+    "dnrDeprecatedDomainsMigrated": "规则 {{ruleId}} 中已废弃的 domains / excludedDomains 已自动迁移为 initiatorDomains / excludedInitiatorDomains。"
+  },
+  "ruleList": {
+    "sessionBadge": "会话",
+    "sessionBadgeTitle": "含 tabIds / excludedTabIds，注册于 session 规则集（标签页 ID 在浏览器重启后可能失效）",
+    "priorityTitle": "DNR 规则优先级：{{priority}}（数值越大越优先）",
+    "matchMode": {
+      "urlFilter": "urlFilter",
+      "regexFilter": "regexFilter",
+      "conditions": "条件匹配"
+    },
+    "methods": {
+      "excluded": "排除 {{methods}}",
+      "excludedShort": "≠ {{methods}}"
+    },
+    "condition": {
+      "allUrls": "全部请求",
+      "requestDomains": "目标域: {{value}}",
+      "excludedRequestDomains": "排除目标域: {{value}}",
+      "initiatorDomains": "发起域: {{value}}",
+      "excludedInitiatorDomains": "排除发起域: {{value}}",
+      "topDomains": "顶层域: {{value}}",
+      "excludedTopDomains": "排除顶层域: {{value}}",
+      "resourceTypes": "资源: {{value}}",
+      "excludedResourceTypes": "排除资源: {{value}}",
+      "allResourceTypes": "全部资源（含主文档）",
+      "tabIds": "标签页: {{value}}",
+      "excludedTabIds": "排除标签页: {{value}}",
+      "responseHeaders": "响应头: {{value}}",
+      "excludedResponseHeaders": "排除响应头: {{value}}",
+      "domainTypeFirstParty": "仅第一方",
+      "domainTypeThirdParty": "仅第三方",
+      "extraCount": "+{{count}}"
+    },
+    "redirectKind": {
+      "extensionPath": "扩展路径",
+      "regexSubstitution": "正则替换",
+      "transform": "URL 变换",
+      "queryTransform": "参数变换"
+    }
+  },
+  "curlImport": {
+    "targetLabel": "导入目标通道",
+    "targetPagePatch": "页面补丁 · Mock 响应",
+    "targetDnr": "网络层 DNR · 重定向",
+    "targetPagePatchHint": "保留 URL、方法与请求体，默认创建 Mock 响应草稿。",
+    "targetDnrHint": "生成原生 DNR 重定向草稿（不携带请求体匹配）。"
   }
 }

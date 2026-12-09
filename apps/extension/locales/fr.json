@@ -18,7 +18,7 @@
     },
     "forceHttps": {
       "name": "Forcer HTTPS",
-      "description": "Redirige les requêtes http correspondantes vers la même adresse en https. Toutes les requêtes http sont ciblées par défaut."
+      "description": "Utilise l’action DNR native upgradeScheme pour mettre à niveau les requêtes http correspondantes (|http://) vers https, y compris les navigations principales (main_frame)."
     },
     "mobileUaIos": {
       "name": "UA mobile · iPhone",
@@ -121,10 +121,20 @@
       "insertScriptCode": "code injecté",
       "headerModification": "modification d’en-tête",
       "headerName": "nom de l’en-tête",
-      "requestBody": "modification du corps de requête"
+      "requestBody": "modification du corps de requête",
+      "dnrRule": "la configuration dnr de la règle « {{ruleId}} »",
+      "dnrAction": "l’action DNR de la règle « {{ruleId}} »",
+      "dnrCondition": "la condition DNR de la règle « {{ruleId}} »",
+      "dnrRedirect": "la redirection DNR de la règle « {{ruleId}} »",
+      "dnrTransform": "la transformation DNR de la règle « {{ruleId}} »",
+      "dnrQueryTransform": "le queryTransform DNR de la règle « {{ruleId}} »",
+      "dnrResponseHeaderCondition": "la condition d’en-tête de réponse DNR de la règle « {{ruleId}} »"
     },
     "invalidModifyRequestConfig": "L'action modify-request de la règle « {{ruleId}} » nécessite au moins un en-tête ou une configuration de corps.",
-    "ruleSemanticInvalid": "La règle « {{ruleId}} » est invalide : {{reason}}"
+    "ruleSemanticInvalid": "La règle « {{ruleId}} » est invalide : {{reason}}",
+    "invalidDnrRuleStructure": "La règle « {{ruleId}} » possède une structure ou un type de champ DNR invalide.",
+    "legacyDnrFieldsNotAllowed": "La règle DNR v5 « {{ruleId}} » ne peut pas contenir d’anciens champs mixtes (matchType / pattern / methods / actions / bodyMatch / scope).",
+    "duplicateDnrRuleId": "ID de règle DNR #{{id}} en double dans le même ensemble de règles."
   },
   "ruleEditor": {
     "titleNew": "Nouvelle règle",
@@ -144,10 +154,6 @@
     "deleteActionSr": "Supprimer l’action",
     "selectActionHint": "Sélectionnez une action « {{groupTitle}} » pour commencer",
     "actionDescription": {
-      "block": "Bloquer directement la requête correspondante",
-      "redirect": "Transférer la requête vers une autre adresse",
-      "injectParams": "Ajouter ou remplacer des paramètres de requête",
-      "modifyHeaders": "Ajouter, supprimer ou modifier les en-têtes de requête/réponse",
       "mockResponse": "Intercepter la requête et personnaliser statut, en-têtes et corps de réponse",
       "delay": "Ajouter de la latence et des limites de débit à la requête",
       "insertScript": "Injecter du JS / CSS selon l’URL de la page",
@@ -155,14 +161,11 @@
     },
     "actionGroup": {
       "selectionMode": {
-        "exclusive": "Options exclusives · Un seul choix",
         "combinable": "Options combinables",
         "standalone": "Utiliser séparément"
       },
       "dnr": {
-        "title": "Couche réseau",
-        "hint": "S’applique à toutes les requêtes (navigation et ressources statiques comprises), sans pouvoir lire le corps",
-        "note": "Blocage / Redirection / Injection de paramètres sont exclusifs ; la modification des en-têtes peut s’y combiner"
+        "hint": "S’applique à toutes les requêtes (navigation et ressources statiques comprises), sans pouvoir lire le corps"
       },
       "pagePatch": {
         "title": "Patch de page",
@@ -172,11 +175,7 @@
     },
     "describeAction": {
       "mockResponseSse": "SSE mock · {{count}} events",
-      "block": "Blocage : requête bloquée",
-      "redirect": "Rediriger → {{url}}",
-      "injectParams": "Injecter les paramètres : {{params}}",
       "empty": "(vide)",
-      "modifyHeaders": "Modifier les en-têtes : {{count}} élément(s)",
       "mockResponse": "Le mock renvoie HTTP {{statusCode}}",
       "mockResponsePassthrough": "Le mock réécrit la réponse réelle",
       "delay": "Limitation : {{preset}}",
@@ -231,7 +230,48 @@
       "mockDelayInvalid": "Le délai du mock doit être un nombre fini non négatif",
       "mockPassthroughRequiresDynamic": "« Utiliser la vraie réponse » n'est disponible qu'en mode mock dynamique",
       "mockSseConfigInvalid": "Un mock SSE exige le mode statique, le statut 200, pas de passthrough, des événements valides et aucune boucle en mode manuel",
-      "delayConfigInvalid": "Le préréglage de limitation doit être valide et la latence/bande passante doivent être des nombres finis non négatifs"
+      "delayConfigInvalid": "Le préréglage de limitation doit être valide et la latence/bande passante doivent être des nombres finis non négatifs",
+      "dnrRuleIdInvalid": "L’ID de règle DNR doit être un entier compris entre 1 et 2147483647",
+      "dnrRuleIdDuplicate": "Conflit interne avec une autre règle ; veuillez enregistrer à nouveau pour le résoudre automatiquement",
+      "dnrPriorityInvalid": "La priorité doit être un entier compris entre 1 et 2147483647",
+      "dnrActionTypeInvalid": "Type d’action DNR non pris en charge",
+      "dnrActionUnexpectedFields": "L’action DNR contient des champs inattendus pour ce type",
+      "dnrRedirectModeConflict": "redirect doit définir exactement un champ parmi url, extensionPath, regexSubstitution ou transform",
+      "dnrRedirectUrlInvalid": "L’URL de redirection doit être une URL absolue valide http:, https: ou chrome-extension:",
+      "dnrRedirectExtensionPathInvalid": "extensionPath doit commencer par / et ne contenir aucun espace ni caractère de contrôle",
+      "dnrRegexSubstitutionRequired": "La substitution regex (regexSubstitution) ne peut pas être vide",
+      "dnrRegexSubstitutionRequiresFilter": "regexSubstitution nécessite que condition.regexFilter soit défini",
+      "dnrTransformEmpty": "La transformation d’URL (transform) nécessite au moins un sous-champ défini",
+      "dnrTransformSchemeInvalid": "transform.scheme autorise uniquement http, https, chrome-extension ou ftp",
+      "dnrTransformHostInvalid": "transform.host doit être un domaine ASCII / punycode valide, une IPv4 ou une IPv6 entre crochets",
+      "dnrTransformPortInvalid": "transform.port doit être une chaîne vide \"\" ou un nombre de 1 à 65535",
+      "dnrTransformFragmentInvalid": "transform.fragment doit commencer par # lorsqu’il n’est pas vide",
+      "dnrTransformQueryInvalid": "transform.query doit commencer par ? lorsqu’il n’est pas vide",
+      "dnrTransformQueryConflict": "transform.query et transform.queryTransform ne peuvent pas être utilisés ensemble",
+      "dnrQueryTransformEmpty": "queryTransform nécessite removeParams ou addOrReplaceParams",
+      "dnrQueryParamKeyRequired": "La clé du paramètre de requête ne peut pas être vide",
+      "dnrHeaderArrayEmpty": "La liste de modification d’en-têtes ne peut pas être un tableau vide",
+      "dnrHeaderRemoveValueForbidden": "L’opération remove ne doit pas inclure de valeur d’en-tête",
+      "dnrHeaderValueRequired": "Les opérations set / append nécessitent une valeur d’en-tête de type chaîne",
+      "dnrAllowAllRequestsResourceTypesInvalid": "allowAllRequests exige une liste resourceTypes non vide limitée à main_frame / sub_frame (excludedResourceTypes interdit)",
+      "dnrUrlFilterConflict": "urlFilter et regexFilter ne peuvent pas être définis ensemble",
+      "dnrUrlFilterEmpty": "urlFilter ou regexFilter ne peut pas être vide",
+      "dnrUrlFilterInvalidPrefix": "Chrome DNR rejette un urlFilter commençant par ||* (utilisez * à la place)",
+      "dnrCaseSensitiveInvalid": "isUrlFilterCaseSensitive doit être un booléen",
+      "dnrDomainArrayEmpty": "La liste des domaines inclus ne peut pas être un tableau vide",
+      "dnrDomainInvalid": "Domaine invalide : utilisez un domaine ASCII / punycode ou une IPv4 sans caractère générique, protocole, port, chemin ni point initial, final ou doublé",
+      "dnrDomainsConflict": "Impossible de mélanger les champs obsolètes domains / excludedDomains avec initiatorDomains / excludedInitiatorDomains",
+      "dnrDomainTypeInvalid": "domainType doit être firstParty ou thirdParty",
+      "dnrResourceTypesConflict": "resourceTypes et excludedResourceTypes ne peuvent pas être définis ensemble",
+      "dnrResourceTypesEmpty": "Sélectionnez au moins un type de ressource en mode Inclure",
+      "dnrResourceTypeInvalid": "Contient un type de ressource DNR non pris en charge",
+      "dnrRequestMethodsConflict": "requestMethods et excludedRequestMethods ne peuvent pas être définis ensemble",
+      "dnrRequestMethodsEmpty": "Sélectionnez au moins une méthode de requête en mode Inclure",
+      "dnrRequestMethodInvalid": "Contient une méthode de requête DNR non prise en charge",
+      "dnrTabIdsEmpty": "tabIds ne peut pas être un tableau vide",
+      "dnrTabIdInvalid": "L’ID d’onglet doit être un entier >= -1 (-1 représente les requêtes hors onglet)",
+      "dnrResponseHeadersEmpty": "La liste de conditions responseHeaders ne peut pas être un tableau vide",
+      "dnrResponseHeaderValuesEmpty": "values d’en-tête de réponse ne peut pas être vide (omettez values pour vérifier la présence, ou ajoutez \"\" pour une valeur vide)"
     },
     "matchTester": {
       "trigger": "Tester la correspondance",
@@ -336,6 +376,232 @@
       "addHeader": "Ajouter un en-tête de requête",
       "headersHint": "S'applique uniquement aux appels fetch / XHR asynchrones de la page. L'ajout d'en-têtes personnalisés cross-origin déclenche un pré-contrôle CORS ; utilisez la couche réseau pour Cookie, Origin ou Referer.",
       "forbiddenHeaderWarning": "Les navigateurs interdisent aux scripts de page de modifier cet en-tête et l'ignoreront. Utilisez Modifier les en-têtes dans la couche réseau."
+    },
+    "channelSwitch": {
+      "label": "Canal d’exécution",
+      "dnrDescription": "Règles natives pour navigation et ressources statiques",
+      "pagePatchDescription": "fetch / XHR, scripts, simulation et corps de requête",
+      "embeddedLockedHint": "HAR limité à Patch de page",
+      "editSwitchWarning": "Canal modifié. Enregistrer remplace l’ancienne config ; revenez avant pour restaurer."
+    },
+    "enabled": {
+      "ariaLabel": "Activer ou désactiver cette règle",
+      "label": "Activée",
+      "on": "Activée",
+      "off": "Désactivée"
+    },
+    "jsonPreview": {
+      "title": "Aperçu de la règle",
+      "ariaLabel": "Aperçu en lecture seule de la règle DNR",
+      "copy": "Copier",
+      "copied": "Copié",
+      "openSplit": "Ancrer à droite",
+      "closeSplit": "Fermer le volet",
+      "docHintTrigger": "Voir la documentation du schéma",
+      "docHint": "Aperçu en direct du JSON Chrome DNR Rule envoyé au navigateur (id géré omis, identifiants masqués).",
+      "docLinkLabel": "Docs Chrome declarativeNetRequest.Rule"
+    },
+    "dnr": {
+      "channelTitle": "Réseau (DNR)",
+      "common": {
+        "removeToken": "Supprimer {{token}}",
+        "unsupportedFieldNotice": "Non pris en charge par ce navigateur ; la règle est inactive.",
+        "removeField": "Supprimer"
+      },
+      "target": {
+        "dynamic": "Dynamic",
+        "session": "Session"
+      },
+      "basic": {
+        "priorityLabel": "Priorité",
+        "priorityHint": "Entier >= 1 (1 par défaut, plus haut gagne). Égalité : allow > allowAllRequests > block > upgradeScheme > redirect."
+      },
+      "action": {
+        "sectionTitle": "Action",
+        "typeLabel": "Type d’action",
+        "allowAllRequestsNotice": "resourceTypes limité à main_frame / sub_frame (excludedResourceTypes interdit).",
+        "allowAllRequestsPreset": "Définir main_frame + sub_frame"
+      },
+      "actionType": {
+        "block": "Bloquer",
+        "redirect": "Rediriger",
+        "allow": "Autoriser",
+        "upgradeScheme": "Passer HTTPS",
+        "modifyHeaders": "Modifier en-têtes",
+        "allowAllRequests": "Tout autoriser"
+      },
+      "actionDescription": {
+        "block": "Bloque les requêtes correspondantes.",
+        "allow": "Autorise la requête et neutralise les règles de priorité inférieure ou égale.",
+        "upgradeScheme": "Passe les requêtes HTTP/FTP en HTTPS.",
+        "allowAllRequests": "Autorise toutes les requêtes du cadre correspondant."
+      },
+      "redirect": {
+        "modeLabel": "Mode de redirection",
+        "modeUrl": "URL cible",
+        "modeRegexSubstitution": "Substitution regex",
+        "modeTransform": "Transformation d’URL",
+        "urlLabel": "URL cible",
+        "urlHint": "URL absolue http:, https: ou chrome-extension:.",
+        "regexSubstitutionLabel": "Substitution regex",
+        "regexSubstitutionHint": "Accepte \\0 et \\1–\\9 ; échappez \\ en \\\\.",
+        "regexRequiresFilterWarning": "Requiert condition.regexFilter.",
+        "switchToRegexFilter": "Passer à regexFilter",
+        "extensionPathPrunedNotice": "redirect.extensionPath importé est conservé sauf changement de mode ci-dessus.",
+        "restoreExtensionPath": "Restaurer extensionPath"
+      },
+      "transform": {
+        "unchanged": "Inchangé",
+        "clearChip": "Retirer",
+        "clearChipTitle": "Envoie \"\" pour retirer ce segment de l’URL",
+        "clearedPlaceholder": "Valeur d’origine retirée",
+        "schemeLabel": "Protocole",
+        "schemeHint": "Uniquement http, https, chrome-extension ou ftp (non retirable).",
+        "hostLabel": "Hôte",
+        "hostHint": "Domaine ASCII/punycode, IPv4 ou [IPv6] ; sans protocole ni port.",
+        "portLabel": "Port",
+        "portHint": "1–65535 ; Retirer envoie \"\" pour ôter le port.",
+        "pathLabel": "Chemin",
+        "pathHint": "Remplace le chemin (souvent /...) ; Retirer envoie \"\".",
+        "fragmentLabel": "Fragment",
+        "fragmentHint": "Doit commencer par # ; Retirer envoie \"\".",
+        "credentialsPrunedNotice": "Identifiants URL importés (username / password) masqués en lecture seule.",
+        "credentialClearedValue": "Retiré (\"\")",
+        "removeCredential": "Supprimer",
+        "querySectionLabel": "Modification de la requête",
+        "querySectionHint": "query et queryTransform s’excluent mutuellement.",
+        "queryModeOmit": "Inchangée",
+        "queryModeReplace": "Complète",
+        "queryModeParams": "Par paramètre",
+        "queryLabel": "Chaîne de requête",
+        "queryHint": "Doit commencer par ? ; Retirer envoie \"\" pour supprimer tous les paramètres.",
+        "removeParamsLabel": "Supprimer les paramètres",
+        "removeParamsHint": "Entrée ou virgule pour ajouter ; collage multiligne accepté.",
+        "removeParamsPlaceholder": "ex. utm_source, token",
+        "addOrReplaceLabel": "Ajouter / remplacer",
+        "addOrReplaceHint": "Appliqués dans l’ordre ; valeurs vides autorisées.",
+        "paramKeyPlaceholder": "Clé",
+        "paramValuePlaceholder": "Valeur (facultative)",
+        "replaceOnly": "Remplacer uniquement",
+        "replaceOnlyHint": "Met à jour uniquement si le paramètre existe déjà.",
+        "addParam": "Ajouter un paramètre",
+        "queryOverlapWarning": "Paramètre(s) {{keys}} dans removeParams et addOrReplaceParams."
+      },
+      "modifyHeaders": {
+        "requestLabel": "En-têtes de requête",
+        "requestHint": "Renseignez requestHeaders ou responseHeaders (au moins un).",
+        "addRequestHeader": "Ajouter un en-tête de requête",
+        "responseLabel": "En-têtes de réponse",
+        "responseHint": "append accepte tout en-tête valide ; remove omet la valeur.",
+        "addResponseHeader": "Ajouter un en-tête de réponse"
+      },
+      "condition": {
+        "sectionTitle": "Conditions"
+      },
+      "url": {
+        "cardTitle": "Filtre d’URL",
+        "modeNone": "Toute URL",
+        "modeNoneHint": "Correspond à toutes les URL (selon les autres conditions).",
+        "urlFilterLabel": "Filtre URL",
+        "urlFilterHint": "ASCII uniq., sous-chaîne, interdit de commencer par ||*.",
+        "syntaxTitle": "Syntaxe urlFilter :",
+        "syntaxWildcard": "* correspond à n’importe quelle séquence de caractères",
+        "syntaxSeparator": "^ correspond à un séparateur ou à la fin d’URL",
+        "syntaxDomainAnchor": "|| ancre le début du domaine (sous-domaines inclus)",
+        "syntaxEdgeAnchor": "| ancre le début ou la fin de l’URL",
+        "syntaxForbidden": "Remarque : impossible de commencer par ||* (utilisez * à la place).",
+        "regexFilterLabel": "Regex RE2",
+        "regexFilterHint": "Chrome RE2 (ASCII). Vérifiée via isRegexSupported à la pause/sortie.",
+        "regexQuotaHint": "Limite : 1 000/ensemble. Sans lookarounds ni références arrière.",
+        "regexSupported": "Prise en charge par le moteur RE2 du navigateur",
+        "caseSensitiveLabel": "Sensible à la casse",
+        "caseSensitiveHint": "Insensible à la casse par défaut"
+      },
+      "tester": {
+        "anyMethod": "Ignorer la méthode",
+        "anyResourceType": "Ignorer le type de ressource",
+        "scopeNote": "Vérifie URL, requestDomains, méthode et resourceType ; reste ignoré."
+      },
+      "typeMethod": {
+        "modeInclude": "Inclure",
+        "modeExclude": "Exclure",
+        "resourceTypesLabel": "Types de ressources",
+        "resourceTypesHint": "Exclusif avec excludedResourceTypes.",
+        "resourceModeDefault": "Par défaut",
+        "presetAllWithMainFrame": "Tous (main_frame inclus)",
+        "presetApi": "API (xhr + ws)",
+        "presetNavigation": "Navigation (main_frame)",
+        "presetStatic": "Ressources statiques",
+        "defaultMainFrameExcludedNotice": "Exclut main_frame par défaut (14 types). Choisissez « Tous (main_frame inclus) » pour navigations.",
+        "excludedEmptyAllMatchedNotice": "excludedResourceTypes: [] — les 15 types incl. main_frame.",
+        "excludedIncludesMainFrameNotice": "Inclut les navigations main_frame.",
+        "excludedExcludesMainFrameNotice": "Tous les types sauf ceux mis en évidence.",
+        "allowAllRequestsLockedHint": "Verrouillé sur main_frame / sub_frame pour allowAllRequests.",
+        "requestMethodsLabel": "Méthodes de requête",
+        "requestMethodsHint": "Mutuellement exclusifs.",
+        "methodModeAll": "Toutes",
+        "methodModeAllHint": "Toute méthode HTTP.",
+        "requestMethodsHttpOnlyNotice": "Requêtes HTTP / HTTPS uniquement.",
+        "excludedRequestMethodsNonHttpNotice": "Exclut la sélection ; n’exclut PAS les requêtes non HTTP/HTTPS.",
+        "presetsLabel": "Préréglages :"
+      },
+      "domains": {
+        "sectionHint": "ASCII/punycode (sous-domaines inclus) ; excluded* prime.",
+        "commonHint": "Entrée ou virgule ; punycode requis pour IDN.",
+        "requestDomainsLabel": "Domaines cibles",
+        "requestDomainsHint": "Domaine de l’URL cible.",
+        "excludedRequestDomainsLabel": "Domaines cibles exclus",
+        "initiatorDomainsLabel": "Domaines initiateurs",
+        "initiatorDomainsHint": "Domaine du document/worker initiateur.",
+        "excludedInitiatorDomainsLabel": "Domaines initiateurs exclus",
+        "domainTypeLabel": "Type de domaine",
+        "domainTypeHint": "Filtrer même site vs tiers.",
+        "domainTypeAll": "Tous",
+        "domainType": {
+          "firstParty": "Interne",
+          "thirdParty": "Tiers"
+        },
+        "topDomainsHint": "Domaine de la page principale (y compris le parent d’un iframe).",
+        "topDomainsLabel": "Domaines principaux",
+        "excludedTopDomainsLabel": "Domaines principaux exclus"
+      },
+      "tabs": {
+        "tabIdsLabel": "Onglets inclus",
+        "tabIdsHint": "Coexiste avec excludedTabIds (exclusion prime). Vide = tous.",
+        "excludedTabIdsLabel": "Onglets exclus",
+        "excludedTabIdsHint": "Prime sur tabIds ; -1 exclut les requêtes hors onglet.",
+        "nonTabShort": "hors onglet",
+        "pickOpenTabs": "Ouvrir/fermer la liste des onglets",
+        "openTabsTitle": "Choisir des onglets",
+        "inputPlaceholder": "Chercher ou saisir un ID (-1 accepté), Entrée",
+        "nonTabOption": "Hors onglet (arrière-plan / SW)",
+        "sessionNotice": "Session uniq. ; les ID changent au redémarrage (excludedTabIds peut tout cibler). -1 exclu du journal."
+      },
+      "responseHeaders": {
+        "stageAndGlobHint": "Évalué sur les en-têtes de réponse (excludedResponseHeaders prime). * (tout), ? (0–1 car.), \\* / \\?, virgules, \"\" vide. excludedValues seul exige la présence de l’en-tête.",
+        "includeLabel": "En-têtes de réponse correspondants",
+        "includeHint": "Une correspondance suffit ; omettez values pour tester la présence.",
+        "addInclude": "Ajouter une condition d’en-tête",
+        "excludeLabel": "En-têtes de réponse exclus",
+        "excludeHint": "Prime sur responseHeaders ; toute correspondance ignore la règle.",
+        "addExclude": "Ajouter un en-tête exclu",
+        "headerNameLabel": "Nom de l’en-tête",
+        "valuesLabel": "Valeurs",
+        "valuesPlaceholder": "Entrée, ex. text/html*",
+        "excludedValuesLabel": "Valeurs exclues",
+        "excludedValuesPlaceholder": "Entrée, ex. *no-store*",
+        "emptyValueToken": "\"\" (vide)",
+        "addEmptyValueTitle": "Ajouter \"\" pour valeur vide"
+      },
+      "warnings": {
+        "responseHeadersWithRequestHeaders": "Évaluée sur la réponse ; impossible de modifier requestHeaders.",
+        "regexLookaroundUnsupported": "RE2 ne prend pas en charge les assertions avant/arrière ((?= / (?! / (?<= / (?<!)."
+      },
+      "toolbar": {
+        "advanced": "Paramètres avancés",
+        "advancedHint": "Affiche la casse, les types de ressources, domaines, onglets, en-têtes de réponse et priorité. Désactiver conserve les valeurs saisies.",
+        "configuredCount": "{{count}} déf."
+      }
     }
   },
   "app": {
@@ -580,7 +846,6 @@
     "valuePlaceholder": "Valeur (laisser vide pour supprimer)",
     "appendHint": "« Ajouter » ne prend en charge que les en-têtes standard multivalués ci-dessus ; pour un en-tête personnalisé, utilisez « Définir ».",
     "ineffectiveAppendWarning": "Les en-têtes personnalisés ne prennent pas en charge « Ajouter » ; le navigateur l’ignore. Utilisez « Définir ». Seuls Cookie, User-Agent, X-Forwarded-For, etc. peuvent être ajoutés.",
-    "addItem": "Ajouter une modification",
     "responseHeaderHint": "Conseil : les modifications des <strong>en-têtes de réponse</strong> n’apparaissent pas dans le panneau Réseau. Vérifiez dans la console avec <code>fetch(url).then((r) =&gt; r.headers.get('...'))</code>."
   },
   "templateLibrary": {
@@ -599,12 +864,14 @@
     "ruleActionType": {
       "block": "Bloquer la requête",
       "redirect": "Rediriger",
-      "injectParams": "Injecter des paramètres",
       "modifyHeaders": "Modifier les en-têtes",
       "mockResponse": "Mock de réponse",
       "delay": "Limiter le débit",
       "insertScript": "Injecter un script",
-      "modifyRequest": "Modifier la requête"
+      "modifyRequest": "Modifier la requête",
+      "allow": "Autoriser",
+      "upgradeScheme": "Mettre à niveau le protocole",
+      "allowAllRequests": "Autoriser toutes les requêtes"
     },
     "requestBodyMode": {
       "replace": "Remplacer entièrement",
@@ -655,10 +922,6 @@
       "wildcard": "Joker",
       "regex": "Expression régulière"
     },
-    "headerTarget": {
-      "request": "En-tête de requête",
-      "response": "En-tête de réponse"
-    },
     "headerOperation": {
       "set": "Définir",
       "append": "Ajouter",
@@ -667,6 +930,10 @@
     "ruleHitSkipReason": {
       "opaqueResponse": "La réponse est opaque (no-cors), son corps est illisible",
       "syncXhr": "Un XMLHttpRequest synchrone ne laisse pas place au traitement asynchrone"
+    },
+    "dnrRuleTarget": {
+      "dynamic": "Dynamique",
+      "session": "Session"
     }
   },
   "requestLog": {
@@ -707,5 +974,70 @@
     "loading": "Chargement du journal des requêtes…",
     "backToRules": "Retour aux règles",
     "clearConfirm": "Vider les {{count}} entrées de cet onglet ? Cette action est irréversible."
+  },
+  "dnrIssue": {
+    "duplicateRuleId": "Conflit interne avec une autre règle dans l’ensemble {{target}} ; réenregistrez la règle pour le résoudre automatiquement",
+    "unsupportedChromeVersion": "La version actuelle de Chrome ne prend pas en charge les champs de condition de cette règle (isolée) : {{message}}",
+    "quotaExceeded": "Quota de règles DNR du navigateur dépassé : {{message}}",
+    "invalidRegex": "Expression régulière non prise en charge par le moteur RE2 de Chrome : {{message}}",
+    "rulesetSyncFailed": "Échec de la synchronisation de l’ensemble de règles {{target}} : {{message}}",
+    "registrationRejected": "Le navigateur a rejeté cette règle : {{message}}"
+  },
+  "migration": {
+    "importSummary": "Importation terminée avec {{count}} avis de migration :",
+    "dnrMultiActionSplit": "La règle {{ruleId}} contenait plusieurs actions réseau et a été divisée en {{count}} règles DNR distinctes.",
+    "dnrScopeWindowOrGroupDisabled": "La règle {{ruleId}} utilisait la portée « {{scopeLabel}} », non prise en charge par DNR, et a été désactivée.",
+    "dnrBodyMatchStripped": "La condition de correspondance sur le corps de requête de la règle DNR {{ruleId}} a été supprimée.",
+    "dnrWildcardSubstringSemantics": "Le motif générique « {{pattern}} » de la règle {{ruleId}} a été migré vers un urlFilter DNR non ancré (correspondance par sous-chaîne).",
+    "dnrUrlFilterInvalidPrefix": "Le motif « {{pattern}} » de la règle {{ruleId}} commence par ||*, préfixe rejeté par Chrome DNR.",
+    "dnrPatternNonAscii": "Le motif « {{pattern}} » de la règle {{ruleId}} contient des caractères non ASCII et sera rejeté par Chrome DNR.",
+    "dnrDynamicVariablesRemoved": "Les champs ({{fields}}) de la règle {{ruleId}} contiennent des espaces réservés de variables dynamiques ; depuis la v5, DNR les conserve de manière littérale.",
+    "dnrDeprecatedDomainsMigrated": "Les champs obsolètes domains / excludedDomains de la règle {{ruleId}} ont été migrés vers initiatorDomains / excludedInitiatorDomains."
+  },
+  "ruleList": {
+    "sessionBadge": "Session",
+    "sessionBadgeTitle": "Utilise tabIds / excludedTabIds ; enregistrée dans l’ensemble session (les ID d’onglet peuvent changer après redémarrage du navigateur)",
+    "priorityTitle": "Priorité de règle DNR : {{priority}} (la plus élevée l’emporte)",
+    "matchMode": {
+      "urlFilter": "urlFilter",
+      "regexFilter": "regexFilter",
+      "conditions": "Conditions"
+    },
+    "methods": {
+      "excluded": "Sauf {{methods}}",
+      "excludedShort": "≠ {{methods}}"
+    },
+    "condition": {
+      "allUrls": "Toutes les requêtes",
+      "requestDomains": "Domaines cibles : {{value}}",
+      "excludedRequestDomains": "Domaines cibles exclus : {{value}}",
+      "initiatorDomains": "Domaines initiateurs : {{value}}",
+      "excludedInitiatorDomains": "Domaines initiateurs exclus : {{value}}",
+      "topDomains": "Domaines principaux : {{value}}",
+      "excludedTopDomains": "Domaines principaux exclus : {{value}}",
+      "resourceTypes": "Types : {{value}}",
+      "excludedResourceTypes": "Types exclus : {{value}}",
+      "allResourceTypes": "Tous les types de ressources (main_frame inclus)",
+      "tabIds": "Onglets : {{value}}",
+      "excludedTabIds": "Onglets exclus : {{value}}",
+      "responseHeaders": "En-têtes de réponse : {{value}}",
+      "excludedResponseHeaders": "En-têtes de réponse exclus : {{value}}",
+      "domainTypeFirstParty": "Interne uniquement",
+      "domainTypeThirdParty": "Tiers uniquement",
+      "extraCount": "+{{count}}"
+    },
+    "redirectKind": {
+      "extensionPath": "Chemin d’extension",
+      "regexSubstitution": "Substitution regex",
+      "transform": "Transformation d’URL",
+      "queryTransform": "Transformation de paramètres"
+    }
+  },
+  "curlImport": {
+    "targetLabel": "Canal cible",
+    "targetPagePatch": "Patch de page · Réponse simulée",
+    "targetDnr": "Réseau DNR · Redirection",
+    "targetPagePatchHint": "Conserve l’URL, la méthode et le corps sous forme de brouillon de réponse simulée.",
+    "targetDnrHint": "Crée un brouillon de redirection DNR native (sans filtrage sur le corps)."
   }
 }

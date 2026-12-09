@@ -18,7 +18,7 @@
     },
     "forceHttps": {
       "name": "Force HTTPS",
-      "description": "Redirects matching http requests to the same address over https. Matches all http requests by default."
+      "description": "Uses native DNR upgradeScheme to upgrade matching http requests (|http://) to https, including top-level main_frame navigations."
     },
     "mobileUaIos": {
       "name": "Mobile UA · iPhone",
@@ -121,10 +121,20 @@
       "insertScriptCode": "injected code",
       "headerModification": "header modification",
       "headerName": "header name",
-      "requestBody": "request body modification"
+      "requestBody": "request body modification",
+      "dnrRule": "rule \"{{ruleId}}\" dnr config",
+      "dnrAction": "rule \"{{ruleId}}\" DNR action",
+      "dnrCondition": "rule \"{{ruleId}}\" DNR condition",
+      "dnrRedirect": "rule \"{{ruleId}}\" DNR redirect",
+      "dnrTransform": "rule \"{{ruleId}}\" DNR transform",
+      "dnrQueryTransform": "rule \"{{ruleId}}\" DNR queryTransform",
+      "dnrResponseHeaderCondition": "rule \"{{ruleId}}\" DNR response header condition"
     },
     "invalidModifyRequestConfig": "Rule \"{{ruleId}}\" modify-request action requires at least one request header or a request body configuration.",
-    "ruleSemanticInvalid": "Rule \"{{ruleId}}\" is invalid: {{reason}}"
+    "ruleSemanticInvalid": "Rule \"{{ruleId}}\" is invalid: {{reason}}",
+    "invalidDnrRuleStructure": "Rule \"{{ruleId}}\" has an invalid DNR structure or field type.",
+    "legacyDnrFieldsNotAllowed": "v5 DNR rule \"{{ruleId}}\" cannot contain legacy mixed fields (matchType / pattern / methods / actions / bodyMatch / scope).",
+    "duplicateDnrRuleId": "Duplicate DNR rule ID #{{id}} within the same ruleset."
   },
   "ruleEditor": {
     "titleNew": "New Rule",
@@ -144,10 +154,6 @@
     "deleteActionSr": "Delete action",
     "selectActionHint": "Check a \"{{groupTitle}}\" action to start configuring",
     "actionDescription": {
-      "block": "Block the matched request directly",
-      "redirect": "Forward the request to another address",
-      "injectParams": "Append or override query string params",
-      "modifyHeaders": "Add, remove, or modify request/response headers",
       "mockResponse": "Intercept the request and customize status code, response headers, and body",
       "delay": "Inject latency and bandwidth limits into the request",
       "insertScript": "Inject JS / CSS by page URL",
@@ -155,14 +161,11 @@
     },
     "actionGroup": {
       "selectionMode": {
-        "exclusive": "Mutually exclusive · Choose one",
         "combinable": "Combinable options",
         "standalone": "Use separately"
       },
       "dnr": {
-        "title": "Network layer",
-        "hint": "Applies to all requests (including navigation and static assets), but can't read the request body",
-        "note": "Block / Redirect / Inject params are mutually exclusive; Modify headers can be combined"
+        "hint": "Applies to all requests (including navigation and static assets), but can't read the request body"
       },
       "pagePatch": {
         "title": "Page patch",
@@ -171,11 +174,7 @@
       }
     },
     "describeAction": {
-      "block": "Block: request blocked directly",
-      "redirect": "Redirect → {{url}}",
-      "injectParams": "Inject params: {{params}}",
       "empty": "(empty)",
-      "modifyHeaders": "Modify headers: {{count}} item(s)",
       "mockResponse": "Mock returns HTTP {{statusCode}}",
       "mockResponsePassthrough": "Mock rewrites the real response",
       "mockResponseSse": "SSE mock · {{count}} events",
@@ -231,7 +230,48 @@
       "mockDelayInvalid": "Mock delay must be a non-negative finite number",
       "mockPassthroughRequiresDynamic": "\"Use the real response\" is only available in dynamic mock mode",
       "mockSseConfigInvalid": "SSE mocks must use static mode, status 200, no passthrough, valid events, and cannot loop in manual mode",
-      "delayConfigInvalid": "Throttle preset must be valid and latency/bandwidth values must be non-negative finite numbers"
+      "delayConfigInvalid": "Throttle preset must be valid and latency/bandwidth values must be non-negative finite numbers",
+      "dnrRuleIdInvalid": "DNR rule ID must be an integer between 1 and 2147483647",
+      "dnrRuleIdDuplicate": "Internal rule conflict with another rule; please save again to resolve automatically",
+      "dnrPriorityInvalid": "Priority must be an integer between 1 and 2147483647",
+      "dnrActionTypeInvalid": "Unsupported DNR action type",
+      "dnrActionUnexpectedFields": "DNR action contains unexpected fields for its type",
+      "dnrRedirectModeConflict": "redirect must set exactly one of url, extensionPath, regexSubstitution, or transform",
+      "dnrRedirectUrlInvalid": "Redirect URL must be a valid absolute http:, https:, or chrome-extension: URL",
+      "dnrRedirectExtensionPathInvalid": "extensionPath must start with / and contain no whitespace or control characters",
+      "dnrRegexSubstitutionRequired": "Regex substitution (regexSubstitution) cannot be empty",
+      "dnrRegexSubstitutionRequiresFilter": "regexSubstitution requires condition.regexFilter to be set",
+      "dnrTransformEmpty": "URL transform (transform) requires at least one defined subfield",
+      "dnrTransformSchemeInvalid": "transform.scheme only allows http, https, chrome-extension, or ftp",
+      "dnrTransformHostInvalid": "transform.host must be a valid ASCII / punycode domain, IPv4, or bracketed IPv6",
+      "dnrTransformPortInvalid": "transform.port must be empty string \"\" or digits 1–65535",
+      "dnrTransformFragmentInvalid": "transform.fragment must start with # when non-empty",
+      "dnrTransformQueryInvalid": "transform.query must start with ? when non-empty",
+      "dnrTransformQueryConflict": "transform.query and transform.queryTransform cannot be used together",
+      "dnrQueryTransformEmpty": "queryTransform requires removeParams or addOrReplaceParams",
+      "dnrQueryParamKeyRequired": "Query parameter key cannot be empty",
+      "dnrHeaderArrayEmpty": "Header modification list cannot be an empty array",
+      "dnrHeaderRemoveValueForbidden": "remove operation must not include a header value",
+      "dnrHeaderValueRequired": "set / append operations require a string header value",
+      "dnrAllowAllRequestsResourceTypesInvalid": "allowAllRequests requires non-empty resourceTypes limited to main_frame / sub_frame (excludedResourceTypes disallowed)",
+      "dnrUrlFilterConflict": "urlFilter and regexFilter cannot be set together",
+      "dnrUrlFilterEmpty": "urlFilter or regexFilter cannot be empty",
+      "dnrUrlFilterInvalidPrefix": "Chrome DNR rejects urlFilter starting with ||* (use * instead)",
+      "dnrCaseSensitiveInvalid": "isUrlFilterCaseSensitive must be a boolean",
+      "dnrDomainArrayEmpty": "Include domain list cannot be an empty array",
+      "dnrDomainInvalid": "Invalid domain: use ASCII / punycode domain or IPv4 without wildcards, scheme, port, path, or leading/trailing/double dots",
+      "dnrDomainsConflict": "Cannot mix deprecated domains / excludedDomains with initiatorDomains / excludedInitiatorDomains",
+      "dnrDomainTypeInvalid": "domainType must be firstParty or thirdParty",
+      "dnrResourceTypesConflict": "resourceTypes and excludedResourceTypes cannot be set together",
+      "dnrResourceTypesEmpty": "Select at least one resource type in Include mode",
+      "dnrResourceTypeInvalid": "Contains an unsupported DNR resource type",
+      "dnrRequestMethodsConflict": "requestMethods and excludedRequestMethods cannot be set together",
+      "dnrRequestMethodsEmpty": "Select at least one request method in Include mode",
+      "dnrRequestMethodInvalid": "Contains an unsupported DNR request method",
+      "dnrTabIdsEmpty": "tabIds cannot be an empty array",
+      "dnrTabIdInvalid": "Tab ID must be an integer >= -1 (-1 represents non-tab requests)",
+      "dnrResponseHeadersEmpty": "responseHeaders condition list cannot be an empty array",
+      "dnrResponseHeaderValuesEmpty": "Response header values cannot be an empty array (omit values to check presence, or add \"\" for empty value)"
     },
     "matchTester": {
       "trigger": "Test match",
@@ -336,6 +376,232 @@
       "addHeader": "Add request header",
       "headersHint": "Applies only to page fetch / async XHR. Adding custom cross-origin headers triggers CORS preflight; use Network layer for protected headers like Cookie, Origin, or Referer.",
       "forbiddenHeaderWarning": "Browsers forbid page scripts from modifying this header and will silently ignore it. Use Network layer Modify headers instead."
+    },
+    "channelSwitch": {
+      "label": "Execution channel",
+      "dnrDescription": "Native rules for navigation and static assets",
+      "pagePatchDescription": "fetch / XHR & script injection, mock, and body access",
+      "embeddedLockedHint": "HAR import uses Page Patch only",
+      "editSwitchWarning": "Channel changed. Saving replaces the old config; switch back to restore."
+    },
+    "enabled": {
+      "ariaLabel": "Enable or disable this rule",
+      "label": "Enabled",
+      "on": "Enabled",
+      "off": "Disabled"
+    },
+    "jsonPreview": {
+      "title": "Rule preview",
+      "ariaLabel": "Read-only DNR rule preview",
+      "copy": "Copy",
+      "copied": "Copied",
+      "openSplit": "Dock right",
+      "closeSplit": "Close split",
+      "docHintTrigger": "View rule schema documentation",
+      "docHint": "Live preview of the Chrome DNR Rule JSON sent to the browser (managed id omitted, credentials masked).",
+      "docLinkLabel": "Chrome declarativeNetRequest.Rule docs"
+    },
+    "dnr": {
+      "channelTitle": "Network (DNR)",
+      "common": {
+        "removeToken": "Remove {{token}}",
+        "unsupportedFieldNotice": "Not supported in this browser; rule is inactive.",
+        "removeField": "Remove"
+      },
+      "target": {
+        "dynamic": "Dynamic",
+        "session": "Session"
+      },
+      "basic": {
+        "priorityLabel": "Priority",
+        "priorityHint": "Integer >= 1 (default 1, higher wins). Ties: allow > allowAllRequests > block > upgradeScheme > redirect."
+      },
+      "action": {
+        "sectionTitle": "Action",
+        "typeLabel": "Action type",
+        "allowAllRequestsNotice": "Requires resourceTypes with main_frame / sub_frame only (no excludedResourceTypes).",
+        "allowAllRequestsPreset": "Set main_frame + sub_frame"
+      },
+      "actionType": {
+        "block": "Block",
+        "redirect": "Redirect",
+        "allow": "Allow",
+        "upgradeScheme": "Upgrade HTTPS",
+        "modifyHeaders": "Modify headers",
+        "allowAllRequests": "Allow all"
+      },
+      "actionDescription": {
+        "block": "Blocks matched requests.",
+        "allow": "Allows matched requests, overriding equal or lower priority rules.",
+        "upgradeScheme": "Upgrades HTTP/FTP requests to HTTPS.",
+        "allowAllRequests": "Allows all requests inside matched document frames."
+      },
+      "redirect": {
+        "modeLabel": "Redirect mode",
+        "modeUrl": "Target URL",
+        "modeRegexSubstitution": "Regex substitution",
+        "modeTransform": "URL transform",
+        "urlLabel": "Target URL",
+        "urlHint": "Absolute http:, https:, or chrome-extension: URL.",
+        "regexSubstitutionLabel": "Regex substitution",
+        "regexSubstitutionHint": "Supports \\0 and \\1–\\9 groups; escape backslash as \\\\.",
+        "regexRequiresFilterWarning": "Requires condition.regexFilter.",
+        "switchToRegexFilter": "Switch to regexFilter",
+        "extensionPathPrunedNotice": "Imported redirect.extensionPath is preserved unless you switch mode above.",
+        "restoreExtensionPath": "Restore extensionPath"
+      },
+      "transform": {
+        "unchanged": "Unchanged",
+        "clearChip": "Strip",
+        "clearChipTitle": "Set \"\" to remove this part from the URL",
+        "clearedPlaceholder": "Original value removed",
+        "schemeLabel": "Scheme",
+        "schemeHint": "Only http, https, chrome-extension, or ftp (cannot strip).",
+        "hostLabel": "Host",
+        "hostHint": "ASCII/punycode host, IPv4, or [IPv6]; no scheme or port.",
+        "portLabel": "Port",
+        "portHint": "1–65535; Strip sets \"\" to remove port.",
+        "pathLabel": "Path",
+        "pathHint": "Replaces path (usually /...); Strip sets \"\".",
+        "fragmentLabel": "Fragment",
+        "fragmentHint": "Must start with #; Strip sets \"\" to remove.",
+        "credentialsPrunedNotice": "Imported URL credentials (username / password) are masked as read-only.",
+        "credentialClearedValue": "Removed (\"\")",
+        "removeCredential": "Remove",
+        "querySectionLabel": "Query modification",
+        "querySectionHint": "query and queryTransform are mutually exclusive.",
+        "queryModeOmit": "Unchanged",
+        "queryModeReplace": "Replace",
+        "queryModeParams": "By params",
+        "queryLabel": "Full query",
+        "queryHint": "Must start with ?; Strip sets \"\" to drop all params.",
+        "removeParamsLabel": "Remove params",
+        "removeParamsHint": "Enter or comma to add; supports multiline paste.",
+        "removeParamsPlaceholder": "e.g. utm_source, token",
+        "addOrReplaceLabel": "Add or replace params",
+        "addOrReplaceHint": "Applied in order; empty values allowed.",
+        "paramKeyPlaceholder": "Key",
+        "paramValuePlaceholder": "Value (optional)",
+        "replaceOnly": "Replace only",
+        "replaceOnlyHint": "Update only if the param already exists.",
+        "addParam": "Add parameter",
+        "queryOverlapWarning": "Param(s) {{keys}} are in both removeParams and addOrReplaceParams."
+      },
+      "modifyHeaders": {
+        "requestLabel": "Request headers",
+        "requestHint": "Fill at least one of requestHeaders or responseHeaders.",
+        "addRequestHeader": "Add request header",
+        "responseLabel": "Response headers",
+        "responseHint": "append allows any valid header; remove omits value.",
+        "addResponseHeader": "Add response header"
+      },
+      "condition": {
+        "sectionTitle": "Condition"
+      },
+      "url": {
+        "cardTitle": "URL filter",
+        "modeNone": "Any URL",
+        "modeNoneHint": "Matches all URLs (scoped by other conditions).",
+        "urlFilterLabel": "URL filter",
+        "urlFilterHint": "ASCII only, substring match, cannot start with ||*.",
+        "syntaxTitle": "urlFilter syntax:",
+        "syntaxWildcard": "* matches any characters",
+        "syntaxSeparator": "^ matches separator or end of URL",
+        "syntaxDomainAnchor": "|| anchors domain start (incl. subdomains)",
+        "syntaxEdgeAnchor": "| anchors start or end of URL",
+        "syntaxForbidden": "Note: Cannot start with ||* (use * instead).",
+        "regexFilterLabel": "RE2 regex",
+        "regexFilterHint": "Chrome RE2 (ASCII). Checked via isRegexSupported on pause/blur.",
+        "regexQuotaHint": "Limit: 1,000/ruleset. No lookarounds or backreferences.",
+        "regexSupported": "Supported by browser RE2 engine",
+        "caseSensitiveLabel": "Case sensitive",
+        "caseSensitiveHint": "Case-insensitive by default"
+      },
+      "tester": {
+        "anyMethod": "Skip method",
+        "anyResourceType": "Skip resource type",
+        "scopeNote": "Checks URL, requestDomains, method, and resourceType; others skipped."
+      },
+      "typeMethod": {
+        "modeInclude": "Include",
+        "modeExclude": "Exclude",
+        "resourceTypesLabel": "Resource types",
+        "resourceTypesHint": "Mutually exclusive with excludedResourceTypes.",
+        "resourceModeDefault": "Default",
+        "presetAllWithMainFrame": "All (incl. main_frame)",
+        "presetApi": "API (xhr + ws)",
+        "presetNavigation": "Navigation (main_frame)",
+        "presetStatic": "Static assets",
+        "defaultMainFrameExcludedNotice": "Default excludes main_frame (matches 14 types). Pick \"All (incl. main_frame)\" for navigations.",
+        "excludedEmptyAllMatchedNotice": "excludedResourceTypes: [] — matches all 15 types incl. main_frame.",
+        "excludedIncludesMainFrameNotice": "Includes main_frame navigations.",
+        "excludedExcludesMainFrameNotice": "Matches all types except highlighted ones.",
+        "allowAllRequestsLockedHint": "Locked to main_frame / sub_frame for allowAllRequests.",
+        "requestMethodsLabel": "Request methods",
+        "requestMethodsHint": "Mutually exclusive.",
+        "methodModeAll": "Any",
+        "methodModeAllHint": "Any HTTP method.",
+        "requestMethodsHttpOnlyNotice": "Matches HTTP/HTTPS requests only.",
+        "excludedRequestMethodsNonHttpNotice": "Excludes selected methods; does NOT exclude non-HTTP/HTTPS requests.",
+        "presetsLabel": "Presets:"
+      },
+      "domains": {
+        "sectionHint": "ASCII/punycode (incl. subdomains); excluded* wins.",
+        "commonHint": "Enter or comma to add; use punycode for IDNs.",
+        "requestDomainsLabel": "Request domains",
+        "requestDomainsHint": "Target URL domain.",
+        "excludedRequestDomainsLabel": "Excluded request domains",
+        "initiatorDomainsLabel": "Initiator domains",
+        "initiatorDomainsHint": "Initiator document/worker domain.",
+        "excludedInitiatorDomainsLabel": "Excluded initiator domains",
+        "domainTypeLabel": "Domain type",
+        "domainTypeHint": "Filter by same-site vs cross-site.",
+        "domainTypeAll": "Any",
+        "domainType": {
+          "firstParty": "First-party",
+          "thirdParty": "Third-party"
+        },
+        "topDomainsHint": "Top-level page domain (including iframe parent).",
+        "topDomainsLabel": "Top domains",
+        "excludedTopDomainsLabel": "Excluded top domains"
+      },
+      "tabs": {
+        "tabIdsLabel": "Include tab IDs",
+        "tabIdsHint": "Coexists with excludedTabIds (excludes win). Empty = all.",
+        "excludedTabIdsLabel": "Exclude tab IDs",
+        "excludedTabIdsHint": "Overrides tabIds; pick -1 to exclude non-tab requests.",
+        "nonTabShort": "non-tab",
+        "pickOpenTabs": "Toggle tab list",
+        "openTabsTitle": "Select tabs",
+        "inputPlaceholder": "Search or enter tab ID (-1 supported), Enter to add",
+        "nonTabOption": "Non-tab requests (background / SW)",
+        "sessionNotice": "Session-only; IDs reset on restart (excludedTabIds may match all tabs). -1 hits aren't logged."
+      },
+      "responseHeaders": {
+        "stageAndGlobHint": "Evaluated on response headers (excludedResponseHeaders wins). Glob: * (any), ? (0–1 char), \\* / \\? escape, commas, \"\" empty. excludedValues alone still requires the header.",
+        "includeLabel": "Match response headers",
+        "includeHint": "Any match applies; omit values to check presence.",
+        "addInclude": "Add response header condition",
+        "excludeLabel": "Exclude response headers",
+        "excludeHint": "Overrides responseHeaders; any match skips rule.",
+        "addExclude": "Add excluded response header",
+        "headerNameLabel": "Header name",
+        "valuesLabel": "Values",
+        "valuesPlaceholder": "Press Enter, e.g. text/html*",
+        "excludedValuesLabel": "Excluded values",
+        "excludedValuesPlaceholder": "Press Enter, e.g. *no-store*",
+        "emptyValueToken": "\"\" (empty)",
+        "addEmptyValueTitle": "Add \"\" to match empty header value"
+      },
+      "warnings": {
+        "responseHeadersWithRequestHeaders": "Evaluated on response headers; requestHeaders can't be modified.",
+        "regexLookaroundUnsupported": "Lookarounds ((?= / (?! / (?<= / (?<!) aren't supported by RE2."
+      },
+      "toolbar": {
+        "advanced": "Advanced settings",
+        "advancedHint": "Show case sensitivity, resource types, domains, tabs, response headers, and priority. Turning off keeps existing values.",
+        "configuredCount": "{{count}} set"
+      }
     }
   },
   "app": {
@@ -580,7 +846,6 @@
     "valuePlaceholder": "Value (leave blank to remove)",
     "appendHint": "\"Append\" only supports the few multi-value standard headers above; for custom headers use \"Set\" instead, where the header name can be anything.",
     "ineffectiveAppendWarning": "Custom request headers don't support \"Append\" — the browser silently ignores it. Use \"Set\" instead. Only a few standard headers like Cookie, User-Agent, and X-Forwarded-For can be appended.",
-    "addItem": "Add modification",
     "responseHeaderHint": "Tip: changes to <strong>response headers</strong> won't show up in the browser's Network panel — that doesn't mean they didn't take effect. Verify in the console with <code>fetch(url).then((r) =&gt; r.headers.get('...'))</code>."
   },
   "templateLibrary": {
@@ -599,12 +864,14 @@
     "ruleActionType": {
       "block": "Block request",
       "redirect": "Redirect",
-      "injectParams": "Inject params",
       "modifyHeaders": "Modify headers",
       "mockResponse": "Mock response",
       "delay": "Throttle",
       "insertScript": "Insert script",
-      "modifyRequest": "Modify request"
+      "modifyRequest": "Modify request",
+      "allow": "Allow",
+      "upgradeScheme": "Upgrade Scheme",
+      "allowAllRequests": "Allow All Requests"
     },
     "requestBodyMode": {
       "replace": "Replace entirely",
@@ -655,10 +922,6 @@
       "wildcard": "Wildcard",
       "regex": "Regex"
     },
-    "headerTarget": {
-      "request": "Request header",
-      "response": "Response header"
-    },
     "headerOperation": {
       "set": "Set",
       "append": "Append",
@@ -667,6 +930,10 @@
     "ruleHitSkipReason": {
       "opaqueResponse": "The response is opaque (no-cors), so its body cannot be read",
       "syncXhr": "A synchronous XMLHttpRequest leaves no room for async handling"
+    },
+    "dnrRuleTarget": {
+      "dynamic": "Dynamic",
+      "session": "Session"
     }
   },
   "requestLog": {
@@ -707,5 +974,70 @@
     "loading": "Loading the request log…",
     "backToRules": "Back to rules",
     "clearConfirm": "Clear all {{count}} records for this tab? This cannot be undone."
+  },
+  "dnrIssue": {
+    "duplicateRuleId": "Internal conflict with another rule in {{target}} rules; re-save the rule to resolve automatically",
+    "unsupportedChromeVersion": "Current Chrome version does not support condition fields in this rule (isolated): {{message}}",
+    "quotaExceeded": "Exceeded browser DNR rule quota: {{message}}",
+    "invalidRegex": "Regex is not supported by Chrome RE2 engine: {{message}}",
+    "rulesetSyncFailed": "Failed to sync {{target}} ruleset: {{message}}",
+    "registrationRejected": "Browser rejected this rule: {{message}}"
+  },
+  "migration": {
+    "importSummary": "Import completed with {{count}} migration notice(s):",
+    "dnrMultiActionSplit": "Rule {{ruleId}} had multiple network actions and was split into {{count}} DNR rules.",
+    "dnrScopeWindowOrGroupDisabled": "Rule {{ruleId}} used \"{{scopeLabel}}\" scope, which DNR does not support, and was disabled.",
+    "dnrBodyMatchStripped": "Request body matcher on DNR rule {{ruleId}} was removed.",
+    "dnrWildcardSubstringSemantics": "Wildcard \"{{pattern}}\" on rule {{ruleId}} was migrated to unanchored DNR urlFilter (substring matching).",
+    "dnrUrlFilterInvalidPrefix": "Pattern \"{{pattern}}\" on rule {{ruleId}} starts with ||*, which Chrome DNR rejects.",
+    "dnrPatternNonAscii": "Pattern \"{{pattern}}\" on rule {{ruleId}} contains non-ASCII characters and will be rejected by Chrome DNR.",
+    "dnrDynamicVariablesRemoved": "Fields ({{fields}}) on rule {{ruleId}} contain dynamic variable placeholders; since v5, DNR keeps them as literals.",
+    "dnrDeprecatedDomainsMigrated": "Deprecated domains / excludedDomains on rule {{ruleId}} were migrated to initiatorDomains / excludedInitiatorDomains."
+  },
+  "ruleList": {
+    "sessionBadge": "Session",
+    "sessionBadgeTitle": "Uses tabIds / excludedTabIds; registered in session ruleset (tab IDs may change after browser restart)",
+    "priorityTitle": "DNR rule priority: {{priority}} (higher wins)",
+    "matchMode": {
+      "urlFilter": "urlFilter",
+      "regexFilter": "regexFilter",
+      "conditions": "Conditions"
+    },
+    "methods": {
+      "excluded": "Except {{methods}}",
+      "excludedShort": "≠ {{methods}}"
+    },
+    "condition": {
+      "allUrls": "All requests",
+      "requestDomains": "Request domains: {{value}}",
+      "excludedRequestDomains": "Excluded request domains: {{value}}",
+      "initiatorDomains": "Initiator domains: {{value}}",
+      "excludedInitiatorDomains": "Excluded initiator domains: {{value}}",
+      "topDomains": "Top domains: {{value}}",
+      "excludedTopDomains": "Excluded top domains: {{value}}",
+      "resourceTypes": "Types: {{value}}",
+      "excludedResourceTypes": "Excluded types: {{value}}",
+      "allResourceTypes": "All resource types (incl. main_frame)",
+      "tabIds": "Tabs: {{value}}",
+      "excludedTabIds": "Excluded tabs: {{value}}",
+      "responseHeaders": "Response headers: {{value}}",
+      "excludedResponseHeaders": "Excluded response headers: {{value}}",
+      "domainTypeFirstParty": "First-party only",
+      "domainTypeThirdParty": "Third-party only",
+      "extraCount": "+{{count}}"
+    },
+    "redirectKind": {
+      "extensionPath": "Extension Path",
+      "regexSubstitution": "Regex Substitution",
+      "transform": "URL Transform",
+      "queryTransform": "Query Transform"
+    }
+  },
+  "curlImport": {
+    "targetLabel": "Target channel",
+    "targetPagePatch": "Page Patch · Mock Response",
+    "targetDnr": "Network DNR · Redirect",
+    "targetPagePatchHint": "Preserves URL, method, and body as a Mock Response draft.",
+    "targetDnrHint": "Creates a native DNR Redirect draft (no body matcher)."
   }
 }

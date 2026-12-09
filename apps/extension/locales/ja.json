@@ -18,7 +18,7 @@
     },
     "forceHttps": {
       "name": "HTTPS を強制",
-      "description": "一致する http リクエストを同じアドレスの https にリダイレクトします。デフォルトではすべての http リクエストに一致します。"
+      "description": "ネイティブ DNR の upgradeScheme を使い、一致する http リクエスト（|http://）を https にアップグレードします。main_frame（トップレベルナビゲーション）を含む全リソースタイプが対象です。"
     },
     "mobileUaIos": {
       "name": "モバイル UA · iPhone",
@@ -121,10 +121,20 @@
       "insertScriptCode": "注入コード",
       "headerModification": "ヘッダー変更",
       "headerName": "ヘッダー名",
-      "requestBody": "リクエストボディ変更"
+      "requestBody": "リクエストボディ変更",
+      "dnrRule": "ルール「{{ruleId}}」の dnr 設定",
+      "dnrAction": "ルール「{{ruleId}}」の DNR action",
+      "dnrCondition": "ルール「{{ruleId}}」の DNR condition",
+      "dnrRedirect": "ルール「{{ruleId}}」の DNR redirect",
+      "dnrTransform": "ルール「{{ruleId}}」の DNR transform",
+      "dnrQueryTransform": "ルール「{{ruleId}}」の DNR queryTransform",
+      "dnrResponseHeaderCondition": "ルール「{{ruleId}}」の DNR レスポンスヘッダー条件"
     },
     "invalidModifyRequestConfig": "ルール「{{ruleId}}」のリクエスト変更には、リクエストヘッダーまたはリクエストボディのいずれかが必要です。",
-    "ruleSemanticInvalid": "ルール「{{ruleId}}」は無効です：{{reason}}"
+    "ruleSemanticInvalid": "ルール「{{ruleId}}」は無効です：{{reason}}",
+    "invalidDnrRuleStructure": "ルール「{{ruleId}}」の DNR 構造またはフィールド型が無効です。",
+    "legacyDnrFieldsNotAllowed": "v5 DNR ルール「{{ruleId}}」には旧混合フィールド（matchType / pattern / methods / actions / bodyMatch / scope）を含められません。",
+    "duplicateDnrRuleId": "同じルールセット内で DNR ルール ID #{{id}} が重複しています。"
   },
   "ruleEditor": {
     "titleNew": "新しいルール",
@@ -144,10 +154,6 @@
     "deleteActionSr": "アクションを削除",
     "selectActionHint": "「{{groupTitle}}」のアクションを選択して設定を開始",
     "actionDescription": {
-      "block": "一致したリクエストを直接ブロック",
-      "redirect": "リクエストを別のアドレスへ転送",
-      "injectParams": "クエリパラメータを追加または上書き",
-      "modifyHeaders": "リクエスト／レスポンスヘッダーを追加、削除、変更",
       "mockResponse": "リクエストを捕捉し、ステータスコード・レスポンスヘッダー・ボディを自由に返す",
       "delay": "リクエストに遅延と帯域幅制限を追加",
       "insertScript": "ページ URL に応じて JS / CSS を注入",
@@ -155,14 +161,11 @@
     },
     "actionGroup": {
       "selectionMode": {
-        "exclusive": "排他的な選択肢 · いずれか1つ",
         "combinable": "組み合わせ可能",
         "standalone": "単独で使用"
       },
       "dnr": {
-        "title": "ネットワーク層",
-        "hint": "すべてのリクエスト（ナビゲーションや静的リソースを含む）に適用されますが、リクエストボディは読み取れません",
-        "note": "ブロック／リダイレクト／パラメータ注入は排他的です。ヘッダー変更は組み合わせ可能です"
+        "hint": "すべてのリクエスト（ナビゲーションや静的リソースを含む）に適用されますが、リクエストボディは読み取れません"
       },
       "pagePatch": {
         "title": "ページパッチ",
@@ -172,11 +175,7 @@
     },
     "describeAction": {
       "mockResponseSse": "SSE mock · {{count}} events",
-      "block": "ブロック：リクエストを直接遮断",
-      "redirect": "リダイレクト → {{url}}",
-      "injectParams": "パラメータ注入：{{params}}",
       "empty": "（空）",
-      "modifyHeaders": "ヘッダー変更：{{count}} 件",
       "mockResponse": "モックで HTTP {{statusCode}} を返す",
       "mockResponsePassthrough": "Mock が実際のレスポンスを書き換え",
       "delay": "帯域制限：{{preset}}",
@@ -231,7 +230,48 @@
       "mockDelayInvalid": "モックの遅延は 0 以上の有限数値にしてください",
       "mockPassthroughRequiresDynamic": "「実際のレスポンスを使用」は動的モックモードでのみ利用できます",
       "mockSseConfigInvalid": "SSE モックは静的モード・ステータス 200・パススルー無効・有効なイベントが必要で、手動モードではループできません",
-      "delayConfigInvalid": "スロットリングプリセットと遅延・帯域幅の値が無効です。0 以上の有限数値を指定してください"
+      "delayConfigInvalid": "スロットリングプリセットと遅延・帯域幅の値が無効です。0 以上の有限数値を指定してください",
+      "dnrRuleIdInvalid": "DNR ルール ID は 1–2147483647 の整数である必要があります",
+      "dnrRuleIdDuplicate": "ルールの内部識別子が他のルールと競合しています。もう一度保存すると自動修復されます",
+      "dnrPriorityInvalid": "優先度は 1–2147483647 の整数である必要があります",
+      "dnrActionTypeInvalid": "未対応の DNR アクションタイプです",
+      "dnrActionUnexpectedFields": "現在のアクションタイプに不要なフィールドが含まれています",
+      "dnrRedirectModeConflict": "redirect は url / extensionPath / regexSubstitution / transform のいずれか 1 つのみ指定してください",
+      "dnrRedirectUrlInvalid": "リダイレクト URL は有効な http: / https: / chrome-extension: の絶対 URL である必要があります",
+      "dnrRedirectExtensionPathInvalid": "extensionPath は / で始まり、空白や制御文字を含めないでください",
+      "dnrRegexSubstitutionRequired": "正規表現置換テンプレート（regexSubstitution）は空にできません",
+      "dnrRegexSubstitutionRequiresFilter": "regexSubstitution を使用するには condition.regexFilter の設定が必要です",
+      "dnrTransformEmpty": "URL 変換（transform）には 1 つ以上のサブフィールドを指定してください",
+      "dnrTransformSchemeInvalid": "transform.scheme は http / https / chrome-extension / ftp のみ指定できます",
+      "dnrTransformHostInvalid": "transform.host は有効な ASCII / punycode ドメイン、IPv4、または角括弧付き IPv6 である必要があります",
+      "dnrTransformPortInvalid": "transform.port は空文字 \"\" または 1–65535 の数字である必要があります",
+      "dnrTransformFragmentInvalid": "transform.fragment を指定する場合は # で始めてください",
+      "dnrTransformQueryInvalid": "transform.query を指定する場合は ? で始めてください",
+      "dnrTransformQueryConflict": "transform.query と transform.queryTransform は同時に指定できません",
+      "dnrQueryTransformEmpty": "queryTransform には removeParams または addOrReplaceParams の指定が必要です",
+      "dnrQueryParamKeyRequired": "クエリパラメータ名（key）は空にできません",
+      "dnrHeaderArrayEmpty": "ヘッダー変更リストに空配列は指定できません",
+      "dnrHeaderRemoveValueForbidden": "remove 操作にヘッダー値（value）は指定できません",
+      "dnrHeaderValueRequired": "set / append 操作には文字列のヘッダー値が必要です",
+      "dnrAllowAllRequestsResourceTypesInvalid": "allowAllRequests は main_frame / sub_frame のみの空でない resourceTypes が必須です（excludedResourceTypes 不可）",
+      "dnrUrlFilterConflict": "urlFilter と regexFilter は同時に指定できません",
+      "dnrUrlFilterEmpty": "urlFilter または regexFilter は空にできません",
+      "dnrUrlFilterInvalidPrefix": "Chrome DNR では ||* で始まる urlFilter は禁止されています（* を使用してください）",
+      "dnrCaseSensitiveInvalid": "isUrlFilterCaseSensitive は真偽値である必要があります",
+      "dnrDomainArrayEmpty": "含めるドメインリストに空配列は指定できません",
+      "dnrDomainInvalid": "無効なドメインです。ASCII / punycode ドメインまたは IPv4 のみ可（ワイルドカード・プロトコル・ポート・パス・先頭/末尾/連続ドット不可）",
+      "dnrDomainsConflict": "非推奨の domains / excludedDomains と initiatorDomains / excludedInitiatorDomains は混在できません",
+      "dnrDomainTypeInvalid": "domainType は firstParty または thirdParty のみ指定できます",
+      "dnrResourceTypesConflict": "resourceTypes と excludedResourceTypes は同時に指定できません",
+      "dnrResourceTypesEmpty": "「含める」モードではリソースタイプを 1 つ以上選択してください",
+      "dnrResourceTypeInvalid": "未対応の DNR リソースタイプが含まれています",
+      "dnrRequestMethodsConflict": "requestMethods と excludedRequestMethods は同時に指定できません",
+      "dnrRequestMethodsEmpty": "「含める」モードではリクエストメソッドを 1 つ以上選択してください",
+      "dnrRequestMethodInvalid": "未対応の DNR リクエストメソッドが含まれています",
+      "dnrTabIdsEmpty": "tabIds に空配列は指定できません",
+      "dnrTabIdInvalid": "タブ ID は -1 以上の安全な整数である必要があります（-1 は非タブリクエスト）",
+      "dnrResponseHeadersEmpty": "responseHeaders 条件リストに空配列は指定できません",
+      "dnrResponseHeaderValuesEmpty": "values に空配列は指定できません（存在確認のみの場合は省略、空文字一致は \"\" を追加）"
     },
     "matchTester": {
       "trigger": "一致をテスト",
@@ -336,6 +376,232 @@
       "addHeader": "リクエストヘッダーを追加",
       "headersHint": "ページの fetch / 非同期 XHR のみに適用されます。クロスオリジンで独自ヘッダーを追加すると CORS プリフライトが発生します。Cookie / Origin / Referer などは「ネットワーク層」を使用してください。",
       "forbiddenHeaderWarning": "このヘッダーはブラウザ仕様によりページスクリプトから変更できず無視されます。「ネットワーク層」のヘッダー変更を使用してください。"
+    },
+    "channelSwitch": {
+      "label": "実行チャネル",
+      "dnrDescription": "ナビゲーションと静的資産向けのネイティブ宣言型ルール",
+      "pagePatchDescription": "fetch / XHR・スクリプト注入、モック、ボディ操作に対応",
+      "embeddedLockedHint": "HAR インポートはページパッチ専用",
+      "editSwitchWarning": "チャネル変更中。保存すると上書きされます（保存前に戻せば復元）。"
+    },
+    "enabled": {
+      "ariaLabel": "このルールの有効 / 無効を切り替え",
+      "label": "有効化",
+      "on": "有効",
+      "off": "無効"
+    },
+    "jsonPreview": {
+      "title": "ルールプレビュー",
+      "ariaLabel": "読み取り専用 DNR ルールプレビュー",
+      "copy": "コピー",
+      "copied": "コピー済み",
+      "openSplit": "右側に固定",
+      "closeSplit": "分割を閉じる",
+      "docHintTrigger": "ルール仕様の説明を表示",
+      "docHint": "ブラウザに登録される Chrome DNR Rule JSON のリアルタイムプレビュー（管理用 id は省略、認証情報はマスク済み）。",
+      "docLinkLabel": "Chrome declarativeNetRequest.Rule ドキュメント"
+    },
+    "dnr": {
+      "channelTitle": "ネットワーク層（DNR）",
+      "common": {
+        "removeToken": "{{token}} を削除",
+        "unsupportedFieldNotice": "現在のブラウザでは非対応のため、このルールは無効です。",
+        "removeField": "削除"
+      },
+      "target": {
+        "dynamic": "Dynamic",
+        "session": "Session"
+      },
+      "basic": {
+        "priorityLabel": "優先度",
+        "priorityHint": "1 以上の整数（既定 1、大きいほど優先）。同順: allow > allowAllRequests > block > upgradeScheme > redirect。"
+      },
+      "action": {
+        "sectionTitle": "アクション",
+        "typeLabel": "アクションタイプ",
+        "allowAllRequestsNotice": "resourceTypes は main_frame / sub_frame のみ指定可（excludedResourceTypes 不可）。",
+        "allowAllRequestsPreset": "main_frame + sub_frame を設定"
+      },
+      "actionType": {
+        "block": "ブロック",
+        "redirect": "リダイレクト",
+        "allow": "許可",
+        "upgradeScheme": "HTTPS 化",
+        "modifyHeaders": "ヘッダー変更",
+        "allowAllRequests": "全許可"
+      },
+      "actionDescription": {
+        "block": "一致したリクエストを遮断します。",
+        "allow": "一致したリクエストを許可し、同優先度以下のルールを抑止します。",
+        "upgradeScheme": "HTTP / FTP リクエストを HTTPS にアップグレードします。",
+        "allowAllRequests": "一致したドキュメントフレーム内の全リクエストを許可します。"
+      },
+      "redirect": {
+        "modeLabel": "リダイレクト方式",
+        "modeUrl": "URL 指定",
+        "modeRegexSubstitution": "正規表現置換",
+        "modeTransform": "URL 変換",
+        "urlLabel": "リダイレクト先 URL",
+        "urlHint": "絶対 URL（http: / https: / chrome-extension: のみ）。",
+        "regexSubstitutionLabel": "正規表現置換テンプレート",
+        "regexSubstitutionHint": "\\0 と \\1–\\9 キャプチャ対応。\\ は \\\\ でエスケープ。",
+        "regexRequiresFilterWarning": "condition.regexFilter の設定が必要です。",
+        "switchToRegexFilter": "regexFilter に切替",
+        "extensionPathPrunedNotice": "インポート済みの redirect.extensionPath はそのまま保持されます（上の切替で置換）。",
+        "restoreExtensionPath": "extensionPath を復元"
+      },
+      "transform": {
+        "unchanged": "変更なし",
+        "clearChip": "元の値を削除",
+        "clearChipTitle": "\"\" を出力して元 URL のこの部分を削除",
+        "clearedPlaceholder": "元の値は削除されます",
+        "schemeLabel": "スキーム",
+        "schemeHint": "http / https / chrome-extension / ftp のみ（削除不可）。",
+        "hostLabel": "ホスト",
+        "hostHint": "ASCII / punycode ドメイン、IPv4、[IPv6]（スキーム・ポート不要）。",
+        "portLabel": "ポート",
+        "portHint": "1–65535。「元の値を削除」で \"\" を指定しポート除去。",
+        "pathLabel": "パス",
+        "pathHint": "パスを置換（通常 / 開始）。「元の値を削除」で \"\"。",
+        "fragmentLabel": "フラグメント",
+        "fragmentHint": "# で開始。「元の値を削除」で \"\" を指定し除去。",
+        "credentialsPrunedNotice": "インポート済みの URL 認証情報（username / password）はマスク表示で保持されます。",
+        "credentialClearedValue": "削除済み (\"\")",
+        "removeCredential": "削除",
+        "querySectionLabel": "クエリ変更",
+        "querySectionHint": "query と queryTransform は排他です。",
+        "queryModeOmit": "変更なし",
+        "queryModeReplace": "一括",
+        "queryModeParams": "パラメータ単位",
+        "queryLabel": "クエリ文字列",
+        "queryHint": "? で開始。「元の値を削除」で \"\" を指定し全パラメータ除去。",
+        "removeParamsLabel": "削除パラメータ",
+        "removeParamsHint": "Enter / カンマで追加、複数行ペースト対応。",
+        "removeParamsPlaceholder": "例: utm_source, token",
+        "addOrReplaceLabel": "追加 / 置換パラメータ",
+        "addOrReplaceHint": "定義順に適用、空値可。",
+        "paramKeyPlaceholder": "パラメータ名 key",
+        "paramValuePlaceholder": "値 value（空可）",
+        "replaceOnly": "既存のみ置換",
+        "replaceOnlyHint": "元 URL に存在する場合のみ置換。",
+        "addParam": "パラメータを追加",
+        "queryOverlapWarning": "パラメータ {{keys}} が removeParams と addOrReplaceParams の両方にあります。"
+      },
+      "modifyHeaders": {
+        "requestLabel": "リクエストヘッダー",
+        "requestHint": "requestHeaders / responseHeaders のいずれか 1 つ以上が必須。",
+        "addRequestHeader": "リクエストヘッダーを追加",
+        "responseLabel": "レスポンスヘッダー",
+        "responseHint": "append は任意の有効ヘッダー可。remove は値なし。",
+        "addResponseHeader": "レスポンスヘッダーを追加"
+      },
+      "condition": {
+        "sectionTitle": "一致条件"
+      },
+      "url": {
+        "cardTitle": "URL 一致",
+        "modeNone": "すべての URL",
+        "modeNoneHint": "URL 未指定（他条件の範囲で全 URL に一致）。",
+        "urlFilterLabel": "URL フィルター",
+        "urlFilterHint": "ASCII のみ・部分一致・||* 開始不可。",
+        "syntaxTitle": "urlFilter 構文:",
+        "syntaxWildcard": "* 任意の文字列に一致",
+        "syntaxSeparator": "^ 区切り文字または URL 末尾に一致",
+        "syntaxDomainAnchor": "|| ドメイン先頭にアンカー（サブドメイン含む）",
+        "syntaxEdgeAnchor": "| URL の先頭または末尾にアンカー",
+        "syntaxForbidden": "注意: ||* で始めることはできません（* を使用）。",
+        "regexFilterLabel": "RE2 正規表現",
+        "regexFilterHint": "Chrome RE2（ASCII）。入力停止・フォーカスアウト時に検証。",
+        "regexQuotaHint": "上限 1,000 件/ルールセット。先読み・後読み・後方参照不可。",
+        "regexSupported": "ブラウザ RE2 検証に合格",
+        "caseSensitiveLabel": "大文字・小文字を区別",
+        "caseSensitiveHint": "既定では大文字・小文字を区別しない"
+      },
+      "tester": {
+        "anyMethod": "メソッドをスキップ",
+        "anyResourceType": "リソースタイプをスキップ",
+        "scopeNote": "URL・requestDomains・メソッド・リソース種別を検証（未指定はスキップ）。"
+      },
+      "typeMethod": {
+        "modeInclude": "含める",
+        "modeExclude": "除外",
+        "resourceTypesLabel": "リソースタイプ",
+        "resourceTypesHint": "excludedResourceTypes と排他です。",
+        "resourceModeDefault": "既定",
+        "presetAllWithMainFrame": "すべて（main_frame 含む）",
+        "presetApi": "API (xhr + ws)",
+        "presetNavigation": "ナビゲーション (main_frame)",
+        "presetStatic": "静的リソース",
+        "defaultMainFrameExcludedNotice": "既定では main_frame を除く 14 種に一致。ナビゲーションを含めるには「すべて（main_frame 含む）」を選択。",
+        "excludedEmptyAllMatchedNotice": "excludedResourceTypes: []（main_frame を含む全 15 種に一致）。",
+        "excludedIncludesMainFrameNotice": "main_frame ナビゲーションにも一致します。",
+        "excludedExcludesMainFrameNotice": "赤字以外の全タイプに一致します。",
+        "allowAllRequestsLockedHint": "allowAllRequests のため main_frame / sub_frame に固定。",
+        "requestMethodsLabel": "リクエストメソッド",
+        "requestMethodsHint": "excludedRequestMethods と排他。",
+        "methodModeAll": "すべて",
+        "methodModeAllHint": "メソッド制限なし。",
+        "requestMethodsHttpOnlyNotice": "HTTP / HTTPS リクエストのみ一致します。",
+        "excludedRequestMethodsNonHttpNotice": "選択メソッドを除外。非 HTTP / HTTPS リクエストは除外されません。",
+        "presetsLabel": "プリセット："
+      },
+      "domains": {
+        "sectionHint": "ASCII / punycode（サブドメイン含む）、excluded* 優先。",
+        "commonHint": "Enter / カンマで追加。IDN は punycode 必須。",
+        "requestDomainsLabel": "リクエストドメイン",
+        "requestDomainsHint": "対象 URL ドメイン。",
+        "excludedRequestDomainsLabel": "除外リクエストドメイン",
+        "initiatorDomainsLabel": "発信元ドメイン",
+        "initiatorDomainsHint": "発信元ドキュメント / Worker ドメイン。",
+        "excludedInitiatorDomainsLabel": "除外発信元ドメイン",
+        "domainTypeLabel": "ドメイン種別",
+        "domainTypeHint": "同一サイト / クロスサイトで絞り込み。",
+        "domainTypeAll": "すべて",
+        "domainType": {
+          "firstParty": "ファーストパーティ",
+          "thirdParty": "サードパーティ"
+        },
+        "topDomainsHint": "トップレベルページのドメイン（iframe 親文書を含む）。",
+        "topDomainsLabel": "トップドメイン",
+        "excludedTopDomainsLabel": "除外トップドメイン"
+      },
+      "tabs": {
+        "tabIdsLabel": "対象タブ ID",
+        "tabIdsHint": "excludedTabIds と併用可（除外優先）。空は全タブ。",
+        "excludedTabIdsLabel": "除外タブ ID",
+        "excludedTabIdsHint": "tabIds より優先。-1 で非タブリクエストを除外。",
+        "nonTabShort": "非タブ",
+        "pickOpenTabs": "タブ一覧を開閉",
+        "openTabsTitle": "タブを選択",
+        "inputPlaceholder": "検索またはタブ ID（-1 可）を入力、Enter で追加",
+        "nonTabOption": "非タブリクエスト（バックグラウンド / SW）",
+        "sessionNotice": "セッション限定。再起動で ID は失効（excludedTabIds は全一致の恐れ）。-1 はヒットログ対象外。"
+      },
+      "responseHeaders": {
+        "stageAndGlobHint": "レスポンスヘッダー段階で評価（excludedResponseHeaders 優先）。*（任意）・?（0〜1 文字）・\\* / \\? エスケープ・カンマ・\"\" 空値対応。excludedValues のみでもヘッダー存在が必要。",
+        "includeLabel": "一致ヘッダー",
+        "includeHint": "いずれか一致で適用。values 省略時は存在確認のみ。",
+        "addInclude": "一致ヘッダーを追加",
+        "excludeLabel": "除外ヘッダー",
+        "excludeHint": "responseHeaders より優先。一致時はスキップ。",
+        "addExclude": "除外ヘッダーを追加",
+        "headerNameLabel": "ヘッダー名",
+        "valuesLabel": "許可値",
+        "valuesPlaceholder": "Enter で追加（例: text/html*）",
+        "excludedValuesLabel": "除外値",
+        "excludedValuesPlaceholder": "Enter で追加（例: *no-store*）",
+        "emptyValueToken": "\"\" (空値)",
+        "addEmptyValueTitle": "空ヘッダー値一致用に \"\" を追加"
+      },
+      "warnings": {
+        "responseHeadersWithRequestHeaders": "レスポンス段階で評価されるため、送信済みの requestHeaders は変更できません。",
+        "regexLookaroundUnsupported": "先読み・後読み（(?= / (?! / (?<= / (?<!）は Chrome RE2 非対応です。"
+      },
+      "toolbar": {
+        "advanced": "詳細設定",
+        "advancedHint": "大文字・小文字の区別、リソース種別、ドメイン、タブ、レスポンスヘッダー、優先度を表示します。オフにしても入力値は保持されます。",
+        "configuredCount": "{{count}} 件設定"
+      }
     }
   },
   "app": {
@@ -580,7 +846,6 @@
     "valuePlaceholder": "値（削除する場合は空欄）",
     "appendHint": "「追加」は上記の一部の複数値標準ヘッダーのみ対応します。カスタムヘッダーには、任意の名前を指定できる「設定」を使用してください。",
     "ineffectiveAppendWarning": "カスタムリクエストヘッダーは「追加」に対応せず、ブラウザに無視されます。「設定」を使用してください。Cookie、User-Agent、X-Forwarded-For など一部の標準ヘッダーのみ追加できます。",
-    "addItem": "変更を追加",
     "responseHeaderHint": "ヒント：<strong>レスポンスヘッダー</strong>の変更はブラウザのネットワークパネルに表示されません。コンソールで <code>fetch(url).then((r) =&gt; r.headers.get('...'))</code> を実行して確認してください。"
   },
   "templateLibrary": {
@@ -599,12 +864,14 @@
     "ruleActionType": {
       "block": "リクエストをブロック",
       "redirect": "リダイレクト",
-      "injectParams": "パラメータ注入",
       "modifyHeaders": "ヘッダー変更",
       "mockResponse": "レスポンスモック",
       "delay": "帯域制限",
       "insertScript": "スクリプト注入",
-      "modifyRequest": "リクエスト変更"
+      "modifyRequest": "リクエスト変更",
+      "allow": "許可",
+      "upgradeScheme": "プロトコル昇格",
+      "allowAllRequests": "全リクエスト許可"
     },
     "requestBodyMode": {
       "replace": "完全に置換",
@@ -655,10 +922,6 @@
       "wildcard": "ワイルドカード",
       "regex": "正規表現"
     },
-    "headerTarget": {
-      "request": "リクエストヘッダー",
-      "response": "レスポンスヘッダー"
-    },
     "headerOperation": {
       "set": "設定",
       "append": "追加",
@@ -667,6 +930,10 @@
     "ruleHitSkipReason": {
       "opaqueResponse": "レスポンスが不透明（no-cors）でボディを読み取れません",
       "syncXhr": "同期 XMLHttpRequest では非同期処理を挟めません"
+    },
+    "dnrRuleTarget": {
+      "dynamic": "動的ルール",
+      "session": "セッションルール"
     }
   },
   "requestLog": {
@@ -707,5 +974,70 @@
     "loading": "リクエストログを読み込み中…",
     "backToRules": "ルール管理に戻る",
     "clearConfirm": "このタブの {{count}} 件の記録をすべて消去しますか？この操作は元に戻せません。"
+  },
+  "dnrIssue": {
+    "duplicateRuleId": "{{target}}ルールセット内で他のルールと内部競合が発生しました。ルールを再保存すると自動修復されます",
+    "unsupportedChromeVersion": "現在の Chrome バージョンはこのルールの条件フィールドに未対応です（隔離済み）: {{message}}",
+    "quotaExceeded": "ブラウザの DNR ルール上限を超えました: {{message}}",
+    "invalidRegex": "正規表現が Chrome の RE2 エンジンでサポートされていません: {{message}}",
+    "rulesetSyncFailed": "{{target}}ルールセットの同期に失敗しました: {{message}}",
+    "registrationRejected": "ブラウザによりこのルールの登録が拒否されました: {{message}}"
+  },
+  "migration": {
+    "importSummary": "インポート完了。以下の {{count}} 件の移行に関する注意事項を確認してください:",
+    "dnrMultiActionSplit": "ルール {{ruleId}} に複数のネットワーク層アクションがあったため、{{count}} 件の独立した DNR ルールに分割しました。",
+    "dnrScopeWindowOrGroupDisabled": "ルール {{ruleId}} は DNR 非対応の「{{scopeLabel}}」スコープを使用していたため、自動的に無効化しました。",
+    "dnrBodyMatchStripped": "DNR ルール {{ruleId}} のリクエストボディ一致条件は非対応のため削除しました。",
+    "dnrWildcardSubstringSemantics": "ルール {{ruleId}} のワイルドカード「{{pattern}}」を DNR urlFilter（部分一致）へ移行しました。対象範囲を確認してください。",
+    "dnrUrlFilterInvalidPrefix": "ルール {{ruleId}} のパターン「{{pattern}}」は ||* で始まっており、Chrome DNR では拒否されます。",
+    "dnrPatternNonAscii": "ルール {{ruleId}} のパターン「{{pattern}}」に非 ASCII 文字が含まれており、Chrome DNR に拒否されます。",
+    "dnrDynamicVariablesRemoved": "ルール {{ruleId}} のフィールド（{{fields}}）に動的変数プレースホルダーが含まれています。v5 以降、DNR ではリテラル文字列のまま保持されます。",
+    "dnrDeprecatedDomainsMigrated": "ルール {{ruleId}} の非推奨 domains / excludedDomains を initiatorDomains / excludedInitiatorDomains に自動移行しました。"
+  },
+  "ruleList": {
+    "sessionBadge": "セッション",
+    "sessionBadgeTitle": "tabIds / excludedTabIds を使用し、session ルールセットに登録されます（ブラウザ再起動でタブ ID が変わる場合があります）",
+    "priorityTitle": "DNR ルール優先度: {{priority}}（大きいほど優先）",
+    "matchMode": {
+      "urlFilter": "urlFilter",
+      "regexFilter": "regexFilter",
+      "conditions": "条件一致"
+    },
+    "methods": {
+      "excluded": "{{methods}} を除外",
+      "excludedShort": "≠ {{methods}}"
+    },
+    "condition": {
+      "allUrls": "すべてのリクエスト",
+      "requestDomains": "対象ドメイン: {{value}}",
+      "excludedRequestDomains": "除外対象ドメイン: {{value}}",
+      "initiatorDomains": "発信元ドメイン: {{value}}",
+      "excludedInitiatorDomains": "除外発信元ドメイン: {{value}}",
+      "topDomains": "トップドメイン: {{value}}",
+      "excludedTopDomains": "除外トップドメイン: {{value}}",
+      "resourceTypes": "リソース: {{value}}",
+      "excludedResourceTypes": "除外リソース: {{value}}",
+      "allResourceTypes": "全リソース（main_frame 含む）",
+      "tabIds": "タブ: {{value}}",
+      "excludedTabIds": "除外タブ: {{value}}",
+      "responseHeaders": "レスポンスヘッダー: {{value}}",
+      "excludedResponseHeaders": "除外レスポンスヘッダー: {{value}}",
+      "domainTypeFirstParty": "ファーストパーティのみ",
+      "domainTypeThirdParty": "サードパーティのみ",
+      "extraCount": "+{{count}}"
+    },
+    "redirectKind": {
+      "extensionPath": "拡張パス",
+      "regexSubstitution": "正規表現置換",
+      "transform": "URL 変換",
+      "queryTransform": "クエリ変換"
+    }
+  },
+  "curlImport": {
+    "targetLabel": "インポート先チャネル",
+    "targetPagePatch": "ページパッチ · Mock レスポンス",
+    "targetDnr": "ネットワーク DNR · リダイレクト",
+    "targetPagePatchHint": "URL・メソッド・ボディを保持し、Mock レスポンスの下書きを作成します。",
+    "targetDnrHint": "ネイティブ DNR リダイレクトの下書きを作成します（ボディ一致条件は含みません）。"
   }
 }
