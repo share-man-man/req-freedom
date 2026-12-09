@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RuleHit } from '@req-freedom/shared';
 import {
+  DnrRuleActionType,
   MAX_TRACKED_TABS,
-  RuleActionType,
   RuleHitOutcome,
   RuleHitSkipReason,
   STORAGE_KEY_RULE_HITS,
@@ -66,7 +66,7 @@ vi.mock('wxt/browser', () => ({
 function hit(ruleId: string, at = 1): RuleHit {
   return {
     ruleId,
-    action: RuleActionType.Block,
+    action: DnrRuleActionType.Block,
     url: 'https://x/api',
     method: 'GET',
     at,

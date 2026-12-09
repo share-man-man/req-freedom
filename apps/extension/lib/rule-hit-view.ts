@@ -1,5 +1,5 @@
-import type { RuleHit } from '@req-freedom/shared';
-import { RuleActionType, RuleHitOutcome } from '@req-freedom/shared';
+import type { RuleHit, RuleHitAction } from '@req-freedom/shared';
+import { RuleHitOutcome } from '@req-freedom/shared';
 
 /**
  * 请求日志视图的筛选条件。
@@ -11,8 +11,8 @@ export interface HitLogFilter {
   keyword: string;
   /** 只看某条规则的命中。 */
   ruleId: string | null;
-  /** 只看某类动作的命中。 */
-  action: RuleActionType | null;
+  /** 只看某类动作的命中（含 6 种 DNR 原生动作与 4 种页面补丁动作）。 */
+  action: RuleHitAction | null;
   /** 只看某种执行结果（已生效 / 未应用）的命中。 */
   outcome: RuleHitOutcome | null;
 }

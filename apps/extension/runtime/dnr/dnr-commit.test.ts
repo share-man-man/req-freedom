@@ -1,96 +1,84 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Rule } from '@req-freedom/shared';
-
-// compileEntries 经 toDnrRules 用到 declarativeNetRequest 上的几个枚举常量，node 环境下补齐即可。
-vi.mock('wxt/browser', () => ({
-  browser: {
-    declarativeNetRequest: {
-      RuleActionType: { BLOCK: 'block', REDIRECT: 'redirect', MODIFY_HEADERS: 'modifyHeaders' },
-      HeaderOperation: { APPEND: 'append', REMOVE: 'remove', SET: 'set' },
-    },
-  },
-}));
-import { DNR_RULE_ID_OFFSET, MatchType, RuleActionType, RuleExecutionChannel } from '@req-freedom/shared';
+import type { DnrNativeRule, DnrRule } from '@req-freedom/shared';
 import {
+  DNR_DEFAULT_PRIORITY,
+  DnrRegistrationIssueCode,
+  DnrRuleActionType,
+  DnrRuleTarget,
+  HeaderOperation,
+  RuleExecutionChannel,
+} from '@req-freedom/shared';
+import type { CompiledDnrEntry } from '@req-freedom/core';
+import { compileChromeDnrRuleSets, type ChromeDnrRule } from './dnr';
+import {
+  areChromeDnrRulesEqual,
+  buildConflictIssues,
+  buildRuleSetSyncFailureIssues,
+  classifyDnrRegistrationError,
   commitDnr,
-  compileEntries,
   mergeCommitResults,
-  toRegisteredActions,
-  type DnrEntry,
-  type DnrRule,
   type DnrUpdateArg,
 } from './dnr-commit';
 
 /**
- * 构造一条 DNR 通道的测试规则。
- * @param id 规则 ID
- * @param actions 规则动作
- * @returns 字段完整的业务规则
+ * 构造一条 v5 原生 DNR 测试规则。
+ * @param id 业务规则 ID
+ * @param dnr 原生 DNR 规则配置
+ * @returns 字段完整的 `DnrRule`
  */
-function rule(id: string, actions: unknown[]): Rule {
+function createDnrRule(id: string, dnr: DnrNativeRule): DnrRule {
   return {
     id,
     name: id,
     enabled: true,
     channel: RuleExecutionChannel.Dnr,
-    matchType: MatchType.Contains,
-    pattern: '/api',
-    methods: [],
-    actions,
-  } as Rule;
+    dnr,
+  };
 }
 
-/** 一条同时包含拦截与重定向的规则。 */
-const TWO_ACTION_RULE = rule('two', [
-  { type: RuleActionType.Block },
-  { type: RuleActionType.Redirect, redirectUrl: 'https://y/api' },
-]);
+/**
+ * 将单条原生 DNR 规则包装为 `CompiledDnrEntry`。
+ * @param ruleId 业务规则 ID
+ * @param dnr 原生 DNR 规则配置
+ * @param target 目标规则集，默认 `Dynamic`
+ * @returns 编译条目
+ */
+function createEntry(
+  ruleId: string,
+  dnr: DnrNativeRule,
+  target: DnrRuleTarget = DnrRuleTarget.Dynamic,
+): CompiledDnrEntry {
+  return {
+    ruleId,
+    ruleName: ruleId,
+    actionType: dnr.action.type,
+    target,
+    dnrRule: dnr,
+  };
+}
 
-/** 当前已注册的规则，供 commitDnr 读取以做全量清除。 */
-let existingRules: DnrRule[] = [];
+/** 当前已注册在浏览器中的模拟规则。 */
+let existingRules: ChromeDnrRule[] = [];
 
-/** 记录每次 update 调用的入参，用于断言提交方式。 */
+/** 记录每次 update 调用的入参，用于断言 diff 跳过与降级行为。 */
 let updateCalls: DnrUpdateArg[] = [];
 
-/** 提交时应当失败的 DNR 规则 ID 与报错。 */
+/** 提交时应当拒绝的 DNR 规则 ID 与报错文本。 */
 let rejectByDnrId = new Map<number, string>();
 
 /**
- * 假的 updateDynamicRules / updateSessionRules。
- *
- * 与浏览器一致：整批提交时只要有一条非法就整批拒绝，逐条提交则只拒绝那一条。
+ * 模拟 Chrome `updateDynamicRules` / `updateSessionRules`：整批提交只要有一条非法即整批拒绝。
  * @param arg 提交入参
- * @returns 提交完成后的 Promise
  */
-async function update(arg: DnrUpdateArg): Promise<void> {
+async function mockUpdate(arg: DnrUpdateArg): Promise<void> {
   updateCalls.push(arg);
   for (const dnrRule of arg.addRules ?? []) {
-    /** 该 DNR 规则被拒绝的原因。 */
+    /** 该 DNR 规则预设的拒绝原因。 */
     const message = rejectByDnrId.get(dnrRule.id);
     if (message) {
       throw new Error(message);
     }
   }
-}
-
-/**
- * 提交一批 entries。
- * @param entries 待注册的配对列表
- * @returns 提交结果
- */
-function commit(entries: DnrEntry[]) {
-  return commitDnr(async () => existingRules, update, entries, '测试');
-}
-
-/**
- * 把成功动作集合摊平成便于断言的普通对象。
- * @param registered 逐规则的成功动作集合
- * @returns 规则 ID 到动作类型数组的映射
- */
-function toPlainActions(
-  registered: Map<string, Set<RuleActionType>>,
-): Record<string, RuleActionType[]> {
-  return Object.fromEntries([...registered].map(([ruleId, actions]) => [ruleId, [...actions]]));
 }
 
 beforeEach(() => {
@@ -101,125 +89,316 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 
-describe('compileEntries', () => {
-  it('逐规则连续分配 DNR ID，并把每条 DNR 规则归回源规则与源动作', () => {
-    const entries = compileEntries([TWO_ACTION_RULE, rule('one', [{ type: RuleActionType.Block }])]);
+describe('areChromeDnrRulesEqual', () => {
+  it('忽略规则顺序、键序、默认 priority=1 与有 URL 条件时的 isUrlFilterCaseSensitive=false', () => {
+    /** 模拟 Chrome `getDynamicRules` 补齐默认字段后读回的规则。 */
+    const fromBrowser: ChromeDnrRule[] = [
+      {
+        id: 1001,
+        priority: DNR_DEFAULT_PRIORITY,
+        condition: { isUrlFilterCaseSensitive: false, urlFilter: '/b' },
+        action: { type: 'allow' },
+      },
+      {
+        id: 1000,
+        priority: 1,
+        action: { type: 'block' },
+        condition: { regexFilter: '^https://a\\.test/', isUrlFilterCaseSensitive: false },
+      },
+    ];
+    /** 本轮待提交且省略默认字段的规则。 */
+    const desired: ChromeDnrRule[] = [
+      {
+        id: 1000,
+        action: { type: 'block' },
+        condition: { regexFilter: '^https://a\\.test/' },
+      },
+      {
+        id: 1001,
+        action: { type: 'allow' },
+        condition: { urlFilter: '/b' },
+      },
+    ];
 
-    expect(entries.map((entry) => [entry.rule.id, entry.actionType, entry.dnrRule.id])).toEqual([
-      ['two', RuleActionType.Block, DNR_RULE_ID_OFFSET],
-      ['two', RuleActionType.Redirect, DNR_RULE_ID_OFFSET + 1],
-      ['one', RuleActionType.Block, DNR_RULE_ID_OFFSET + 2],
-    ]);
+    expect(areChromeDnrRulesEqual(fromBrowser, desired)).toBe(true);
   });
 
-  it('作用域解析出的 tabIds 附加到编译结果上', () => {
-    const entries = compileEntries(
-      [rule('scoped', [{ type: RuleActionType.Block }])],
-      new Map([['scoped', [42]]]),
-    );
+  it('严格区分 excludedResourceTypes: [] 与 undefined，以及 transform 空串与 undefined', () => {
+    /** 省略 `excludedResourceTypes` 的规则（不含 `main_frame`）。 */
+    const omitExcluded: ChromeDnrRule = {
+      id: 1000,
+      action: { type: 'block' },
+      condition: { urlFilter: '/api' },
+    };
+    /** 显式 `excludedResourceTypes: []` 的规则（含全部 15 种资源类型）。 */
+    const emptyExcluded: ChromeDnrRule = {
+      id: 1000,
+      action: { type: 'block' },
+      condition: { urlFilter: '/api', excludedResourceTypes: [] },
+    };
+    expect(areChromeDnrRulesEqual([omitExcluded], [emptyExcluded])).toBe(false);
 
-    expect(entries[0]?.dnrRule.condition.tabIds).toEqual([42]);
+    /** 清空端口 `port: ""` 的变换规则。 */
+    const clearPort: ChromeDnrRule = {
+      id: 1001,
+      action: { type: 'redirect', redirect: { transform: { port: '' } } },
+      condition: { urlFilter: '/api' },
+    };
+    /** 未指定端口的变换规则。 */
+    const omitPort: ChromeDnrRule = {
+      id: 1001,
+      action: { type: 'redirect', redirect: { transform: {} } },
+      condition: { urlFilter: '/api' },
+    };
+    expect(areChromeDnrRulesEqual([clearPort], [omitPort])).toBe(false);
+  });
+});
+
+describe('classifyDnrRegistrationError', () => {
+  it('按报错文本与高版本条件字段准确归类错误码', () => {
+    /** 含 Chrome 145+ `topDomains` 条件的规则条目。 */
+    const topDomainsEntry = createEntry('r-top', {
+      id: 1000,
+      action: { type: DnrRuleActionType.Block },
+      condition: { topDomains: ['example.com'] },
+    });
+    /** 含 Chrome 128+ `responseHeaders` 条件的规则条目。 */
+    const responseHeaderEntry = createEntry('r-resp', {
+      id: 1001,
+      action: { type: DnrRuleActionType.Block },
+      condition: { responseHeaders: [{ header: 'content-type' }] },
+    });
+
+    expect(
+      classifyDnrRegistrationError(new Error("Unexpected property: 'topDomains'"), topDomainsEntry),
+    ).toBe(DnrRegistrationIssueCode.UnsupportedChromeVersion);
+    expect(
+      classifyDnrRegistrationError(new Error('Invalid parameter in condition'), responseHeaderEntry),
+    ).toBe(DnrRegistrationIssueCode.UnsupportedChromeVersion);
+    expect(classifyDnrRegistrationError(new Error('Rule with id 1000 does not have a unique ID'))).toBe(
+      DnrRegistrationIssueCode.DuplicateRuleId,
+    );
+    expect(classifyDnrRegistrationError(new Error('More complex regex than memory limit'))).toBe(
+      DnrRegistrationIssueCode.InvalidRegex,
+    );
+    expect(
+      classifyDnrRegistrationError(new Error('Exceeded maximum number of dynamic rules')),
+    ).toBe(DnrRegistrationIssueCode.QuotaExceeded);
+    expect(classifyDnrRegistrationError(new Error('Something else rejected'))).toBe(
+      DnrRegistrationIssueCode.RegistrationRejected,
+    );
+  });
+
+  it('不将 action.responseHeaders 或常规响应头值校验报错误判为 UnsupportedChromeVersion', () => {
+    /** 仅修改响应头、未配置 condition.responseHeaders 的规则条目。 */
+    const modifyHeadersEntry = createEntry('r-mod-resp', {
+      id: 1002,
+      action: {
+        type: DnrRuleActionType.ModifyHeaders,
+        responseHeaders: [{ header: 'X-Bad', operation: HeaderOperation.Set, value: 'bad' }],
+      },
+      condition: { urlFilter: '/api' },
+    });
+    /** 同时含 condition.responseHeaders 与 action.responseHeaders 的规则条目。 */
+    const bothEntry = createEntry('r-both-resp', {
+      id: 1003,
+      action: {
+        type: DnrRuleActionType.ModifyHeaders,
+        responseHeaders: [{ header: 'X-Bad', operation: HeaderOperation.Set, value: 'bad' }],
+      },
+      condition: { responseHeaders: [{ header: 'content-type' }] },
+    });
+
+    // Chrome 128+ 上普通 action.responseHeaders 值错误不应被误判为低版本不支持
+    expect(
+      classifyDnrRegistrationError(
+        new Error('Rule with id 1002 specifies an invalid header value in action.responseHeaders'),
+        modifyHeadersEntry,
+      ),
+    ).toBe(DnrRegistrationIssueCode.RegistrationRejected);
+    expect(
+      classifyDnrRegistrationError(
+        new Error("Error at property 'action': Unexpected property: 'responseHeaders'"),
+        bothEntry,
+      ),
+    ).toBe(DnrRegistrationIssueCode.RegistrationRejected);
+    expect(
+      classifyDnrRegistrationError(
+        new Error("Unexpected property: 'responseHeaders'"),
+        modifyHeadersEntry,
+      ),
+    ).toBe(DnrRegistrationIssueCode.RegistrationRejected);
+    expect(
+      classifyDnrRegistrationError(
+        new Error('Rule with id 1003 must not specify empty responseHeaders'),
+        bothEntry,
+      ),
+    ).toBe(DnrRegistrationIssueCode.RegistrationRejected);
+    // 无 entry 兜底时仅接受 condition 作用域的 responseHeaders 或 condition 专属高版本字段
+    expect(
+      classifyDnrRegistrationError(
+        new Error("Error at property 'condition': Unexpected property: 'responseHeaders'"),
+      ),
+    ).toBe(DnrRegistrationIssueCode.UnsupportedChromeVersion);
+    expect(
+      classifyDnrRegistrationError(new Error("Unexpected property: 'responseHeaders'")),
+    ).toBe(DnrRegistrationIssueCode.RegistrationRejected);
+    expect(
+      classifyDnrRegistrationError(new Error("Unexpected property: 'topDomains'")),
+    ).toBe(DnrRegistrationIssueCode.UnsupportedChromeVersion);
   });
 });
 
 describe('commitDnr', () => {
-  it('整批提交成功时一次提交完成，全部动作计入注册成功', async () => {
-    const result = await commit(compileEntries([TWO_ACTION_RULE]));
-
-    expect(updateCalls).toHaveLength(1);
-    expect(toPlainActions(result.registeredActionsByRuleId)).toEqual({
-      two: [RuleActionType.Block, RuleActionType.Redirect],
+  it('已注册规则与目标一致时跳过 update IPC；传 force=true 时强制提交', async () => {
+    /** 待同步的单条拦截规则条目。 */
+    const entry = createEntry('r-1', {
+      id: 1000,
+      action: { type: DnrRuleActionType.Block },
+      condition: { urlFilter: '/api' },
     });
-    expect(result.issues).toEqual({});
+    existingRules = [
+      {
+        id: 1000,
+        priority: 1,
+        action: { type: 'block' },
+        condition: { urlFilter: '/api', isUrlFilterCaseSensitive: false },
+      },
+    ];
+
+    /** 默认开启 diff 跳过的结果。 */
+    const skippedResult = await commitDnr(
+      async () => existingRules,
+      mockUpdate,
+      [entry],
+      DnrRuleTarget.Dynamic,
+    );
+    expect(skippedResult.skipped).toBe(true);
+    expect(skippedResult.registeredEntries).toEqual([entry]);
+    expect(updateCalls).toHaveLength(0);
+
+    /** 冷启动等场景下强制提交的结果。 */
+    const forcedResult = await commitDnr(
+      async () => existingRules,
+      mockUpdate,
+      [entry],
+      DnrRuleTarget.Session,
+      { force: true },
+    );
+    expect(forcedResult.skipped).toBe(false);
+    expect(updateCalls).toEqual([
+      {
+        removeRuleIds: [1000],
+        addRules: [entry.dnrRule],
+      },
+    ]);
   });
 
-  it('提交前清除已注册的旧规则', async () => {
-    existingRules = [{ id: 1 }, { id: 2 }] as DnrRule[];
-
-    await commit(compileEntries([TWO_ACTION_RULE]));
-
-    expect(updateCalls[0]?.removeRuleIds).toEqual([1, 2]);
-  });
-
-  it('整批被拒时降级逐条注册，合法动作照常生效、非法动作单独记账', async () => {
-    /** 第二个动作（重定向）非法。 */
-    rejectByDnrId.set(DNR_RULE_ID_OFFSET + 1, 'invalid redirect');
-
-    const result = await commit(compileEntries([TWO_ACTION_RULE]));
-
-    expect(toPlainActions(result.registeredActionsByRuleId)).toEqual({
-      two: [RuleActionType.Block],
+  it('整批被拒时先清旧规则再逐条隔离，且绝不剥离高版本条件字段重试', async () => {
+    /** 低版本不支持 `topDomains` 的规则条目。 */
+    const highVersionEntry = createEntry('r-top', {
+      id: 1000,
+      action: { type: DnrRuleActionType.Block },
+      condition: { urlFilter: '/track', topDomains: ['news.example'] },
     });
-    expect(result.issues.two?.actions).toEqual([RuleActionType.Redirect]);
-    expect(result.issues.two?.message).toContain('invalid redirect');
-  });
+    /** 正常可注册的规则条目。 */
+    const validEntry = createEntry('r-ok', {
+      id: 1001,
+      action: { type: DnrRuleActionType.Allow },
+      condition: { urlFilter: '/health' },
+    });
+    existingRules = [{ id: 99, action: { type: 'block' }, condition: {} }];
+    rejectByDnrId.set(1000, "Unexpected property: 'topDomains'");
 
-  it('同一规则多个动作被拒时，动作与原因都完整保留', async () => {
-    rejectByDnrId.set(DNR_RULE_ID_OFFSET, 'bad block');
-    rejectByDnrId.set(DNR_RULE_ID_OFFSET + 1, 'bad redirect');
-
-    const result = await commit(compileEntries([TWO_ACTION_RULE]));
-
-    expect(result.registeredActionsByRuleId.size).toBe(0);
-    expect(result.issues.two?.actions).toEqual([RuleActionType.Block, RuleActionType.Redirect]);
-    expect(result.issues.two?.message).toContain('bad block');
-    expect(result.issues.two?.message).toContain('bad redirect');
-  });
-
-  it('同一原因不重复拼接', async () => {
-    rejectByDnrId.set(DNR_RULE_ID_OFFSET, 'same reason');
-    rejectByDnrId.set(DNR_RULE_ID_OFFSET + 1, 'same reason');
-
-    const result = await commit(compileEntries([TWO_ACTION_RULE]));
-
-    expect(result.issues.two?.message.match(/same reason/g)).toHaveLength(1);
-  });
-
-  it('一条规则非法不影响其他规则', async () => {
-    rejectByDnrId.set(DNR_RULE_ID_OFFSET, 'bad');
-
-    const result = await commit(
-      compileEntries([
-        rule('bad', [{ type: RuleActionType.Block }]),
-        rule('good', [{ type: RuleActionType.Block }]),
-      ]),
+    /** 降级逐条注册后的结果。 */
+    const result = await commitDnr(
+      async () => existingRules,
+      mockUpdate,
+      [highVersionEntry, validEntry],
+      DnrRuleTarget.Dynamic,
     );
 
-    expect(toPlainActions(result.registeredActionsByRuleId)).toEqual({
-      good: [RuleActionType.Block],
+    expect(result.skipped).toBe(false);
+    expect(result.registeredEntries).toEqual([validEntry]);
+    expect(result.issues['r-top']).toEqual({
+      action: DnrRuleActionType.Block,
+      code: DnrRegistrationIssueCode.UnsupportedChromeVersion,
+      dnrId: 1000,
+      target: DnrRuleTarget.Dynamic,
+      message: "Unexpected property: 'topDomains'",
     });
-    expect(Object.keys(result.issues)).toEqual(['bad']);
+    // 确认逐条提交时仍原样携带 topDomains，没有静默剥离字段重试
+    expect(updateCalls[1]).toEqual({ removeRuleIds: [99] });
+    expect(updateCalls[2]?.addRules?.[0]?.condition.topDomains).toEqual(['news.example']);
+    expect(updateCalls).toHaveLength(4);
   });
 });
 
-describe('mergeCommitResults', () => {
-  it('合并两套规则集的成功动作与失败记录', async () => {
-    /** 动态规则集：一条规则整条成功。 */
-    const dynamic = await commit(compileEntries([rule('a', [{ type: RuleActionType.Block }])]));
-    rejectByDnrId.set(DNR_RULE_ID_OFFSET, 'bad');
-    /** session 规则集：唯一一条规则被拒。 */
-    const session = await commit(compileEntries([rule('b', [{ type: RuleActionType.Block }])]));
-
-    const merged = mergeCommitResults([dynamic, session]);
-
-    expect(toPlainActions(merged.registeredActionsByRuleId)).toEqual({ a: [RuleActionType.Block] });
-    expect(merged.issues.b?.actions).toEqual([RuleActionType.Block]);
-  });
-
-  it('空结果合并出空视图', () => {
-    const merged = mergeCommitResults([]);
-
-    expect(merged.registeredActionsByRuleId.size).toBe(0);
-    expect(merged.issues).toEqual({});
-  });
-});
-
-describe('toRegisteredActions', () => {
-  it('同一规则的多个动作归并到一个集合', () => {
-    const registered = toRegisteredActions(compileEntries([TWO_ACTION_RULE]));
-
-    expect(toPlainActions(registered)).toEqual({
-      two: [RuleActionType.Block, RuleActionType.Redirect],
+describe('buildConflictIssues / buildRuleSetSyncFailureIssues / mergeCommitResults', () => {
+  it('正确构造同池冲突、整集同步异常并合并多池提交结果', async () => {
+    /** 两条在 dynamic 池撞号的规则。 */
+    const first = createDnrRule('r-1', {
+      id: 1000,
+      action: { type: DnrRuleActionType.Block },
+      condition: { urlFilter: '/a' },
     });
+    /** 重复 ID 的第二条规则。 */
+    const dup = createDnrRule('r-2', {
+      id: 1000,
+      action: { type: DnrRuleActionType.Redirect, redirect: { url: 'https://b.test/' } },
+      condition: { urlFilter: '/b' },
+    });
+    /** 编译得到的分流与冲突信息。 */
+    const compiled = compileChromeDnrRuleSets([first, dup]);
+    /** 冲突转换出的失败记录。 */
+    const conflictIssues = buildConflictIssues(
+      compiled.conflicts,
+      new Map([
+        [first.id, first],
+        [dup.id, dup],
+      ]),
+    );
+    expect(conflictIssues['r-2']).toMatchObject({
+      action: DnrRuleActionType.Redirect,
+      code: DnrRegistrationIssueCode.DuplicateRuleId,
+      dnrId: 1000,
+      target: DnrRuleTarget.Dynamic,
+    });
+
+    /** 模拟 session 整集同步抛错的条目。 */
+    const sessionEntry = createEntry(
+      'r-sess',
+      { id: 1002, action: { type: DnrRuleActionType.Block }, condition: { tabIds: [5] } },
+      DnrRuleTarget.Session,
+    );
+    /** 整集异常转换出的失败记录。 */
+    const syncFailureIssues = buildRuleSetSyncFailureIssues(
+      [sessionEntry],
+      DnrRuleTarget.Session,
+      new Error('quota unavailable'),
+    );
+    expect(syncFailureIssues['r-sess']).toEqual({
+      action: DnrRuleActionType.Block,
+      code: DnrRegistrationIssueCode.RuleSetSyncFailed,
+      dnrId: 1002,
+      target: DnrRuleTarget.Session,
+      message: 'quota unavailable',
+    });
+
+    /** dynamic 成功提交结果。 */
+    const dynamicResult = await commitDnr(
+      async () => [],
+      mockUpdate,
+      compiled.dynamic,
+      DnrRuleTarget.Dynamic,
+    );
+    /** 合并成功条目与所有失败记录的最终视图。 */
+    const merged = mergeCommitResults([dynamicResult], {
+      ...conflictIssues,
+      ...syncFailureIssues,
+    });
+    expect(merged.skipped).toBe(false);
+    expect(merged.registeredEntries.map((entry) => entry.ruleId)).toEqual(['r-1']);
+    expect(Object.keys(merged.issues).sort()).toEqual(['r-2', 'r-sess']);
   });
 });

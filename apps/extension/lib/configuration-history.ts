@@ -11,6 +11,7 @@ import {
   getConfigurationHistoryStatus,
   isConfigurationHistory,
   keepCurrentEntryOnly,
+  migrateRuleGroups,
   moveConfigurationHistory,
   trimConfigurationHistoryToBudget,
   type ConfigurationHistory,
@@ -33,15 +34,36 @@ function runConfigurationHistoryTransaction<Result>(
 }
 
 /**
- * 读取 session 中的配置历史。
- * @returns 合法历史；尚未初始化或内容损坏时返回 null
+ * 读取 session 中的配置历史，并对全部历史节点执行幂等迁移，防止撤销恢复出旧版规则结构。
+ * @returns 合法且已迁移的历史；尚未初始化或内容损坏时返回 null
  */
 async function getConfigurationHistory(): Promise<ConfigurationHistory | null> {
   /** storage 查询结果。 */
   const result = await browser.storage.session.get(STORAGE_KEY_CONFIGURATION_HISTORY);
   /** storage 中保存的未知历史值。 */
   const storedHistory = result[STORAGE_KEY_CONFIGURATION_HISTORY];
-  return isConfigurationHistory(storedHistory) ? storedHistory : null;
+  if (!isConfigurationHistory(storedHistory)) {
+    return null;
+  }
+  /** 是否有任意历史节点触发了旧协议迁移。 */
+  let anyMigrated = false;
+  /** 逐节点幂等迁移后的时间线条目。 */
+  const entries = storedHistory.entries.map((entry) => {
+    /** 当前节点分组列表的幂等迁移结果。 */
+    const migrated = migrateRuleGroups(entry.snapshot.groups);
+    if (!migrated.migrated) {
+      return entry;
+    }
+    anyMigrated = true;
+    return {
+      ...entry,
+      snapshot: {
+        ...entry.snapshot,
+        groups: migrated.groups,
+      },
+    };
+  });
+  return anyMigrated ? { ...storedHistory, entries } : storedHistory;
 }
 
 /**

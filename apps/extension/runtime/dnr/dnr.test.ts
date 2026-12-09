@@ -1,109 +1,161 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { Rule } from '@req-freedom/shared';
-
-// toDnrRules 只用到 declarativeNetRequest 上的几个枚举常量，node 环境下补齐即可。
-vi.mock('wxt/browser', () => ({
-  browser: {
-    declarativeNetRequest: {
-      RuleActionType: { BLOCK: 'block', REDIRECT: 'redirect', MODIFY_HEADERS: 'modifyHeaders' },
-      HeaderOperation: { APPEND: 'append', REMOVE: 'remove', SET: 'set' },
-    },
-  },
-}));
-import { HeaderOperation, HeaderTarget, MatchType, RuleActionType, RuleExecutionChannel } from '@req-freedom/shared';
-import { toDnrRules } from './dnr';
+import { describe, expect, it } from 'vitest';
+import type { DnrNativeRule, DnrRule } from '@req-freedom/shared';
+import {
+  DnrRuleActionType,
+  DnrRuleTarget,
+  DnrRuleWarningCode,
+  HeaderOperation,
+  RuleExecutionChannel,
+} from '@req-freedom/shared';
+import { compileChromeDnrRuleSets, toChromeDnrRule } from './dnr';
 
 /**
- * 构造一条待编译的测试规则。
- * @param actions 规则动作
- * @param overrides 需要覆盖的规则字段
- * @returns 字段完整的业务规则
+ * 构造一条 v5 原生 DNR 测试规则。
+ * @param id 业务规则 ID
+ * @param dnr 原生 DNR 规则配置
+ * @returns 字段完整的 `DnrRule`
  */
-function rule(actions: unknown[], overrides: Partial<Rule> = {}): Rule {
+function createDnrRule(id: string, dnr: DnrNativeRule): DnrRule {
   return {
-    id: 'r',
-    name: 'r',
+    id,
+    name: id,
     enabled: true,
     channel: RuleExecutionChannel.Dnr,
-    matchType: MatchType.Contains,
-    pattern: '/api',
-    methods: [],
-    actions,
-    ...overrides,
-  } as Rule;
+    dnr,
+  };
 }
 
-/**
- * 这组测试守护「哪些动作会被编译成 DNR 规则」这一契约。
- *
- * 命中预测已改为以实际注册成功的动作为准，不再另行判断动作类型，因此这份契约是
- * 「DNR 通道会执行哪些动作」的唯一定义处。
- */
-describe('toDnrRules', () => {
-  it('每个可执行动作各编译一条规则，ID 连续且带回源动作类型', () => {
-    const compiled = toDnrRules(
-      rule([
-        { type: RuleActionType.Block },
-        {
-          type: RuleActionType.ModifyHeaders,
-          headers: [
-            { target: HeaderTarget.Request, operation: HeaderOperation.Set, header: 'X-A', value: '1' },
-          ],
+describe('toChromeDnrRule', () => {
+  it('1:1 透传原生规则，保留 excludedResourceTypes 空数组、transform 空串与字面量占位符', () => {
+    /** 含敏感边界字段的原生 DNR 规则。 */
+    const nativeRule: DnrNativeRule = {
+      id: 1000,
+      priority: 5,
+      action: {
+        type: DnrRuleActionType.Redirect,
+        redirect: {
+          transform: {
+            port: '',
+            path: '',
+            query: '',
+            fragment: '',
+            username: '',
+            password: '',
+          },
         },
-      ]),
-      1000,
-    );
+      },
+      condition: {
+        urlFilter: '||example.com/{{timestamp}}',
+        excludedResourceTypes: [],
+      },
+    };
 
-    expect(compiled.map((item) => item.actionType)).toEqual([
-      RuleActionType.Block,
-      RuleActionType.ModifyHeaders,
+    /** 适配后的 Chrome DNR 规则对象。 */
+    const chromeRule = toChromeDnrRule(nativeRule);
+
+    expect(chromeRule).toBe(nativeRule);
+    expect(chromeRule.condition.excludedResourceTypes).toEqual([]);
+    expect(chromeRule.condition.urlFilter).toBe('||example.com/{{timestamp}}');
+    expect(chromeRule.action.redirect?.transform).toEqual({
+      port: '',
+      path: '',
+      query: '',
+      fragment: '',
+      username: '',
+      password: '',
+    });
+  });
+});
+
+describe('compileChromeDnrRuleSets', () => {
+  it('按 tabIds / excludedTabIds 分流 dynamic 与 session，保留 tabId=-1 且空 excludedTabIds 留在 dynamic', () => {
+    /** 纯动态规则。 */
+    const dynamicRule = createDnrRule('dyn', {
+      id: 1000,
+      action: { type: DnrRuleActionType.Block },
+      condition: { urlFilter: '/ads' },
+    });
+    /** 携带 tabId=-1（非标签页请求）的会话规则。 */
+    const backgroundSessionRule = createDnrRule('sess-bg', {
+      id: 1001,
+      action: {
+        type: DnrRuleActionType.ModifyHeaders,
+        requestHeaders: [
+          { header: 'X-Token', operation: HeaderOperation.Set, value: '{{uuid}}' },
+        ],
+      },
+      condition: { urlFilter: '/api', tabIds: [-1, 12] },
+    });
+    /** 携带空 excludedTabIds 的规则（等价于不排除任何标签，应留在 dynamic）。 */
+    const emptyExcludedTabRule = createDnrRule('dyn-empty-excluded', {
+      id: 1002,
+      action: { type: DnrRuleActionType.UpgradeScheme },
+      condition: { urlFilter: '|http://', excludedTabIds: [], excludedResourceTypes: [] },
+    });
+
+    /** 批量编译后的分流结果。 */
+    const compiled = compileChromeDnrRuleSets([
+      dynamicRule,
+      backgroundSessionRule,
+      emptyExcludedTabRule,
     ]);
-    expect(compiled.map((item) => item.dnrRule.id)).toEqual([1000, 1001]);
-  });
 
-  it('Header 列表为空的改写动作不编译，因此也不会被计入命中', () => {
-    expect(toDnrRules(rule([{ type: RuleActionType.ModifyHeaders, headers: [] }]), 1)).toEqual([]);
-  });
-
-  it('页面补丁专属动作不编译', () => {
-    expect(toDnrRules(rule([{ type: RuleActionType.MockResponse, statusCode: 200, body: '' }]), 1))
-      .toEqual([]);
-  });
-
-  it('页面补丁通道的规则整条不编译', () => {
-    expect(
-      toDnrRules(rule([{ type: RuleActionType.Block }], { channel: RuleExecutionChannel.PagePatch }), 1),
-    ).toEqual([]);
-  });
-
-  it('作用域解析出的 tabIds 附加到 condition 上', () => {
-    const [compiled] = toDnrRules(rule([{ type: RuleActionType.Block }]), 1, [7, 8]);
-
-    expect(compiled?.dnrRule.condition.tabIds).toEqual([7, 8]);
-  });
-
-  it('ModifyHeaders 的 remove 不输出 value，set / append 缺省补齐空串并 trim 头名', () => {
-    /** 编译包含 remove 残留值与 set 缺省值的规则结果。 */
-    const [compiled] = toDnrRules(
-      rule([
-        {
-          type: RuleActionType.ModifyHeaders,
-          headers: [
-            { target: HeaderTarget.Request, operation: HeaderOperation.Remove, header: ' X-Drop ', value: 'stale' },
-            { target: HeaderTarget.Request, operation: HeaderOperation.Set, header: ' X-Empty ' },
-            { target: HeaderTarget.Response, operation: HeaderOperation.Append, header: 'X-Tag', value: 'v1' },
-          ],
-        },
-      ]),
-      10,
-    );
-
-    expect(compiled?.dnrRule.action.requestHeaders).toEqual([
-      { header: 'X-Drop', operation: 'remove' },
-      { header: 'X-Empty', operation: 'set', value: '' },
+    expect(compiled.dynamic.map((entry) => [entry.ruleId, entry.target, entry.dnrRule.id])).toEqual([
+      ['dyn', DnrRuleTarget.Dynamic, 1000],
+      ['dyn-empty-excluded', DnrRuleTarget.Dynamic, 1002],
     ]);
-    expect(compiled?.dnrRule.action.responseHeaders).toEqual([
-      { header: 'X-Tag', operation: 'append', value: 'v1' },
+    expect(compiled.dynamic[1]?.dnrRule.condition.excludedTabIds).toBeUndefined();
+    expect(compiled.dynamic[1]?.dnrRule.condition.excludedResourceTypes).toEqual([]);
+
+    expect(compiled.session.map((entry) => [entry.ruleId, entry.target, entry.dnrRule.id])).toEqual([
+      ['sess-bg', DnrRuleTarget.Session, 1001],
     ]);
+    expect(compiled.session[0]?.dnrRule.condition.tabIds).toEqual([-1, 12]);
+    /** 会话规则编译后的动作对象。 */
+    const sessionAction = compiled.session[0]?.dnrRule.action;
+    expect(sessionAction?.type).toBe(DnrRuleActionType.ModifyHeaders);
+    if (sessionAction?.type === DnrRuleActionType.ModifyHeaders) {
+      // 确认不对 Header 值做动态变量替换
+      expect(sessionAction.requestHeaders?.[0]?.value).toBe('{{uuid}}');
+    }
+    expect(compiled.conflicts).toEqual([]);
+    expect(compiled.crossTargetWarnings).toEqual([]);
+  });
+
+  it('同规则集重号隔离后续规则进 conflicts，跨规则集重号记录 crossTargetWarnings', () => {
+    /** 首个占用 dynamic #1000 的规则。 */
+    const dynFirst = createDnrRule('dyn-1', {
+      id: 1000,
+      action: { type: DnrRuleActionType.Block },
+      condition: { urlFilter: '/a' },
+    });
+    /** 同在 dynamic 撞号 #1000 的规则。 */
+    const dynDup = createDnrRule('dyn-2', {
+      id: 1000,
+      action: { type: DnrRuleActionType.Allow },
+      condition: { urlFilter: '/b' },
+    });
+    /** 在 session 使用相同 #1000 的规则（Chrome 允许，仅警告）。 */
+    const sessSameId = createDnrRule('sess-1', {
+      id: 1000,
+      action: { type: DnrRuleActionType.Block },
+      condition: { urlFilter: '/c', tabIds: [7] },
+    });
+
+    /** 批量编译后的冲突与警告结果。 */
+    const compiled = compileChromeDnrRuleSets([dynFirst, dynDup, sessSameId]);
+
+    expect(compiled.dynamic.map((entry) => entry.ruleId)).toEqual(['dyn-1']);
+    expect(compiled.session.map((entry) => entry.ruleId)).toEqual(['sess-1']);
+    expect(compiled.conflicts).toEqual([
+      {
+        dnrId: 1000,
+        target: DnrRuleTarget.Dynamic,
+        ruleIds: ['dyn-1', 'dyn-2'],
+        duplicateRuleIds: ['dyn-2'],
+      },
+    ]);
+    expect(compiled.crossTargetWarnings).toHaveLength(1);
+    expect(compiled.crossTargetWarnings[0]?.code).toBe(DnrRuleWarningCode.CrossTargetDuplicateId);
   });
 });

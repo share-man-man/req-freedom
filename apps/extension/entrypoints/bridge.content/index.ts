@@ -32,7 +32,12 @@ import {
   STORAGE_KEY_ENABLED,
   STORAGE_KEY_GROUPS,
 } from '@req-freedom/shared';
-import { collectActiveRules, filterRulesByScope, parseHits } from '@req-freedom/core';
+import {
+  collectActiveRules,
+  filterRulesByChannel,
+  filterRulesByScope,
+  parseHits,
+} from '@req-freedom/core';
 import { createRuntimeId } from '@/lib/runtime-id';
 import { getEnabled, getGroups } from '@/lib/storage';
 
@@ -178,16 +183,15 @@ export default defineContentScript({
       const enabled = await getEnabled();
       /** 全部规则分组。 */
       const groups = await getGroups();
-      /** 当前启用分组下的启用规则。 */
-      const activeRules = collectActiveRules(groups);
-      /** 作用域命中当前标签页的规则。 */
-      const rules = filterRulesByScope(activeRules, scopeContext);
-      activePageRuleIds = new Set(
-        rules
-          .filter((rule) => rule.channel === RuleExecutionChannel.PagePatch)
-          .map((rule) => rule.id),
+      /** 当前启用分组下的启用页面补丁规则（绝不将 DNR 规则暴露给宿主页 MAIN world）。 */
+      const activePageRules = filterRulesByChannel(
+        collectActiveRules(groups),
+        RuleExecutionChannel.PagePatch,
       );
-      /** 下发给 MAIN world 的生效规则消息。 */
+      /** 作用域命中当前标签页的页面补丁规则。 */
+      const rules = filterRulesByScope(activePageRules, scopeContext);
+      activePageRuleIds = new Set(rules.map((rule) => rule.id));
+      /** 下发给 MAIN world 的生效页面补丁规则消息。 */
       const rulesMessage: PagePortMessage = { type: PAGE_PORT_MSG_RULES, enabled, rules };
       pagePort?.postMessage(rulesMessage);
     };

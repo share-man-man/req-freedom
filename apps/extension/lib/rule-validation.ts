@@ -1,14 +1,19 @@
 import type { TFunction } from 'i18next';
 import { browser } from 'wxt/browser';
-import type { Rule } from '@req-freedom/shared';
-import {
-  MatchType,
-  RuleExecutionChannel,
-  RuleScopeType,
-  RuleValidationCode,
+import type {
+  DnrNativeRule,
+  PagePatchRule,
+  Rule,
+  RuleGroup,
 } from '@req-freedom/shared';
 import {
-  ruleRequiresRegexCapturing,
+  RuleScopeType,
+  RuleValidationCode,
+  isDnrRule,
+} from '@req-freedom/shared';
+import {
+  dnrRuleRequiresRegexCapturing,
+  validateDnrRuleIdUniqueness,
   validateRuleDraft,
   validateRulePatternSync,
   type RuleValidationIssue,
@@ -16,7 +21,7 @@ import {
 
 /** 校验错误：定位到具体表单项的锚点 key 与本地化提示文案。 */
 export interface ValidationError {
-  /** 出错字段的锚点 key，用于标红与滚动定位。'actions' / 'name' / 'pattern' / 'methods' 或 `action:<类型>`。 */
+  /** 出错字段的锚点 key，用于标红与滚动定位（如 `'name'`、`'pattern'`、`action:<类型>` 或 `'dnr.action.requestHeaders[0].header'`）。 */
   field: string;
   /** 展示给用户的错误说明。 */
   message: string;
@@ -53,8 +58,8 @@ export function formatRuleValidationIssue(t: TFunction, issue: RuleValidationIss
 /**
  * 同步校验规则草稿并返回本地化后的首个错误。
  * @param t 当前语言下的翻译函数
- * @param rule 待校验的规则草稿
- * @returns 首个本地化校验错误；合法时返回 null
+ * @param rule 待校验的规则草稿（`DnrRule` 或 `PagePatchRule`）
+ * @returns 首个本地化校验错误；合法时返回 `null`
  */
 export function validateRule(t: TFunction, rule: Rule): ValidationError | null {
   /** 核心层同步校验结果。 */
@@ -63,33 +68,43 @@ export function validateRule(t: TFunction, rule: Rule): ValidationError | null {
 }
 
 /**
- * 询问浏览器是否支持待保存的网络层正则。
+ * 异步调用 `browser.declarativeNetRequest.isRegexSupported` 检查 DNR `regexFilter`。
+ *
+ * 关键兼容性：
+ * - `RegexOptions.isCaseSensitive` 在 Chrome 中默认 `true`，而 `RuleCondition.isUrlFilterCaseSensitive`
+ *   自 Chrome 118 起默认 `false`，此处必须显式传入 `dnr.condition.isUrlFilterCaseSensitive ?? false`；
+ * - 只要 `action.type === 'redirect'` 且存在 `regexSubstitution`，`requireCapturing` 即传 `true`。
  * @param t 当前语言下的翻译函数
- * @param rule 已归一化的规则草稿
- * @returns 浏览器明确拒绝时的错误；支持、不适用或 API 不可用时为 null
+ * @param dnr DNR 原生规则配置
+ * @returns 浏览器明确拒绝时返回锚定到 `dnr.condition.regexFilter` 的错误；支持、未设正则或 API 不可用时返回 `null`
  */
-async function getDnrRegexIssue(t: TFunction, rule: Rule): Promise<string | null> {
-  if (
-    rule.channel !== RuleExecutionChannel.Dnr ||
-    rule.matchType !== MatchType.Regex ||
-    !rule.pattern
-  ) {
+export async function validateDnrRegexAsync(
+  t: TFunction,
+  dnr: DnrNativeRule,
+): Promise<ValidationError | null> {
+  /** 去除首尾空白后的正则过滤表达式。 */
+  const regex = dnr.condition.regexFilter?.trim();
+  if (!regex) {
     return null;
   }
   try {
-    /** 与规则注册保持一致的浏览器校验结果。 */
+    /** 浏览器原生 RE2 引擎兼容性检查结果。 */
     const result = await browser.declarativeNetRequest.isRegexSupported({
-      regex: rule.pattern,
-      isCaseSensitive: false,
-      requireCapturing: ruleRequiresRegexCapturing(rule),
+      regex,
+      isCaseSensitive: dnr.condition.isUrlFilterCaseSensitive ?? false,
+      requireCapturing: dnrRuleRequiresRegexCapturing(dnr),
     });
-    return result.isSupported
-      ? null
-      : t(
-          result.reason === 'memoryLimitExceeded'
-            ? 'ruleEditor.dnrRegex.memoryLimitExceeded'
-            : 'ruleEditor.dnrRegex.syntaxError',
-        );
+    if (result.isSupported) {
+      return null;
+    }
+    return {
+      field: 'dnr.condition.regexFilter',
+      message: t(
+        result.reason === 'memoryLimitExceeded'
+          ? 'ruleEditor.dnrRegex.memoryLimitExceeded'
+          : 'ruleEditor.dnrRegex.syntaxError',
+      ),
+    };
   } catch {
     // 浏览器缺少 API 或查询失败不等于拒绝该正则，沿用实际注册时的错误反馈。
     return null;
@@ -97,39 +112,53 @@ async function getDnrRegexIssue(t: TFunction, rule: Rule): Promise<string | null
 }
 
 /**
- * 输入期间与最终提交共用的匹配内容校验，包含网络层正则兼容性检查。
+ * 页面补丁规则匹配内容的即时校验（输入停顿 / 失焦共用）。
  * @param t 当前语言下的翻译函数
- * @param rule 当前规则草稿，匹配内容会按保存规则 trim
- * @returns 匹配内容的错误，不校验名称和动作等其他字段
+ * @param rule 当前页面补丁规则草稿
+ * @returns 匹配内容的本地化校验错误；合法时返回 `null`
  */
 export async function validateRulePattern(
   t: TFunction,
-  rule: Rule,
+  rule: PagePatchRule,
 ): Promise<ValidationError | null> {
   /** 核心层同步校验问题。 */
   const syncIssue = validateRulePatternSync(rule);
-  if (syncIssue) {
-    return formatRuleValidationIssue(t, syncIssue);
-  }
-  /** 浏览器 DNR 正则兼容性检查结果。 */
-  const dnrIssue = await getDnrRegexIssue(t, { ...rule, pattern: rule.pattern.trim() });
-  return dnrIssue ? { field: 'pattern', message: dnrIssue } : null;
+  return syncIssue ? formatRuleValidationIssue(t, syncIssue) : null;
 }
 
 /**
- * 单条与批量提交共用的最终校验，直接检查本次草稿，不复用输入期间的异步提示。
+ * 单条与批量提交共用的最终校验：
+ * - `DnrRule`：同步校验 →（若传入 `allGroups`）全局 `dnr.id` 唯一性校验 → `isRegexSupported` 异步校验；
+ * - `PagePatchRule`：同步校验 → 匹配内容校验（保持原有行为）。
  * @param t 当前语言下的翻译函数
  * @param rule 已归一化的待保存规则
- * @returns 首个同步或浏览器校验错误
+ * @param allGroups 可选的全部规则分组，用于保存时强制校验 DNR 数字 ID 全局唯一
+ * @returns 首个同步或浏览器校验错误；合法时返回 `null`
  */
 export async function validateRuleForSave(
   t: TFunction,
   rule: Rule,
+  allGroups?: readonly RuleGroup[],
 ): Promise<ValidationError | null> {
-  /** 基础表单校验结果。 */
+  /** 基础同步校验结果。 */
   const validation = validateRule(t, rule);
   if (validation) {
     return validation;
+  }
+  if (isDnrRule(rule)) {
+    if (allGroups !== undefined) {
+      /** 跨 dynamic / session 规则集的全局 `dnr.id` 唯一性结果。 */
+      const { conflicts } = validateDnrRuleIdUniqueness(allGroups, rule, { mode: 'global' });
+      /** 仅拦截当前待保存规则自身参与的冲突，避免被其他历史重号规则阻断。 */
+      const hasSelfConflict = conflicts.some((conflict) => conflict.ruleIds.includes(rule.id));
+      if (hasSelfConflict) {
+        return formatRuleValidationIssue(t, {
+          field: 'dnr.id',
+          code: RuleValidationCode.DnrRuleIdDuplicate,
+        });
+      }
+    }
+    return validateDnrRegexAsync(t, rule.dnr);
   }
   return validateRulePattern(t, rule);
 }

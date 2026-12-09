@@ -20,6 +20,8 @@ export default defineConfig({
     default_locale: 'en',
     name: '__MSG_extName__',
     description: '__MSG_extDescription__',
+    // 对齐现有 world: 'MAIN'（111+）与 CSS light-dark()（123+）；更高版本 DNR 条件由 commitDnr 逐条隔离报错。
+    minimum_chrome_version: '123',
     permissions: [
       'storage',
       'activeTab',

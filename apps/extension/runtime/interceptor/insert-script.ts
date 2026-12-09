@@ -4,12 +4,10 @@ import {
   InsertScriptCodeType,
   InsertScriptTiming,
   RuleActionType,
-  RuleExecutionChannel,
 } from '@req-freedom/shared';
 import {
   createAppliedHit,
   filterActionsByType,
-  filterRulesByChannel,
   findMatchedRules,
 } from '@req-freedom/core';
 import type { InterceptorRuleState } from './bridge-port';
@@ -62,10 +60,7 @@ export function createInsertScriptRunner(deps: InsertScriptRunnerDeps): () => vo
       return;
     }
     /** 命中当前页面 URL 的全部页面补丁规则。 */
-    const matched = filterRulesByChannel(
-      findMatchedRules(window.location.href, HttpMethod.Get, state.rules),
-      RuleExecutionChannel.PagePatch,
-    );
+    const matched = findMatchedRules(window.location.href, HttpMethod.Get, state.rules);
     for (const action of filterActionsByType(matched, RuleActionType.InsertScript)) {
       /** 当前注入动作所属的业务规则。 */
       const ownerRule = matched.find((rule) => rule.actions.includes(action));

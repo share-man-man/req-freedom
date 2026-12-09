@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TFunction } from 'i18next';
-import type { Rule } from '@req-freedom/shared';
+import type { DnrNativeRule, DnrRule, PagePatchRule, RuleGroup } from '@req-freedom/shared';
 import {
-  ALL_URLS_PATTERN,
+  DnrRuleActionType,
   MatchType,
   MockResponseMode,
   RuleActionType,
@@ -10,33 +10,89 @@ import {
   RuleScopeType,
 } from '@req-freedom/shared';
 import { normalizeRuleDraft } from '@req-freedom/core';
-import { validateRule, validateRuleForSave, validateRulePattern } from './rule-validation';
+import {
+  validateDnrRegexAsync,
+  validateRule,
+  validateRuleForSave,
+  validateRulePattern,
+} from './rule-validation';
 
 /** 浏览器正则支持接口的可控返回值。 */
 const regexSupport = vi.hoisted(() => vi.fn());
-vi.mock('wxt/browser', () => ({ browser: { declarativeNetRequest: { isRegexSupported: regexSupport } } }));
+vi.mock('wxt/browser', () => ({
+  browser: { declarativeNetRequest: { isRegexSupported: regexSupport } },
+}));
 
 /** 校验失败时直接返回稳定翻译键与参数的测试翻译函数。 */
 const translate = ((key: string, params?: Record<string, unknown>) =>
   params ? `${key}:${JSON.stringify(params)}` : key) as TFunction;
 
 /**
- * 创建测试用规则草稿。
- * @param overrides 需要覆盖的规则字段
- * @returns 完整规则草稿
+ * 创建测试用 v5 DNR 规则草稿。
+ * @param dnrOverrides 需要覆盖的 `dnr` 字段
+ * @param ruleOverrides 需要覆盖的顶层业务规则字段
+ * @returns 完整的 `DnrRule`
  */
-function draft(overrides: Partial<Rule> = {}): Rule {
+function dnrDraft(
+  dnrOverrides: Partial<DnrNativeRule> = {},
+  ruleOverrides: Partial<Omit<DnrRule, 'channel' | 'dnr'>> = {},
+): DnrRule {
   return {
-    id: 'rule-1',
-    name: '规则名称',
+    id: 'dnr-1',
+    name: '网络规则',
     enabled: true,
     channel: RuleExecutionChannel.Dnr,
-    matchType: MatchType.Wildcard,
-    pattern: ALL_URLS_PATTERN,
+    dnr: {
+      id: 1000,
+      action: { type: DnrRuleActionType.Block },
+      condition: { urlFilter: '/api' },
+      ...dnrOverrides,
+    },
+    ...ruleOverrides,
+  };
+}
+
+/**
+ * 创建测试用页面补丁规则草稿。
+ * @param overrides 需要覆盖的规则字段
+ * @returns 完整的 `PagePatchRule`
+ */
+function pageDraft(overrides: Partial<PagePatchRule> = {}): PagePatchRule {
+  return {
+    id: 'page-1',
+    name: '页面规则',
+    enabled: true,
+    channel: RuleExecutionChannel.PagePatch,
+    matchType: MatchType.Contains,
+    pattern: '/api',
     methods: [],
-    actions: [{ type: RuleActionType.Block }],
+    actions: [
+      {
+        type: RuleActionType.MockResponse,
+        mode: MockResponseMode.Static,
+        statusCode: 200,
+        body: '{}',
+      },
+    ],
     ...overrides,
   };
+}
+
+/**
+ * 构造包含给定规则列表的单分组数组。
+ * @param rules 分组内的规则列表
+ * @returns 单分组数组
+ */
+function wrapInGroup(rules: (DnrRule | PagePatchRule)[]): RuleGroup[] {
+  return [
+    {
+      id: 'g-1',
+      name: '默认分组',
+      enabled: true,
+      updatedAt: '2026-08-12T00:00:00.000Z',
+      rules,
+    },
+  ];
 }
 
 beforeEach(() => {
@@ -44,9 +100,9 @@ beforeEach(() => {
 });
 
 describe('rule-validation 扩展端适配与浏览器 DNR 正则校验', () => {
-  it('把核心层作用域错误码格式化为带 scopeNoun 插值的文案', () => {
+  it('把页面补丁作用域错误码格式化为带 scopeNoun 插值的文案', () => {
     expect(
-      validateRule(translate, draft({ scope: { type: RuleScopeType.TabGroup, targets: [] } })),
+      validateRule(translate, pageDraft({ scope: { type: RuleScopeType.TabGroup, targets: [] } })),
     ).toEqual({
       field: 'scope',
       message:
@@ -54,123 +110,144 @@ describe('rule-validation 扩展端适配与浏览器 DNR 正则校验', () => {
     });
   });
 
-  it.each(['syntaxError', 'memoryLimitExceeded'])('阻止浏览器明确拒绝的正则：%s', async (reason) => {
-    regexSupport.mockResolvedValue({ isSupported: false, reason });
-    expect(
-      await validateRuleForSave(
-        translate,
-        draft({ channel: RuleExecutionChannel.Dnr, matchType: MatchType.Regex, pattern: '(?=api)' }),
-      ),
-    ).toEqual({ field: 'pattern', message: `ruleEditor.dnrRegex.${reason}` });
-  });
+  it.each(['syntaxError', 'memoryLimitExceeded'])(
+    '阻止浏览器明确拒绝的 DNR 正则并锚定到 dnr.condition.regexFilter：%s',
+    async (reason) => {
+      regexSupport.mockResolvedValue({ isSupported: false, reason });
+      /** 使用 RE2 不支持前瞻断言的 DNR 规则。 */
+      const rule = dnrDraft({ condition: { regexFilter: '(?=api)' } });
+      expect(await validateRuleForSave(translate, rule)).toEqual({
+        field: 'dnr.condition.regexFilter',
+        message: `ruleEditor.dnrRegex.${reason}`,
+      });
+    },
+  );
 
-  it('提交时使用 trim 后的正则及捕获组参数重新询问浏览器', async () => {
-    /** 带捕获组重定向的待保存规则。 */
-    const rule = normalizeRuleDraft(
-      draft({
-        channel: RuleExecutionChannel.Dnr,
-        matchType: MatchType.Regex,
-        pattern: '  ^https://example.com/(.*)$  ',
-        actions: [{ type: RuleActionType.Redirect, redirectUrl: 'https://other.example/\\1' }],
-      }),
-    );
-    expect(await validateRuleForSave(translate, rule)).toBeNull();
+  it('validateDnrRegexAsync 显式传 isCaseSensitive（默认 false）且只要存在 regexSubstitution 即传 requireCapturing=true', async () => {
+    /** 即使 regexSubstitution 不含 \\1，Chrome 也要求 requireCapturing=true。 */
+    const staticSubstitution: DnrNativeRule = {
+      id: 1000,
+      action: {
+        type: DnrRuleActionType.Redirect,
+        redirect: { regexSubstitution: 'https://other.example/static' },
+      },
+      condition: { regexFilter: '  ^https://example\\.com/api$  ' },
+    };
+    expect(await validateDnrRegexAsync(translate, staticSubstitution)).toBeNull();
     expect(regexSupport).toHaveBeenCalledWith({
-      regex: '^https://example.com/(.*)$',
+      regex: '^https://example\\.com/api$',
       isCaseSensitive: false,
       requireCapturing: true,
     });
-    regexSupport.mockResolvedValue({ isSupported: false, reason: 'syntaxError' });
-    expect((await validateRuleForSave(translate, rule))?.field).toBe('pattern');
-    expect(regexSupport).toHaveBeenCalledTimes(2);
+
+    /** 显式开启大小写敏感的规则。 */
+    const caseSensitiveRule: DnrNativeRule = {
+      id: 1001,
+      action: { type: DnrRuleActionType.Block },
+      condition: { regexFilter: '^https://Example\\.com/', isUrlFilterCaseSensitive: true },
+    };
+    expect(await validateDnrRegexAsync(translate, caseSensitiveRule)).toBeNull();
+    expect(regexSupport).toHaveBeenLastCalledWith({
+      regex: '^https://Example\\.com/',
+      isCaseSensitive: true,
+      requireCapturing: false,
+    });
   });
 
-  it('同步校验失败、非正则与页面补丁均不调用 DNR 校验', async () => {
+  it('validateRuleForSave 强制校验全局 dnr.id 唯一性，仅拦截自身冲突、忽略其他历史重号规则', async () => {
+    /** 历史数据中两条已互相撞号（#2000）的无关规则（分别位于 dynamic 与 session）。 */
+    const unrelatedA = dnrDraft({ id: 2000 }, { id: 'old-a' });
+    /** 另一条占用 #2000 的历史规则。 */
+    const unrelatedB = dnrDraft({ id: 2000, condition: { tabIds: [7] } }, { id: 'old-b' });
+    /** 已占用 #1005 的 session 规则。 */
+    const occupiedSession = dnrDraft({ id: 1005, condition: { tabIds: [9] } }, { id: 'sess-1' });
+    /** 当前分组集合。 */
+    const allGroups = wrapInGroup([unrelatedA, unrelatedB, occupiedSession]);
+
+    /** 与 session #1005 跨池撞号的待保存 dynamic 规则（应被全局唯一校验拦截）。 */
+    const conflictingRule = dnrDraft({ id: 1005 }, { id: 'new-conflict' });
+    expect(await validateRuleForSave(translate, conflictingRule, allGroups)).toEqual({
+      field: 'dnr.id',
+      message: 'ruleEditor.validation.dnrRuleIdDuplicate',
+    });
+
+    /** 使用独立 #1006 的待保存规则（不应被 old-a / old-b 的历史冲突阻断）。 */
+    const independentRule = dnrDraft({ id: 1006 }, { id: 'new-ok' });
+    expect(await validateRuleForSave(translate, independentRule, allGroups)).toBeNull();
+
+    /** 编辑已存在的 occupiedSession 自身（保持 #1005 不变）应通过。 */
+    expect(await validateRuleForSave(translate, occupiedSession, allGroups)).toBeNull();
+  });
+
+  it('同步校验失败、非正则与页面补丁均不调用 isRegexSupported', async () => {
     expect(
       (
         await validateRuleForSave(
           translate,
-          draft({ channel: RuleExecutionChannel.Dnr, matchType: MatchType.Regex, pattern: '[' }),
+          dnrDraft({ condition: { urlFilter: '/a', regexFilter: '^https://a\\.test/' } }),
         )
       )?.message,
-    ).toBe('ruleEditor.validation.patternRegexInvalid');
-    expect(await validateRuleForSave(translate, draft({ channel: RuleExecutionChannel.Dnr }))).toBeNull();
+    ).toBe('ruleEditor.validation.dnrUrlFilterConflict');
+    expect(
+      (await validateRuleForSave(translate, dnrDraft({ condition: { regexFilter: '' } })))?.message,
+    ).toBe('ruleEditor.validation.dnrUrlFilterEmpty');
+    expect(await validateRuleForSave(translate, dnrDraft())).toBeNull();
     expect(
       await validateRuleForSave(
         translate,
-        draft({
-          channel: RuleExecutionChannel.PagePatch,
-          matchType: MatchType.Regex,
-          pattern: '(?=api)',
-          actions: [
-            { type: RuleActionType.MockResponse, mode: MockResponseMode.Static, statusCode: 200, body: '{}' },
-          ],
-        }),
+        pageDraft({ matchType: MatchType.Regex, pattern: '(?=api)' }),
       ),
     ).toBeNull();
     expect(
-      (
-        await validateRuleForSave(
-          translate,
-          draft({ channel: RuleExecutionChannel.Dnr, matchType: MatchType.Regex, pattern: '/api/用户' }),
-        )
-      )?.message,
+      (await validateRuleForSave(translate, dnrDraft({ condition: { regexFilter: '/api/用户' } })))
+        ?.message,
     ).toBe('ruleEditor.validation.patternAsciiOnly');
     expect(regexSupport).not.toHaveBeenCalled();
+
+    // RE2 内联标志不被 JS RegExp 同步误杀，而是交由浏览器 isRegexSupported 裁决
+    expect(
+      await validateRuleForSave(
+        translate,
+        dnrDraft({ condition: { regexFilter: '(?i)^https://example\\.com/' } }),
+      ),
+    ).toBeNull();
+    expect(regexSupport).toHaveBeenCalledWith({
+      regex: '(?i)^https://example\\.com/',
+      isCaseSensitive: false,
+      requireCapturing: false,
+    });
   });
 
   it('浏览器查询失败不当作明确拒绝，保留实际注册校验', async () => {
     regexSupport.mockRejectedValue(new Error('API unavailable'));
     expect(
-      await validateRuleForSave(
-        translate,
-        draft({ channel: RuleExecutionChannel.Dnr, matchType: MatchType.Regex, pattern: 'api' }),
-      ),
+      await validateRuleForSave(translate, dnrDraft({ condition: { regexFilter: 'api' } })),
     ).toBeNull();
   });
 
-  it('批量校验保留每条规则的错误，不受异步完成顺序影响', async () => {
-    regexSupport.mockImplementation(async ({ regex }: { regex: string }) => ({
-      isSupported: regex !== '(?=api)',
-      reason: 'syntaxError',
-    }));
-    /** 批量导入中的三个候选规则。 */
-    const rules = [
-      draft({ channel: RuleExecutionChannel.Dnr, matchType: MatchType.Regex, pattern: '(?=api)' }),
-      draft({ matchType: MatchType.Equals, pattern: '/api' }),
-      draft({ channel: RuleExecutionChannel.Dnr, matchType: MatchType.Regex, pattern: 'api' }),
-    ];
-    expect(await Promise.all(rules.map((rule) => validateRuleForSave(translate, rule)))).toEqual([
-      { field: 'pattern', message: 'ruleEditor.dnrRegex.syntaxError' },
-      { field: 'pattern', message: 'ruleEditor.validation.patternUrlAbsolute' },
-      null,
-    ]);
-  });
-
-  it('validateRulePattern 独立反馈匹配内容问题并与最终提交一致', async () => {
-    /** 尚未选择动作和填写名称的新增草稿。 */
-    const incomplete = draft({ name: '', actions: [], matchType: MatchType.Equals, pattern: '/api' });
+  it('validateRulePattern 仅针对页面补丁即时反馈匹配内容问题且不修改原草稿', async () => {
+    /** 尚未填写名称与动作的页面补丁草稿。 */
+    const incomplete = pageDraft({
+      name: '',
+      actions: [],
+      matchType: MatchType.Equals,
+      pattern: '/api',
+    });
     expect(await validateRulePattern(translate, incomplete)).toEqual({
       field: 'pattern',
       message: 'ruleEditor.validation.patternUrlAbsolute',
     });
-    expect(await validateRulePattern(translate, { ...incomplete, pattern: '  https://example.com/api  ' })).toBeNull();
+    expect(
+      await validateRulePattern(translate, { ...incomplete, pattern: '  https://example.com/api  ' }),
+    ).toBeNull();
     expect(incomplete.pattern).toBe('/api');
+    expect(regexSupport).not.toHaveBeenCalled();
 
-    regexSupport.mockResolvedValue({ isSupported: false, reason: 'syntaxError' });
-    /** JavaScript 合法但被网络层拒绝的正则草稿。 */
-    const dnrRegexRule = draft({
-      channel: RuleExecutionChannel.Dnr,
-      matchType: MatchType.Regex,
-      pattern: '  (?=api)  ',
-    });
-    expect(await validateRulePattern(translate, dnrRegexRule)).toEqual(
-      await validateRuleForSave(translate, normalizeRuleDraft(dnrRegexRule)),
+    /** 归一化后的合法 DNR 正则规则。 */
+    const normalizedDnr = normalizeRuleDraft(
+      dnrDraft({ condition: { regexFilter: '  ^https://a\\.test/  ' } }),
     );
-    expect(regexSupport).toHaveBeenCalledWith({
-      regex: '(?=api)',
-      isCaseSensitive: false,
-      requireCapturing: false,
-    });
+    expect(await validateRuleForSave(translate, normalizedDnr)).toBeNull();
+    expect(regexSupport).toHaveBeenCalledTimes(1);
   });
 });

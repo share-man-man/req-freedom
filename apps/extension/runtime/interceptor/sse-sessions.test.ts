@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Rule, SseDebugSession } from '@req-freedom/shared';
+import type { PagePatchRule, SseDebugSession } from '@req-freedom/shared';
 import {
   MatchType,
   MAX_SSE_DEBUG_SESSIONS_PER_PAGE,
@@ -22,7 +22,7 @@ import { createManualSseSessionManager, type ManualSseTransport } from './sse-se
  * @param id 规则 ID
  * @returns 手动 SSE 规则
  */
-function createManualSseRule(id: string): Rule {
+function createManualSseRule(id: string): PagePatchRule {
   return {
     id,
     name: id,

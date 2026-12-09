@@ -12,6 +12,7 @@ import {
   SseDebugSessionStatus,
   SseEndBehavior,
   SseSendMode,
+  isPagePatchRule,
 } from '@req-freedom/shared';
 
 /**
@@ -20,6 +21,9 @@ import {
  * @returns 手动 SSE Mock 动作；不适用时返回 undefined
  */
 export function getManualSseMockAction(rule: Rule): MockResponseAction | undefined {
+  if (!isPagePatchRule(rule)) {
+    return undefined;
+  }
   return rule.actions.find(
     (action): action is MockResponseAction =>
       action.type === RuleActionType.MockResponse &&

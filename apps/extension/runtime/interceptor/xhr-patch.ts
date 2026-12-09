@@ -1,4 +1,4 @@
-import type { Rule } from '@req-freedom/shared';
+import type { PagePatchRule } from '@req-freedom/shared';
 import {
   HTTP_HEADER_CONTENT_TYPE,
   HttpMethod,
@@ -79,7 +79,7 @@ interface XhrPatchDeps {
  * @param rules XHR 初筛命中的规则
  * @returns 不含 SSE Mock 动作的规则列表
  */
-function withoutSseMockActions(rules: Rule[]): Rule[] {
+function withoutSseMockActions(rules: PagePatchRule[]): PagePatchRule[] {
   return rules
     .map((rule) => ({
       ...rule,
@@ -331,7 +331,7 @@ export function installXhrPatch({ bridge }: XhrPatchDeps): void {
      * 依据（已完成请求体二次过滤的）命中规则执行 Mock / 延迟 / 请求改写 / 真实发送。
      * @param activeRules 请求体条件也已命中的规则集
      */
-    const proceed = (activeRules: Rule[]): void => {
+    const proceed = (activeRules: PagePatchRule[]): void => {
       /** 本次请求的执行计划；命中记录与执行动作同源，不再事后推导。 */
       const plan = resolvePagePlan(activeRules, url, method, Date.now());
       const {

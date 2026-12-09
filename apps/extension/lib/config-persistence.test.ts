@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RuleGroup } from '@req-freedom/shared';
-import { MatchType, RuleActionType, RuleExecutionChannel } from '@req-freedom/shared';
+import { DnrRuleActionType, RuleExecutionChannel } from '@req-freedom/shared';
 import {
   stampGroupsUpdatedAt,
   toggleGroupInList,
@@ -24,10 +24,11 @@ function createSampleGroups(): RuleGroup[] {
           name: 'Rule 1',
           enabled: true,
           channel: RuleExecutionChannel.Dnr,
-          matchType: MatchType.Contains,
-          pattern: 'api.example.com',
-          methods: [],
-          actions: [{ type: RuleActionType.Block }],
+          dnr: {
+            id: 1000,
+            action: { type: DnrRuleActionType.Block },
+            condition: { urlFilter: 'api.example.com' },
+          },
         },
       ],
     },
@@ -42,10 +43,11 @@ function createSampleGroups(): RuleGroup[] {
           name: 'Rule 2',
           enabled: false,
           channel: RuleExecutionChannel.Dnr,
-          matchType: MatchType.Contains,
-          pattern: 'cdn.example.com',
-          methods: [],
-          actions: [{ type: RuleActionType.Block }],
+          dnr: {
+            id: 1001,
+            action: { type: DnrRuleActionType.Block },
+            condition: { urlFilter: 'cdn.example.com' },
+          },
         },
       ],
     },

@@ -1,15 +1,13 @@
 import { browser } from 'wxt/browser';
-import { defineBackground } from 'wxt/utils/define-background';
 import type {
   DnrRegistrationIssues,
-  Rule,
+  DnrRule,
   RuleHit,
   RuntimeMessage,
   ScopeContext,
 } from '@req-freedom/shared';
 import {
-  DNR_SESSION_RESYNC_DEBOUNCE_MS,
-  isPlainRecord,
+  DnrRuleTarget,
   LOG_PREFIX,
   RUNTIME_MSG_CLEAR_RULE_HITS,
   RUNTIME_MSG_GET_RULE_HIT_LOG,
@@ -22,12 +20,14 @@ import {
   STORAGE_KEY_DNR_ISSUES,
   STORAGE_KEY_ENABLED,
   STORAGE_KEY_GROUPS,
+  hasResponseHeaderCondition,
+  isPlainRecord,
 } from '@req-freedom/shared';
 import {
   collectActiveRules,
   filterRulesByChannel,
-  isRuleScoped,
   parseHits,
+  type CompiledDnrEntry,
 } from '@req-freedom/core';
 import {
   initActionIcon,
@@ -35,16 +35,18 @@ import {
   setActionIconState,
 } from '@/runtime/background/action-icon';
 import { setActiveDnrRules } from '@/runtime/dnr/active-rules-cache';
+import { compileChromeDnrRuleSets } from '@/runtime/dnr/dnr';
 import {
+  buildConflictIssues,
+  buildRuleSetSyncFailureIssues,
   commitDnr,
-  compileEntries,
   mergeCommitResults,
-  toRegisteredActions,
   type DnrCommitResult,
 } from '@/runtime/dnr/dnr-commit';
 import {
   forgetTab,
   initRuleHitObserver,
+  syncResponseHeadersListener,
   syncSubResourceListener,
 } from '@/runtime/dnr/dnr-observer';
 import {
@@ -57,8 +59,16 @@ import {
   recordHits,
   restoreHits,
 } from '@/runtime/background/rule-hit-store';
-import { queryAllTabs, resolveScopeTabIds } from '@/lib/scope';
+import { queryAllTabs } from '@/lib/scope';
 import { getEnabled, getGroups } from '@/lib/storage';
+
+/** `syncDnrRuleSets` 的可选控制参数。 */
+interface SyncDnrRuleSetsOptions {
+  /** 是否跳过 `dynamic` 规则集 diff 并强制提交。 */
+  forceDynamic?: boolean;
+  /** 是否跳过 `session` 规则集 diff 并强制提交（用于浏览器冷启动 / 扩展更新恢复）。 */
+  forceSession?: boolean;
+}
 
 /** 串行化 DNR 同步，避免并发的规则集提交互相覆盖。 */
 let dnrSyncChain: Promise<unknown> = Promise.resolve();
@@ -82,9 +92,6 @@ async function initializeDevelopmentConfiguration(): Promise<void> {
 
 /**
  * 记录一批命中并把徽标刷新为最新状态。
- *
- * 徽标是命中日志的投影而非独立状态：只匹配上、未能应用的记录同样进日志（popup 要据此
- * 解释「为什么规则没生效」），但它们不代表有规则生效，因此判据取「有已执行的命中」。
  * @param tabId 命中发生的标签页
  * @param hits 本次产生的命中
  */
@@ -119,10 +126,10 @@ function syncActionIcons(): Promise<void> {
 }
 
 /**
- * 读取当前生效的 DNR 通道规则（全局停用时视为空）
+ * 读取当前生效的 DNR 通道规则（全局停用时视为空）。
  * @returns 当前生效且走 DNR 通道的业务规则
  */
-async function loadActiveDnrRules(): Promise<Rule[]> {
+async function loadActiveDnrRules(): Promise<DnrRule[]> {
   /** 全局开关状态。 */
   const enabled = await getEnabled();
   if (!enabled) {
@@ -132,11 +139,7 @@ async function loadActiveDnrRules(): Promise<Rule[]> {
 }
 
 /**
- * 把注册失败记录写入 storage.session，供扩展页面展示。
- *
- * 走 storage 而不是消息：options 与 popup 可以直接读取并订阅 storage.onChanged 拿到更新，
- * 不需要各自轮询或与 background 约定一套查询消息。background 自身只监听 local 区变化，
- * 因此这里的写入不会触发规则重新同步。
+ * 把注册失败记录写入 `storage.session`，供扩展页面直接订阅展示。
  * @param issues 本轮同步的注册失败记录
  * @returns 写入完成后的 Promise
  */
@@ -149,113 +152,143 @@ async function publishDnrIssues(issues: DnrRegistrationIssues): Promise<void> {
 }
 
 /**
- * 同步两套 DNR 规则集，并刷新逐请求匹配所用的规则快照。
+ * 根据生效条目列表按需同步 `webRequest` 子资源与响应头监听器。
+ * @param entries 当前生效（或乐观预测）的 DNR 编译条目列表
+ */
+function syncObserverListeners(entries: readonly CompiledDnrEntry[]): void {
+  /** 是否存在需要在 `onBeforeRequest` 阶段评估的子资源规则。 */
+  const hasRequestStageRules = entries.some(
+    (entry) => !hasResponseHeaderCondition(entry.dnrRule.condition),
+  );
+  /** 是否存在需要在 `onHeadersReceived` 阶段评估的响应头条件规则（Chrome 128+）。 */
+  const hasResponseStageRules = entries.some((entry) =>
+    hasResponseHeaderCondition(entry.dnrRule.condition),
+  );
+  syncSubResourceListener(hasRequestStageRules);
+  syncResponseHeadersListener(hasResponseStageRules);
+}
+
+/**
+ * 同步 `dynamic` DNR 规则集。
+ * @param entries 待提交的动态规则条目
+ * @param force 是否跳过 diff 强制提交
+ * @returns 动态规则集提交结果
+ */
+function syncDynamicRules(
+  entries: readonly CompiledDnrEntry[],
+  force = false,
+): Promise<DnrCommitResult> {
+  return commitDnr(
+    () => browser.declarativeNetRequest.getDynamicRules(),
+    (arg) => browser.declarativeNetRequest.updateDynamicRules(arg),
+    entries,
+    DnrRuleTarget.Dynamic,
+    { force },
+  );
+}
+
+/**
+ * 同步 `session` DNR 规则集（承载含 `tabIds` / `excludedTabIds` 条件的规则，保留 `-1` 非标签页 ID）。
+ * @param entries 待提交的会话规则条目
+ * @param force 是否跳过 diff 强制提交
+ * @returns 会话规则集提交结果
+ */
+function syncSessionRules(
+  entries: readonly CompiledDnrEntry[],
+  force = false,
+): Promise<DnrCommitResult> {
+  return commitDnr(
+    () => browser.declarativeNetRequest.getSessionRules(),
+    (arg) => browser.declarativeNetRequest.updateSessionRules(arg),
+    entries,
+    DnrRuleTarget.Session,
+    { force },
+  );
+}
+
+/**
+ * 分流同步 `dynamic` 与 `session` 两套 DNR 规则集，并刷新逐请求观测快照。
  *
- * declarativeNetRequest 只有 session 规则支持 tabIds 条件，因此窗口 / 标签组作用域都要先解析成
- * 当前包含的 tabId 集合；作用域当前无匹配标签的规则不注册（fail closed）。
+ * - 含 `tabIds` / `excludedTabIds` 的规则走 `session`，其余走 `dynamic`；
+ * - 常规 SW 唤醒时先与浏览器现存规则做结构 diff，一致则仅回填内存快照并跳过 `update*Rules`；
+ * - 同规则集重号隔离上报，跨规则集重号仅输出 warning；
+ * - 任一规则集整支 `rejected` 时也会写入 `DnrRegistrationIssues`，避免静默漏报。
+ * @param options 可选的强制提交标记
  * @returns 本轮同步完成后的 Promise
  */
-function syncDnrRuleSets(): Promise<void> {
+function syncDnrRuleSets(options?: SyncDnrRuleSetsOptions): Promise<void> {
   /** 排在上一轮同步之后执行的本轮任务。 */
   const synchronization = dnrSyncChain.then(async () => {
-    /** 当前生效且走 DNR 通道的规则。 */
+    /** 当前生效且走 DNR 通道的业务规则。 */
     const activeRules = await loadActiveDnrRules();
-    /** 当前全部标签页快照，用于把作用域解析成 tabId。 */
-    const tabs = await queryAllTabs();
-    /** 各作用域规则解析出的目标 tabId 列表。 */
-    const tabIdsByRuleId = new Map<string, number[]>();
-    for (const rule of activeRules) {
-      if (!isRuleScoped(rule)) {
-        continue;
-      }
-      /** 规则作用域当前解析出的 tabId 列表。 */
-      const tabIds = resolveScopeTabIds(rule.scope, tabs);
-      if (tabIds.length > 0) {
-        tabIdsByRuleId.set(rule.id, tabIds);
-      }
+    /** 按业务规则 ID 索引的快速查找表。 */
+    const rulesById = new Map<string, DnrRule>(activeRules.map((rule) => [rule.id, rule]));
+    /** 分流编译后的动态/会话条目、同池冲突与跨池警告。 */
+    const { dynamic, session, conflicts, crossTargetWarnings } =
+      compileChromeDnrRuleSets(activeRules);
+
+    for (const warning of crossTargetWarnings) {
+      console.warn(
+        `${LOG_PREFIX} 跨 dynamic / session 规则集共享 DNR ID #${String(warning.dnrId)}（规则：${warning.ruleIds?.join(', ') ?? ''}）。`,
+      );
     }
 
-    /** 不限定作用域、由动态规则承载的规则。 */
-    const unscopedRules = activeRules.filter((rule) => !isRuleScoped(rule));
-    /** 限定作用域且当前有匹配标签、由 session 规则承载的规则。 */
-    const scopedRules = activeRules.filter(
-      (rule) => isRuleScoped(rule) && tabIdsByRuleId.has(rule.id),
-    );
-    /** 两套规则集编译出的配对列表。 */
-    /** 无作用域规则编译出的动态 DNR 条目。 */
-    const unscopedEntries = compileEntries(unscopedRules);
-    /** 限定作用域规则编译出的 session DNR 条目。 */
-    const scopedEntries = compileEntries(scopedRules, tabIdsByRuleId);
+    /** 同规则集重号预检产出的失败记录。 */
+    const conflictIssues = buildConflictIssues(conflicts, rulesById);
+    /** 本轮待提交的全部条目（用于提交窗口期乐观预测）。 */
+    const optimisticEntries = [...dynamic, ...session];
+    setActiveDnrRules({ entries: optimisticEntries });
+    syncObserverListeners(optimisticEntries);
 
-    // 提交期间先乐观地按「编译出的动作全部生效」预测：提交要跨多次 IPC，
-    // 此间请求照常在飞，若按空集预测则每次同步都会漏报一段。提交结束后立刻收窄为实际结果。
-    setActiveDnrRules({
-      rules: activeRules,
-      tabIdsByRuleId,
-      registeredActionsByRuleId: toRegisteredActions([...unscopedEntries, ...scopedEntries]),
-    });
-    syncSubResourceListener(activeRules.length > 0);
-
-    /** 两套 DNR 规则集各自的同步结果。 */
+    /** 两套 DNR 规则集的并行同步任务元数据。 */
+    const targets: ReadonlyArray<{ target: DnrRuleTarget; entries: readonly CompiledDnrEntry[] }> = [
+      { target: DnrRuleTarget.Dynamic, entries: dynamic },
+      { target: DnrRuleTarget.Session, entries: session },
+    ];
+    /** 两套规则集各自的提交结果。 */
     const results = await Promise.allSettled([
-      commitDnr(
-        () => browser.declarativeNetRequest.getDynamicRules(),
-        (arg) => browser.declarativeNetRequest.updateDynamicRules(arg),
-        unscopedEntries,
-        '动态',
-      ),
-      commitDnr(
-        () => browser.declarativeNetRequest.getSessionRules(),
-        (arg) => browser.declarativeNetRequest.updateSessionRules(arg),
-        scopedEntries,
-        'session',
-      ),
+      syncDynamicRules(dynamic, options?.forceDynamic),
+      syncSessionRules(session, options?.forceSession),
     ]);
-    /** 提交成功返回的结果；整个规则集提交失败时它一条都没注册上，快照里也就不该有它们。 */
-    const settled = results.flatMap((result): DnrCommitResult[] => {
-      if (result.status === 'rejected') {
-        console.error(`${LOG_PREFIX} 同步 DNR 规则集失败：`, result.reason);
-        return [];
-      }
-      return [result.value];
-    });
-    /** 两套规则集合并后的实际注册结果与失败记录。 */
-    const { registeredActionsByRuleId, issues } = mergeCommitResults(settled);
 
-    // 关键步骤：把快照收窄为实际注册成功的动作，避免为没生效的规则预测命中。
-    setActiveDnrRules({ rules: activeRules, tabIdsByRuleId, registeredActionsByRuleId });
+    /** 成功返回的规则集提交结果列表。 */
+    const settled: DnrCommitResult[] = [];
+    /** 整集同步异常（如 `get*Rules` 抛错）产生的失败记录。 */
+    const rejectedIssues: DnrRegistrationIssues = {};
+    results.forEach((result, index) => {
+      /** 当前分支对应的目标池与条目。 */
+      const meta = targets[index];
+      if (!meta) {
+        return;
+      }
+      if (result.status === 'rejected') {
+        console.error(`${LOG_PREFIX} 同步 ${meta.target} DNR 规则集失败：`, result.reason);
+        Object.assign(
+          rejectedIssues,
+          buildRuleSetSyncFailureIssues(meta.entries, meta.target, result.reason),
+        );
+        return;
+      }
+      settled.push(result.value);
+    });
+
+    /** 合并成功条目、单条隔离失败、预检重号与整集失败后的最终结果。 */
+    const { registeredEntries, issues } = mergeCommitResults(settled, {
+      ...conflictIssues,
+      ...rejectedIssues,
+    });
+
+    // 关键步骤：把观测快照与监听器收窄为实际注册成功的条目，避免为未生效规则预测命中或空挂监听。
+    setActiveDnrRules({ entries: registeredEntries });
+    syncObserverListeners(registeredEntries);
     await publishDnrIssues(issues);
   });
   dnrSyncChain = synchronization.catch(() => undefined);
   return synchronization;
 }
 
-/** session 规则重算的去抖定时器，合并标签事件风暴。 */
-let sessionResyncTimer: ReturnType<typeof setTimeout> | undefined;
-
 /**
- * 去抖地重算规则集
- *
- * 标签的创建 / 关闭 / 移动 / 归组都会改变作用域对应的 tabId 集合，短时间内可能连续触发，
- * 合并成一次重算即可。
- */
-function scheduleResync(): void {
-  if (sessionResyncTimer !== undefined) {
-    clearTimeout(sessionResyncTimer);
-  }
-  sessionResyncTimer = setTimeout(() => {
-    sessionResyncTimer = undefined;
-    void syncDnrRuleSets().catch((error) => {
-      console.error(`${LOG_PREFIX} 重算 DNR 规则集失败：`, error);
-    });
-  }, DNR_SESSION_RESYNC_DEBOUNCE_MS);
-}
-
-/**
- * 把某个标签最新的作用域上下文推送给它的桥接脚本
- *
- * 标签被移入 / 移出分组或在窗口间移动后，页面补丁通道需要据此重新过滤规则；
- * background 拿到变化事件后主动下发新上下文，避免页面侧规则过滤过期。
+ * 把某个标签最新的作用域上下文推送给它的桥接脚本（仅供页面补丁 `scope` 过滤使用）。
  * @param tabId 目标标签 ID
  */
 async function pushScopeContext(tabId: number): Promise<void> {
@@ -268,7 +301,7 @@ async function pushScopeContext(tabId: number): Promise<void> {
     const message: RuntimeMessage = { type: RUNTIME_MSG_SCOPE_CONTEXT_CHANGED, context };
     await browser.tabs.sendMessage(tabId, message);
   } catch {
-    // 标签可能已关闭，或页面没有内容脚本（如 chrome:// 页面），忽略即可
+    // 标签可能已关闭，或页面没有内容脚本（如 chrome:// 页面），忽略即可。
   }
 }
 
@@ -298,11 +331,24 @@ export default defineBackground(() => {
     onRuleHits: applyRuleHits,
   });
 
+  // 浏览器冷启动与扩展安装/更新后 session 规则会被清空，显式强制恢复。
+  browser.runtime.onStartup.addListener(() => {
+    void syncDnrRuleSets({ forceSession: true }).catch((error) => {
+      console.error(`${LOG_PREFIX} 浏览器启动后恢复 DNR session 规则失败：`, error);
+    });
+  });
+  browser.runtime.onInstalled.addListener(() => {
+    void syncDnrRuleSets({ forceSession: true }).catch((error) => {
+      console.error(`${LOG_PREFIX} 扩展安装/更新后同步 DNR 规则集失败：`, error);
+    });
+  });
+
+  // SW 常规唤醒：与现存规则做 diff，一致时仅回填内存快照不重发 update*Rules。
   void syncDnrRuleSets().catch((error) => {
     console.error(`${LOG_PREFIX} 初始化 DNR 规则集失败：`, error);
   });
 
-  // 规则或全局开关变化时重新同步，并连带刷新观测快照与监听注册状态
+  // 规则或全局开关变化时重新同步，并连带刷新观测快照与监听注册状态。
   browser.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') {
       return;
@@ -345,7 +391,7 @@ export default defineBackground(() => {
       typedMessage.type === RUNTIME_MSG_GET_RULE_HIT_LOG ||
       typedMessage.type === RUNTIME_MSG_CLEAR_RULE_HITS
     ) {
-      /** 调用方显式传入的目标标签页 ID。 */
+      /** 调用方显式传入的目标标签页 ID（首期仅记录 `tabId >= 0`）。 */
       const requestedTabId = Number(typedMessage.tabId);
       if (!Number.isInteger(requestedTabId) || requestedTabId < 0) {
         return undefined;
@@ -354,7 +400,6 @@ export default defineBackground(() => {
         clearHits(requestedTabId);
         void setActionIconState(requestedTabId, false);
       }
-      // 请求日志视图要逐条展示命中，摘要给不出请求 URL 与时间，因此单独返回完整日志
       if (typedMessage.type === RUNTIME_MSG_GET_RULE_HIT_LOG) {
         return Promise.resolve(getHitLog(requestedTabId));
       }
@@ -374,39 +419,23 @@ export default defineBackground(() => {
     return undefined;
   });
 
-  // 标签生命周期与位置变化都会改变作用域对应的 tabId 集合，去抖重算规则集
-  browser.tabs.onCreated.addListener(() => scheduleResync());
+  // DNR 仅使用原生 tabIds / excludedTabIds，标签与标签组事件不再触发 DNR 重算；
+  // 以下监听仅负责回收命中日志/顶层 URL 缓存，以及为页面补丁通道推送最新作用域上下文。
   browser.tabs.onRemoved.addListener((tabId) => {
-    scheduleResync();
     dropTab(tabId);
     forgetTab(tabId);
   });
-  browser.tabs.onMoved.addListener(() => scheduleResync());
   browser.tabs.onReplaced.addListener((_addedTabId, removedTabId) => {
-    scheduleResync();
     dropTab(removedTabId);
     forgetTab(removedTabId);
   });
   browser.tabs.onAttached.addListener((tabId) => {
-    scheduleResync();
-    // 跨窗口移动后，窗口作用域需要用新 windowId 重新过滤页面侧规则
     void pushScopeContext(tabId);
   });
-  browser.tabs.onDetached.addListener(() => scheduleResync());
   browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
-    // groupId 变化（移入 / 移出分组）既影响 session 规则，也需要下发给页面侧刷新分组作用域过滤。
     // groupId 不在 onUpdated changeInfo 的类型声明里但运行时可能出现，故经 unknown 取值。
     if ((changeInfo as unknown as { groupId?: number }).groupId !== undefined) {
-      scheduleResync();
       void pushScopeContext(tabId);
     }
   });
-
-  // 标签组自身的增删改（如整组移动）也可能改变分组内标签集合，需重算 session 规则
-  if (browser.tabGroups) {
-    browser.tabGroups.onCreated.addListener(() => scheduleResync());
-    browser.tabGroups.onRemoved.addListener(() => scheduleResync());
-    browser.tabGroups.onUpdated.addListener(() => scheduleResync());
-    browser.tabGroups.onMoved.addListener(() => scheduleResync());
-  }
 });

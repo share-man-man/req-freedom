@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RuleActionType, RuleHitOutcome, RuleHitSkipReason } from '@req-freedom/shared';
+import { DnrRuleActionType, RuleActionType, RuleHitOutcome, RuleHitSkipReason } from '@req-freedom/shared';
 import type { RuleHit } from '@req-freedom/shared';
 import {
   countHitsByRule,
@@ -18,7 +18,7 @@ import {
 function hit(ruleId: string, overrides: Partial<RuleHit> = {}): RuleHit {
   return {
     ruleId,
-    action: RuleActionType.Block,
+    action: DnrRuleActionType.Block,
     url: 'https://example.com/api/users',
     method: 'GET',
     at: 1,
@@ -55,14 +55,18 @@ describe('filterHits', () => {
   it('按规则、动作与执行结果分别过滤', () => {
     /** 覆盖三个筛选维度的命中集合。 */
     const hits = [
-      hit('a', { action: RuleActionType.Block }),
+      hit('a', { action: DnrRuleActionType.Block }),
       hit('b', { action: RuleActionType.MockResponse }),
+      hit('c', { action: DnrRuleActionType.Allow }),
       skipped('b'),
     ];
 
     expect(filterHits(hits, { ...EMPTY_HIT_LOG_FILTER, ruleId: 'b' })).toHaveLength(2);
     expect(
       filterHits(hits, { ...EMPTY_HIT_LOG_FILTER, action: RuleActionType.MockResponse }),
+    ).toHaveLength(1);
+    expect(
+      filterHits(hits, { ...EMPTY_HIT_LOG_FILTER, action: DnrRuleActionType.Allow }),
     ).toHaveLength(1);
     expect(
       filterHits(hits, { ...EMPTY_HIT_LOG_FILTER, outcome: RuleHitOutcome.Skipped }),
@@ -96,15 +100,15 @@ describe('filterHits', () => {
   it('多个条件同时生效时取交集', () => {
     /** 同一规则下动作不同的命中。 */
     const hits = [
-      hit('a', { action: RuleActionType.Block }),
-      hit('a', { action: RuleActionType.Redirect, url: 'https://example.com/track' }),
+      hit('a', { action: DnrRuleActionType.Block }),
+      hit('a', { action: DnrRuleActionType.Redirect, url: 'https://example.com/track' }),
     ];
 
     expect(
       filterHits(hits, {
         ...EMPTY_HIT_LOG_FILTER,
         ruleId: 'a',
-        action: RuleActionType.Redirect,
+        action: DnrRuleActionType.Redirect,
         keyword: 'track',
       }),
     ).toHaveLength(1);

@@ -1,10 +1,13 @@
 import { useMemo } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import type { DnrRegistrationIssue, RuleHitAction } from '@req-freedom/shared';
 import {
   BodyMatchType,
+  DnrRegistrationIssueCode,
+  DnrRuleActionType,
+  DnrRuleTarget,
   HeaderOperation,
-  HeaderTarget,
   InsertScriptCodeType,
   InsertScriptTiming,
   MatchType,
@@ -30,6 +33,54 @@ import { RuleTemplateCategory } from '@/lib/templates';
  */
 export function formatRuleMethods(t: TFunction, methods: readonly string[]): string {
   return methods.length > 0 ? methods.join(' / ') : t('ruleEditor.methodPicker.all');
+}
+
+/** 匹配 Chrome 原始 DNR 报错中的 `Rule with id <n>` / `Rules with ids <n...>` 片段。 */
+const CHROME_DNR_RULE_ID_PATTERN =
+  /\b(rules?)\s+with\s+ids?\s+\d+(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)\d+)*/gi;
+
+/** 匹配报错文本中残留的 `rule ID #<n>` / `rule id <n>` / `rule #<n>` 内部编号片段。 */
+const INLINE_DNR_RULE_ID_PATTERN = /\b(rule)(?:\s+id\s*#?|\s*#)\d+\b/gi;
+
+/**
+ * 去除浏览器原始 DNR 注册报错中的内部数字规则 ID，避免在界面透出由程序托管的 `dnr.id`。
+ * @param message 浏览器或同步层记录的原始错误信息
+ * @returns 脱敏后的错误文本
+ */
+function sanitizeDnrIssueMessage(message: string): string {
+  return message
+    .replace(CHROME_DNR_RULE_ID_PATTERN, (_match, noun: string) => noun)
+    .replace(INLINE_DNR_RULE_ID_PATTERN, (_match, noun: string) => noun);
+}
+
+/**
+ * 按结构化错误码格式化 DNR 注册失败提示文案；无错误码时回退到脱敏后的原始消息。
+ * @param t 当前语言下的翻译函数
+ * @param issue DNR 注册失败记录
+ * @returns 面向用户的本地化失败说明
+ */
+export function formatDnrRegistrationIssue(t: TFunction, issue: DnrRegistrationIssue): string {
+  /** 规则集名称的本地化文本。 */
+  const target = issue.target ? t(`label.dnrRuleTarget.${issue.target}`) : '';
+  /** 剥离内部数字规则 ID 后的错误详情。 */
+  const message = sanitizeDnrIssueMessage(issue.message);
+  switch (issue.code) {
+    case DnrRegistrationIssueCode.DuplicateRuleId:
+      // 不在常规 UI 中暴露内部 Chrome DNR 数字 ID（含原始报错中的 `#id`）
+      return t('dnrIssue.duplicateRuleId', { target });
+    case DnrRegistrationIssueCode.UnsupportedChromeVersion:
+      return t('dnrIssue.unsupportedChromeVersion', { message });
+    case DnrRegistrationIssueCode.QuotaExceeded:
+      return t('dnrIssue.quotaExceeded', { message });
+    case DnrRegistrationIssueCode.InvalidRegex:
+      return t('dnrIssue.invalidRegex', { message });
+    case DnrRegistrationIssueCode.RuleSetSyncFailed:
+      return t('dnrIssue.rulesetSyncFailed', { target, message });
+    case DnrRegistrationIssueCode.RegistrationRejected:
+      return t('dnrIssue.registrationRejected', { message });
+    default:
+      return message;
+  }
 }
 
 /**
@@ -64,6 +115,12 @@ export function getLabels(t: TFunction) {
       [RuleExecutionChannel.PagePatch]: t('dashboard.toolbar.channelPagePatch'),
     } satisfies Record<RuleExecutionChannel, string>,
 
+    /** DNR 规则目标执行池的展示名。 */
+    DNR_RULE_TARGET_LABELS: {
+      [DnrRuleTarget.Dynamic]: t('label.dnrRuleTarget.dynamic'),
+      [DnrRuleTarget.Session]: t('label.dnrRuleTarget.session'),
+    } satisfies Record<DnrRuleTarget, string>,
+
     /** 常用规则模板归类的展示名。 */
     RULE_TEMPLATE_CATEGORY_LABELS: {
       [RuleTemplateCategory.Cors]: t('label.ruleTemplateCategory.cors'),
@@ -72,17 +129,19 @@ export function getLabels(t: TFunction) {
       [RuleTemplateCategory.UserAgent]: t('label.ruleTemplateCategory.userAgent'),
     } satisfies Record<RuleTemplateCategory, string>,
 
-    /** 规则动作类型的展示名。 */
+    /** 全部 10 种规则动作（6 种 DNR 原生动作 + 4 种页面补丁动作）的展示名。 */
     RULE_ACTION_TYPE_LABELS: {
-      [RuleActionType.Block]: t('label.ruleActionType.block'),
-      [RuleActionType.Redirect]: t('label.ruleActionType.redirect'),
-      [RuleActionType.InjectParams]: t('label.ruleActionType.injectParams'),
-      [RuleActionType.ModifyHeaders]: t('label.ruleActionType.modifyHeaders'),
+      [DnrRuleActionType.Block]: t('label.ruleActionType.block'),
+      [DnrRuleActionType.Redirect]: t('label.ruleActionType.redirect'),
+      [DnrRuleActionType.Allow]: t('label.ruleActionType.allow'),
+      [DnrRuleActionType.UpgradeScheme]: t('label.ruleActionType.upgradeScheme'),
+      [DnrRuleActionType.ModifyHeaders]: t('label.ruleActionType.modifyHeaders'),
+      [DnrRuleActionType.AllowAllRequests]: t('label.ruleActionType.allowAllRequests'),
       [RuleActionType.MockResponse]: t('label.ruleActionType.mockResponse'),
       [RuleActionType.Delay]: t('label.ruleActionType.delay'),
       [RuleActionType.ModifyRequest]: t('label.ruleActionType.modifyRequest'),
       [RuleActionType.InsertScript]: t('label.ruleActionType.insertScript'),
-    } satisfies Record<RuleActionType, string>,
+    } satisfies Record<RuleHitAction, string>,
 
     /** 规则匹配上却未能应用时，各跳过原因的展示名。 */
     RULE_HIT_SKIP_REASON_LABELS: {
@@ -168,19 +227,13 @@ export function getLabels(t: TFunction) {
       [RuleScopeType.TabGroup]: t('label.ruleScopeEmptyHint.tabGroup'),
     } satisfies Record<RuleScopeType, string>,
 
-    /** 匹配方式的展示名。 */
+    /** 页面补丁匹配方式的展示名。 */
     MATCH_TYPE_LABELS: {
       [MatchType.Contains]: t('label.matchType.contains'),
       [MatchType.Equals]: t('label.matchType.equals'),
       [MatchType.Wildcard]: t('label.matchType.wildcard'),
       [MatchType.Regex]: t('label.matchType.regex'),
     } satisfies Record<MatchType, string>,
-
-    /** Header 作用目标的展示名。 */
-    HEADER_TARGET_LABELS: {
-      [HeaderTarget.Request]: t('label.headerTarget.request'),
-      [HeaderTarget.Response]: t('label.headerTarget.response'),
-    } satisfies Record<HeaderTarget, string>,
 
     /** Header 操作的展示名。 */
     HEADER_OPERATION_LABELS: {
@@ -196,6 +249,7 @@ export function getLabels(t: TFunction) {
  * @returns 按 `t` 记忆化的枚举文案集合
  */
 export function useLabels() {
+  /** 当前语言环境对应的翻译函数。 */
   const { t } = useTranslation();
   return useMemo(() => getLabels(t), [t]);
 }

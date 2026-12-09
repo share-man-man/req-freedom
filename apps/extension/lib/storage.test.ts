@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RuleGroup, RuleHitSummary } from '@req-freedom/shared';
 import {
+  DnrRuleActionType,
   HttpMethod,
   LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE,
   MatchType,
@@ -12,6 +13,8 @@ import {
   STORAGE_KEY_GROUPS,
   STORAGE_KEY_PENDING_RULE_HIGHLIGHT,
   STORAGE_KEY_RULE_HITS,
+  isDnrRule,
+  isPagePatchRule,
 } from '@req-freedom/shared';
 
 /** 由 mock 与用例共享的 storage 假实现状态。 */
@@ -94,7 +97,7 @@ function mirrorChange(tabId: number, newValue?: unknown): Record<string, { newVa
 /** 一条可用于构造镜像日志的命中。 */
 const HIT = {
   ruleId: 'a',
-  action: RuleActionType.Block,
+  action: DnrRuleActionType.Block,
   url: 'https://x/api',
   method: 'GET',
   at: 1,
@@ -136,7 +139,13 @@ describe('getGroups 与 watchGroups 历史动作迁移', () => {
 
     /** 读取并自动迁移后的分组。 */
     const migrated = await getGroups();
-    expect(migrated[0]?.rules[0]?.actions[0]).toEqual({
+    /** 迁移后的首条页面补丁规则。 */
+    const firstMigratedRule = migrated[0]?.rules[0];
+    expect(firstMigratedRule && isPagePatchRule(firstMigratedRule)).toBe(true);
+    if (!firstMigratedRule || !isPagePatchRule(firstMigratedRule)) {
+      throw new Error('Expected PagePatchRule');
+    }
+    expect(firstMigratedRule.actions[0]).toEqual({
       type: RuleActionType.ModifyRequest,
       body: {
         sourceMode: RequestBodySourceMode.Static,
@@ -150,7 +159,48 @@ describe('getGroups 与 watchGroups 历史动作迁移', () => {
     const watched: RuleGroup[][] = [];
     watchGroups((groups) => watched.push(groups));
     emit({ [STORAGE_KEY_GROUPS]: { newValue: legacyGroups } }, 'local');
-    expect(watched[0]?.[0]?.rules[0]?.actions[0]).toEqual(migrated[0]?.rules[0]?.actions[0]);
+    /** 订阅回调收到的首条规则。 */
+    const firstWatchedRule = watched[0]?.[0]?.rules[0];
+    expect(firstWatchedRule && isPagePatchRule(firstWatchedRule)).toBe(true);
+    if (firstWatchedRule && isPagePatchRule(firstWatchedRule)) {
+      expect(firstWatchedRule.actions[0]).toEqual(firstMigratedRule.actions[0]);
+    }
+  });
+
+  it('读取旧版 v4 DNR 规则时自动迁移为 v5 原生结构且再次读取幂等', async () => {
+    /** 模拟旧版 v4 DNR 规则存储数据。 */
+    const legacyDnrGroups = [{
+      id: 'g-dnr',
+      name: '网络层分组',
+      enabled: true,
+      updatedAt: '2026-08-01T00:00:00.000Z',
+      rules: [{
+        id: 'r-dnr',
+        name: '旧拦截',
+        enabled: true,
+        channel: RuleExecutionChannel.Dnr,
+        methods: [HttpMethod.Get],
+        matchType: MatchType.Contains,
+        pattern: '/ads',
+        actions: [{ type: 'block' }],
+      }],
+    }];
+    storage.localData[STORAGE_KEY_GROUPS] = legacyDnrGroups;
+
+    /** 首次读取并回写迁移结果。 */
+    const migrated = await getGroups();
+    /** 迁移后的首条 DNR 规则。 */
+    const migratedRule = migrated[0]?.rules[0];
+    expect(migratedRule && isDnrRule(migratedRule)).toBe(true);
+    if (migratedRule && isDnrRule(migratedRule)) {
+      expect(migratedRule.dnr.action).toEqual({ type: DnrRuleActionType.Block });
+      expect(migratedRule.dnr.condition.urlFilter).toBe('/ads');
+    }
+    expect(storage.localWrites).toHaveLength(1);
+
+    // 再次读取应保持幂等，不重复写回 storage
+    await getGroups();
+    expect(storage.localWrites).toHaveLength(1);
   });
 });
 

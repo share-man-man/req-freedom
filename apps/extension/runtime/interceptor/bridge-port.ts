@@ -1,6 +1,6 @@
 import type {
+  PagePatchRule,
   PagePortMessage,
-  Rule,
   RuleHit,
   RuleHitSkipReason,
   SseDebugCommandResult,
@@ -15,16 +15,15 @@ import {
   PAGE_PORT_MSG_SSE_SEND_NEXT,
   PAGE_PORT_MSG_SSE_SESSION_OPENED,
   PAGE_PORT_MSG_SSE_SESSION_UPDATED,
-  RuleExecutionChannel,
 } from '@req-freedom/shared';
-import { filterRulesByChannel, findMatchedRules, toSkippedHit } from '@req-freedom/core';
+import { findMatchedRules, toSkippedHit } from '@req-freedom/core';
 
-/** MAIN world 内由 bridge 异步推送维护的规则状态。 */
+/** MAIN world 内由 bridge 异步推送维护的页面补丁规则状态。 */
 export interface InterceptorRuleState {
   /** 全局总开关状态。 */
   enabled: boolean;
-  /** 作用域过滤后下发给当前标签页的生效规则列表。 */
-  rules: Rule[];
+  /** 经通道与作用域过滤后下发给当前标签页的生效页面补丁规则列表。 */
+  rules: PagePatchRule[];
 }
 
 /** 私有端口收到 bridge 下行消息时的回调集合。 */
@@ -39,8 +38,8 @@ interface InterceptorBridgeHandlers {
 export interface InterceptorBridgePort {
   /** 读取当前页面缓存的规则与开关状态。 */
   getState: () => InterceptorRuleState;
-  /** 按 URL + 方法 + 页面补丁通道初筛候选规则。 */
-  resolveCandidateRules: (url: string, method: string) => Rule[];
+  /** 按 URL + 方法初筛命中的页面补丁候选规则。 */
+  resolveCandidateRules: (url: string, method: string) => PagePatchRule[];
   /** 向桥接脚本上报实际执行或跳过的命中记录。 */
   reportRuleHits: (hits: RuleHit[]) => void;
   /** 上报 Mock 动作的命中记录；传入跳过原因时改写为 skipped。 */
@@ -148,14 +147,11 @@ export function createInterceptorBridgePort(): InterceptorBridgePort {
    * @param method 请求方法
    * @returns 命中 URL + 方法的页面补丁规则列表
    */
-  const resolveCandidateRules = (url: string, method: string): Rule[] => {
+  const resolveCandidateRules = (url: string, method: string): PagePatchRule[] => {
     if (!state.enabled) {
       return [];
     }
-    return filterRulesByChannel(
-      findMatchedRules(url, method, state.rules),
-      RuleExecutionChannel.PagePatch,
-    );
+    return findMatchedRules(url, method, state.rules);
   };
 
   /**
@@ -178,7 +174,7 @@ export function createInterceptorBridgePort(): InterceptorBridgePort {
       }
       if (messageType === PAGE_PORT_MSG_RULES) {
         state.enabled = Boolean(payload.enabled);
-        state.rules = Array.isArray(payload.rules) ? (payload.rules as Rule[]) : [];
+        state.rules = Array.isArray(payload.rules) ? (payload.rules as PagePatchRule[]) : [];
         handlers.onRulesUpdated();
       }
     };

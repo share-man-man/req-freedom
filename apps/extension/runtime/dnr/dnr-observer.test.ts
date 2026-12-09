@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Rule } from '@req-freedom/shared';
+import type { DnrNativeRule } from '@req-freedom/shared';
 
-/** 被观测请求的完整字段，覆盖两个监听器各自需要的部分。 */
+/** 被观测请求的完整字段，覆盖 `onBeforeRequest` 与 `onHeadersReceived`。 */
 interface ObservedDetails {
   /** 完整请求 URL。 */
   url: string;
@@ -13,17 +13,28 @@ interface ObservedDetails {
   requestId: string;
   /** 资源类型。 */
   type: string;
+  /** 发起请求的 origin。 */
+  initiator?: string;
+  /** 服务端返回的响应头列表。 */
+  responseHeaders?: { name: string; value?: string }[];
 }
 
-/** 由 mock 与用例共享的 webRequest 假实现状态。 */
+/** 模拟 `webRequest` 事件注册项。 */
+interface RegisteredListener {
+  /** 监听器本体。 */
+  listener: (details: never) => unknown;
+  /** 过滤条件；省略 `types` 表示全部资源类型。 */
+  filter: { urls: string[]; types?: string[] };
+  /** 额外选项（如 `['responseHeaders']`）。 */
+  extraInfoSpec?: string[];
+}
+
+/** 由 mock 与用例共享的 `webRequest` 假实现状态。 */
 const webRequest = vi.hoisted(() => ({
-  /** 通过 addListener 注册的监听器与其过滤条件，按注册顺序保存。 */
-  listeners: [] as {
-    /** 监听器本体。 */
-    listener: (details: never) => unknown;
-    /** 注册时声明的过滤条件；省略 types 表示接受全部资源类型。 */
-    filter: { urls: string[]; types?: string[] };
-  }[],
+  /** `onBeforeRequest` 监听器列表。 */
+  beforeRequestListeners: [] as RegisteredListener[],
+  /** `onHeadersReceived` 监听器列表。 */
+  headersReceivedListeners: [] as RegisteredListener[],
 }));
 
 vi.mock('wxt/browser', () => ({
@@ -34,329 +45,568 @@ vi.mock('wxt/browser', () => ({
           listener: (details: never) => unknown,
           filter: { urls: string[]; types?: string[] },
         ): void => {
-          webRequest.listeners.push({ listener, filter });
+          webRequest.beforeRequestListeners.push({ listener, filter });
         },
         removeListener: (listener: (details: never) => unknown): void => {
-          /** 待注销监听器在注册表中的位置。 */
-          const index = webRequest.listeners.findIndex((entry) => entry.listener === listener);
+          /** 待注销监听器的索引。 */
+          const index = webRequest.beforeRequestListeners.findIndex(
+            (entry) => entry.listener === listener,
+          );
           if (index >= 0) {
-            webRequest.listeners.splice(index, 1);
+            webRequest.beforeRequestListeners.splice(index, 1);
+          }
+        },
+      },
+      onHeadersReceived: {
+        addListener: (
+          listener: (details: never) => unknown,
+          filter: { urls: string[]; types?: string[] },
+          extraInfoSpec?: string[],
+        ): void => {
+          webRequest.headersReceivedListeners.push({ listener, filter, extraInfoSpec });
+        },
+        removeListener: (listener: (details: never) => unknown): void => {
+          /** 待注销监听器的索引。 */
+          const index = webRequest.headersReceivedListeners.findIndex(
+            (entry) => entry.listener === listener,
+          );
+          if (index >= 0) {
+            webRequest.headersReceivedListeners.splice(index, 1);
           }
         },
       },
     },
   },
 }));
+
 import {
-  HttpMethod,
-  MatchType,
-  RuleActionType,
-  RuleExecutionChannel,
+  DnrDomainType,
+  DnrRequestMethod,
+  DnrResourceType,
+  DnrRuleActionType,
+  DnrRuleTarget,
+  HeaderOperation,
   RuleHitOutcome,
-  RuleScopeType,
 } from '@req-freedom/shared';
+import type { CompiledDnrEntry } from '@req-freedom/core';
 import { toRuleHits } from './dnr-observer';
 import type { ActiveDnrRuleSnapshot } from './active-rules-cache';
 
 /**
- * 构造一条 DNR 通道的测试规则。
- * @param id 规则 ID
- * @param actions 规则动作
- * @param overrides 需要覆盖的规则字段
- * @returns 字段完整的业务规则
+ * 构造一条已注册的 DNR 编译条目。
+ * @param ruleId 业务规则 ID
+ * @param dnr 原生 DNR 规则
+ * @param target 目标规则集，默认 `Dynamic`
+ * @returns 编译条目
  */
-function rule(id: string, actions: unknown[], overrides: Partial<Rule> = {}): Rule {
+function entry(
+  ruleId: string,
+  dnr: DnrNativeRule,
+  target: DnrRuleTarget = DnrRuleTarget.Dynamic,
+): CompiledDnrEntry {
   return {
-    id,
-    name: id,
-    enabled: true,
-    channel: RuleExecutionChannel.Dnr,
-    matchType: MatchType.Contains,
-    pattern: '/api',
-    methods: [] as HttpMethod[],
-    actions,
-    ...overrides,
-  } as Rule;
+    ruleId,
+    ruleName: ruleId,
+    actionType: dnr.action.type,
+    target,
+    dnrRule: dnr,
+  };
 }
 
 /**
  * 构造观测快照。
- *
- * 注册成功的动作默认取规则声明的全部动作，等价于「本轮提交全部成功」；需要构造注册失败
- * 时显式传入。
- * @param rules DNR 通道生效规则
- * @param tabIdsByRuleId 作用域规则解析出的目标 tabId
- * @param registeredActionsByRuleId 各规则实际注册成功的动作类型
+ * @param entries 已实际注册成功的 DNR 编译条目
  * @returns 观测快照
  */
-function snapshot(
-  rules: Rule[],
-  tabIdsByRuleId: Map<string, number[]> = new Map(),
-  registeredActionsByRuleId: Map<string, Set<RuleActionType>> = new Map(
-    rules.map((item) => [item.id, new Set(item.actions.map((action) => action.type))]),
-  ),
-): ActiveDnrRuleSnapshot {
-  return { rules, tabIdsByRuleId, registeredActionsByRuleId };
+function snapshot(entries: CompiledDnrEntry[]): ActiveDnrRuleSnapshot {
+  return { entries };
 }
 
-/** 一条同时包含重定向与 Header 改写的规则。 */
-const TWO_ACTION_RULE = rule('two', [
-  { type: RuleActionType.Redirect, redirectUrl: 'https://y/api' },
-  {
-    type: RuleActionType.ModifyHeaders,
-    headers: [{ target: 'request', operation: 'set', header: 'X-A', value: '1' }],
-  },
-]);
+describe('toRuleHits 条件匹配与优先级裁决', () => {
+  it('遵循 main_frame 默认排除语义，仅在 excludedResourceTypes: [] 或显式包含时命中主文档', () => {
+    /** 省略资源类型的规则（默认不含 `main_frame`）。 */
+    const defaultSubOnly = entry('sub-only', {
+      id: 1000,
+      action: { type: DnrRuleActionType.Block },
+      condition: { urlFilter: '/api' },
+    });
+    /** 显式 `excludedResourceTypes: []` 的规则（包含 `main_frame`）。 */
+    const allTypes = entry('all-types', {
+      id: 1001,
+      action: { type: DnrRuleActionType.UpgradeScheme },
+      condition: { urlFilter: '/api', excludedResourceTypes: [] },
+    });
 
-describe('toRuleHits', () => {
-  it('一条规则的每个 DNR 动作各记一条命中', () => {
-    const hits = toRuleHits(
-      { url: 'https://x/api/users', method: 'GET', tabId: 7 },
-      snapshot([TWO_ACTION_RULE]),
-      99,
+    /** 主文档请求命中结果。 */
+    const mainHits = toRuleHits(
+      { url: 'http://x.test/api', method: 'GET', tabId: 7, type: DnrResourceType.MainFrame },
+      snapshot([defaultSubOnly, allTypes]),
+      10,
     );
-
-    expect(hits).toEqual([
+    expect(mainHits).toEqual([
       {
-        ruleId: 'two',
-        action: RuleActionType.Redirect,
-        url: 'https://x/api/users',
+        ruleId: 'all-types',
+        action: DnrRuleActionType.UpgradeScheme,
+        url: 'http://x.test/api',
         method: 'GET',
-        at: 99,
-        // DNR 在网络层执行，扩展侧观察不到结果，预测一律记为已执行
-        outcome: RuleHitOutcome.Applied,
-      },
-      {
-        ruleId: 'two',
-        action: RuleActionType.ModifyHeaders,
-        url: 'https://x/api/users',
-        method: 'GET',
-        at: 99,
+        at: 10,
         outcome: RuleHitOutcome.Applied,
       },
     ]);
+
+    /** 子资源请求命中结果（`block` 同优先级胜过 `upgradeScheme`）。 */
+    const xhrHits = toRuleHits(
+      { url: 'http://x.test/api', method: 'GET', tabId: 7, type: DnrResourceType.XmlHttpRequest },
+      snapshot([defaultSubOnly, allTypes]),
+      20,
+    );
+    expect(xhrHits.map((item) => item.ruleId)).toEqual(['sub-only']);
   });
 
-  it('注册失败的动作不计入命中，同规则其余动作照常记录', () => {
-    // 浏览器拒绝了 Header 改写、接受了重定向：规则确实生效了一半，统计也只能算一半。
-    const hits = toRuleHits(
-      { url: 'https://x/api', method: 'GET', tabId: 1 },
-      snapshot(
-        [TWO_ACTION_RULE],
-        new Map(),
-        new Map([['two', new Set([RuleActionType.Redirect])]]),
+  it('支持 isUrlFilterCaseSensitive、requestMethods / excludedRequestMethods、initiatorDomains、topDomains 与 tabIds', () => {
+    /** 大小写敏感、排除 POST、限定 initiator/top/tab 的规则。 */
+    const strictEntry = entry(
+      'strict',
+      {
+        id: 1002,
+        action: { type: DnrRuleActionType.Block },
+        condition: {
+          regexFilter: '^https://api\\.example\\.com/Users',
+          isUrlFilterCaseSensitive: true,
+          excludedRequestMethods: [DnrRequestMethod.Post],
+          initiatorDomains: ['app.example.com'],
+          topDomains: ['example.com'],
+          tabIds: [42],
+        },
+      },
+      DnrRuleTarget.Session,
+    );
+
+    expect(
+      toRuleHits(
+        {
+          url: 'https://api.example.com/Users/1',
+          method: 'GET',
+          tabId: 42,
+          type: DnrResourceType.XmlHttpRequest,
+          initiator: 'https://app.example.com',
+          topUrl: 'https://portal.example.com/home',
+        },
+        snapshot([strictEntry]),
+        1,
       ),
-      1,
-    );
+    ).toHaveLength(1);
 
-    expect(hits.map((item) => item.action)).toEqual([RuleActionType.Redirect]);
+    // 小写路径不匹配（大小写敏感）
+    expect(
+      toRuleHits(
+        {
+          url: 'https://api.example.com/users/1',
+          method: 'GET',
+          tabId: 42,
+          type: DnrResourceType.XmlHttpRequest,
+          initiator: 'https://app.example.com',
+          topUrl: 'https://portal.example.com/home',
+        },
+        snapshot([strictEntry]),
+        1,
+      ),
+    ).toEqual([]);
+
+    // 不透明源 'null' 归一化为 null，不匹配 initiatorDomains
+    expect(
+      toRuleHits(
+        {
+          url: 'https://api.example.com/Users/1',
+          method: 'GET',
+          tabId: 42,
+          type: DnrResourceType.XmlHttpRequest,
+          initiator: 'null',
+          topUrl: 'https://portal.example.com/home',
+        },
+        snapshot([strictEntry]),
+        1,
+      ),
+    ).toEqual([]);
+
+    // 被排除的 POST 方法与非目标 tab 不命中
+    expect(
+      toRuleHits(
+        {
+          url: 'https://api.example.com/Users/1',
+          method: 'POST',
+          tabId: 42,
+          type: DnrResourceType.XmlHttpRequest,
+          initiator: 'https://app.example.com',
+          topUrl: 'https://portal.example.com/home',
+        },
+        snapshot([strictEntry]),
+        1,
+      ),
+    ).toEqual([]);
+    expect(
+      toRuleHits(
+        {
+          url: 'https://api.example.com/Users/1',
+          method: 'GET',
+          tabId: 9,
+          type: DnrResourceType.XmlHttpRequest,
+          initiator: 'https://app.example.com',
+          topUrl: 'https://portal.example.com/home',
+        },
+        snapshot([strictEntry]),
+        1,
+      ),
+    ).toEqual([]);
   });
 
-  it('整条规则都没注册成功时不产生命中', () => {
-    const hits = toRuleHits(
-      { url: 'https://x/api', method: 'GET', tabId: 1 },
-      snapshot([TWO_ACTION_RULE], new Map(), new Map()),
-      1,
-    );
-
-    expect(hits).toEqual([]);
-  });
-
-  it('未编译成 DNR 规则的动作不计入命中', () => {
-    // 页面补丁专属动作与空 Header 列表都编译不出 DNR 规则，因而不会出现在注册成功集合里。
-    const hits = toRuleHits(
-      { url: 'https://x/api', method: 'GET', tabId: 1 },
-      snapshot([rule('page', [{ type: RuleActionType.Delay, preset: 'fast-3g' }])], new Map(), new Map()),
-      1,
-    );
-
-    expect(hits).toEqual([]);
-  });
-
-  it('方法不匹配时不产生命中', () => {
-    /** 只对 POST 生效的拦截规则。 */
-    const postOnly = rule('post-only', [{ type: RuleActionType.Block }], {
-      methods: [HttpMethod.Post],
+  it('遵循统一优先级空间与 allow/modifyHeaders 抑制规则（同优先级被抑制，严格更高优先级继续生效）', () => {
+    /** 同优先级 5 的 allow 规则（应胜过 block，并抑制 priority <= 5 的 modifyHeaders）。 */
+    const allowRule = entry('allow-5', {
+      id: 1000,
+      priority: 5,
+      action: { type: DnrRuleActionType.Allow },
+      condition: { urlFilter: '/api' },
+    });
+    /** 同优先级 5 的 block 规则。 */
+    const blockRule = entry('block-5', {
+      id: 1001,
+      priority: 5,
+      action: { type: DnrRuleActionType.Block },
+      condition: { urlFilter: '/api' },
+    });
+    /** 同优先级 5 的 modifyHeaders 规则（应被 allow 抑制）。 */
+    const headerEqual = entry('hdr-5', {
+      id: 1002,
+      priority: 5,
+      action: {
+        type: DnrRuleActionType.ModifyHeaders,
+        requestHeaders: [{ header: 'X-Eq', operation: HeaderOperation.Set, value: '1' }],
+      },
+      condition: { urlFilter: '/api' },
+    });
+    /** 严格更高优先级 6 的 modifyHeaders 规则（应继续生效）。 */
+    const headerHigher = entry('hdr-6', {
+      id: 1003,
+      priority: 6,
+      action: {
+        type: DnrRuleActionType.ModifyHeaders,
+        requestHeaders: [{ header: 'X-Hi', operation: HeaderOperation.Set, value: '1' }],
+      },
+      condition: { urlFilter: '/api' },
     });
 
-    expect(toRuleHits({ url: 'https://x/api', method: 'GET', tabId: 1 }, snapshot([postOnly]), 1))
-      .toEqual([]);
-    expect(toRuleHits({ url: 'https://x/api', method: 'POST', tabId: 1 }, snapshot([postOnly]), 1))
-      .toHaveLength(1);
+    /** 命中结果列表。 */
+    const hits = toRuleHits(
+      { url: 'https://x.test/api', method: 'GET', tabId: 1, type: DnrResourceType.XmlHttpRequest },
+      snapshot([blockRule, headerEqual, allowRule, headerHigher]),
+      1,
+    );
+    expect(hits.map((item) => item.ruleId)).toEqual(['allow-5', 'hdr-6']);
   });
 
-  it('作用域规则只在解析出的标签页内命中', () => {
-    /** 限定到 tab 42 的拦截规则。 */
-    const scoped = rule('scoped', [{ type: RuleActionType.Block }], {
-      scope: { type: RuleScopeType.Tab, targets: [{ id: 42, label: 'x' }] },
+  it('redirect 胜出时抑制 modifyHeaders', () => {
+    /** 重定向规则。 */
+    const redirectRule = entry('redir', {
+      id: 1000,
+      priority: 2,
+      action: { type: DnrRuleActionType.Redirect, redirect: { url: 'https://y.test/api' } },
+      condition: { urlFilter: '/api' },
     });
-    const scopedSnapshot = snapshot([scoped], new Map([['scoped', [42]]]));
+    /** 更高优先级的改头规则（在 redirect 本次请求上不生效）。 */
+    const headerRule = entry('hdr', {
+      id: 1001,
+      priority: 10,
+      action: {
+        type: DnrRuleActionType.ModifyHeaders,
+        requestHeaders: [{ header: 'X-A', operation: HeaderOperation.Set, value: '1' }],
+      },
+      condition: { urlFilter: '/api' },
+    });
 
-    expect(toRuleHits({ url: 'https://x/api', method: 'GET', tabId: 42 }, scopedSnapshot, 1))
-      .toHaveLength(1);
-    expect(toRuleHits({ url: 'https://x/api', method: 'GET', tabId: 9 }, scopedSnapshot, 1))
-      .toEqual([]);
+    /** 命中结果列表。 */
+    const hits = toRuleHits(
+      { url: 'https://x.test/api', method: 'GET', tabId: 1, type: DnrResourceType.XmlHttpRequest },
+      snapshot([redirectRule, headerRule]),
+      1,
+    );
+    expect(hits.map((item) => item.ruleId)).toEqual(['redir']);
   });
 
-  it('非标签页请求不记录命中', () => {
-    expect(toRuleHits({ url: 'https://x/api', method: 'GET', tabId: -1 }, snapshot([TWO_ACTION_RULE]), 1))
-      .toEqual([]);
+  it('request 与 response 两阶段严格隔离，避免含响应头条件的规则重复计数', () => {
+    /** 请求阶段规则。 */
+    const reqRule = entry('req', {
+      id: 1000,
+      action: { type: DnrRuleActionType.Block },
+      condition: { urlFilter: '/api' },
+    });
+    /** 响应头阶段规则（Chrome 128+）。 */
+    const respRule = entry('resp', {
+      id: 1001,
+      action: {
+        type: DnrRuleActionType.ModifyHeaders,
+        responseHeaders: [{ header: 'X-Hit', operation: HeaderOperation.Set, value: '1' }],
+      },
+      condition: {
+        urlFilter: '/api',
+        responseHeaders: [{ header: 'content-type', values: ['application/json*'] }],
+      },
+    });
+    /** 共享快照。 */
+    const active = snapshot([reqRule, respRule]);
+
+    expect(
+      toRuleHits(
+        { url: 'https://x.test/api', method: 'GET', tabId: 1, type: DnrResourceType.XmlHttpRequest },
+        active,
+        1,
+        'request',
+      ).map((item) => item.ruleId),
+    ).toEqual(['req']);
+    expect(
+      toRuleHits(
+        {
+          url: 'https://x.test/api',
+          method: 'GET',
+          tabId: 1,
+          type: DnrResourceType.XmlHttpRequest,
+          responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }],
+        },
+        active,
+        2,
+        'response',
+      ).map((item) => item.ruleId),
+    ).toEqual(['resp']);
+  });
+
+  it('区分不透明发起方 initiator="null"（第三方）与缺失 initiator（第一方）', () => {
+    /** 仅匹配第一方请求的规则。 */
+    const firstPartyRule = entry('fp', {
+      id: 1010,
+      action: { type: DnrRuleActionType.Allow },
+      condition: { urlFilter: '/api', domainType: DnrDomainType.FirstParty },
+    });
+    /** 仅匹配第三方请求的规则。 */
+    const thirdPartyRule = entry('tp', {
+      id: 1011,
+      action: { type: DnrRuleActionType.Block },
+      condition: { urlFilter: '/api', domainType: DnrDomainType.ThirdParty },
+    });
+    /** 共享快照。 */
+    const active = snapshot([firstPartyRule, thirdPartyRule]);
+
+    expect(
+      toRuleHits(
+        {
+          url: 'https://x.test/api',
+          method: 'GET',
+          tabId: 1,
+          type: DnrResourceType.XmlHttpRequest,
+          initiator: 'null',
+        },
+        active,
+        1,
+      ).map((item) => item.ruleId),
+    ).toEqual(['tp']);
+
+    expect(
+      toRuleHits(
+        {
+          url: 'https://x.test/api',
+          method: 'GET',
+          tabId: 1,
+          type: DnrResourceType.XmlHttpRequest,
+        },
+        active,
+        2,
+      ).map((item) => item.ruleId),
+    ).toEqual(['fp']);
+  });
+
+  it('首期命中日志忽略 tabId < 0 的非标签页请求', () => {
+    /** 包含 tabId=-1 的会话规则。 */
+    const bgRule = entry(
+      'bg',
+      {
+        id: 1000,
+        action: { type: DnrRuleActionType.Block },
+        condition: { urlFilter: '/api', tabIds: [-1] },
+      },
+      DnrRuleTarget.Session,
+    );
+    expect(toRuleHits({ url: 'https://x.test/api', method: 'GET', tabId: -1 }, snapshot([bgRule]), 1)).toEqual([]);
   });
 });
 
-
-/** 一条只拦截的规则，用于让被观测请求产生恰好一条命中。 */
-const BLOCK_RULE = rule('block', [{ type: RuleActionType.Block }]);
+/** 可同时命中主文档与子资源的拦截规则条目。 */
+const ALL_TYPES_BLOCK_ENTRY = entry('block-all', {
+  id: 1000,
+  action: { type: DnrRuleActionType.Block },
+  condition: { urlFilter: '/api', excludedResourceTypes: [] },
+});
 
 /** 请求观测的测试夹具。 */
 interface ObserverHarness {
-  /** 回调发生顺序；重置与记录混在同一序列，便于断言先后。 */
+  /** 回调发生顺序。 */
   events: string[];
-  /** 把一个请求派发给当前已注册的全部监听器。 */
-  dispatch: (details: ObservedDetails, options?: { reverse?: boolean }) => void;
-  /** 丢弃某个标签页的导航跟踪状态。 */
+  /** 更新当前活跃 DNR 规则快照。 */
+  setEntries: (entries: CompiledDnrEntry[]) => void;
+  /** 派发 `onBeforeRequest` 事件。 */
+  dispatchBeforeRequest: (details: ObservedDetails, options?: { reverse?: boolean }) => void;
+  /** 派发 `onHeadersReceived` 事件。 */
+  dispatchHeadersReceived: (details: ObservedDetails) => void;
+  /** 清除指定标签页的导航与 `topUrl` 缓存。 */
   forgetTab: (tabId: number) => void;
-  /** 注册或注销子资源监听。 */
+  /** 按需挂载/卸载子资源监听。 */
   syncSubResourceListener: (hasActiveRules: boolean) => void;
+  /** 按需挂载/卸载响应头监听。 */
+  syncResponseHeadersListener: (hasResponseHeaderRules: boolean) => void;
 }
 
 /**
- * 构造一次顶层文档请求。
+ * 构造顶层文档请求详情。
  * @param tabId 标签页 ID
  * @param requestId 请求 ID
  * @param url 请求 URL
  * @returns 顶层文档请求详情
  */
-function mainFrame(tabId: number, requestId: string, url = 'https://x/api'): ObservedDetails {
-  return { url, method: 'GET', tabId, requestId, type: 'main_frame' };
+function mainFrame(tabId: number, requestId: string, url = 'https://x.test/api'): ObservedDetails {
+  return { url, method: 'GET', tabId, requestId, type: DnrResourceType.MainFrame };
 }
 
 /**
- * 构造一次子资源请求。
+ * 构造子资源请求详情。
  * @param tabId 标签页 ID
  * @param requestId 请求 ID
+ * @param url 请求 URL
  * @returns 子资源请求详情
  */
-function subResource(tabId: number, requestId: string): ObservedDetails {
-  return { url: 'https://x/api', method: 'GET', tabId, requestId, type: 'xmlhttprequest' };
+function subResource(
+  tabId: number,
+  requestId: string,
+  url = 'https://x.test/api',
+): ObservedDetails {
+  return { url, method: 'GET', tabId, requestId, type: DnrResourceType.XmlHttpRequest };
 }
 
 /**
- * 加载一份全新的观测模块并注册两个监听器。
- *
- * 模块以模块级 Map 跟踪各标签页最近一次导航，用例之间必须重置模块注册表才能互不影响。
- * @returns 请求观测的测试夹具
+ * 加载全新观测模块并注册监听器。
+ * @returns 测试夹具
  */
 async function loadObserver(): Promise<ObserverHarness> {
   vi.resetModules();
-  webRequest.listeners.length = 0;
+  webRequest.beforeRequestListeners.length = 0;
+  webRequest.headersReceivedListeners.length = 0;
   /** 全新加载的观测模块。 */
   const observer = await import('./dnr-observer');
-  /** 与观测模块同一份模块图中的规则快照缓存。 */
+  /** 同一模块图中的快照缓存模块。 */
   const cache = await import('./active-rules-cache');
-  cache.setActiveDnrRules(snapshot([BLOCK_RULE]));
-  /** 回调发生顺序。 */
+  cache.setActiveDnrRules(snapshot([ALL_TYPES_BLOCK_ENTRY]));
+  /** 回调事件序列。 */
   const events: string[] = [];
   observer.initRuleHitObserver({
     onNavigationReset: (tabId) => events.push(`reset:${tabId}`),
-    onRuleHits: (tabId) => events.push(`hits:${tabId}`),
+    onRuleHits: (tabId, hits) => events.push(`hits:${tabId}:${hits.map((item) => item.ruleId).join(',')}`),
   });
   observer.syncSubResourceListener(true);
   return {
     events,
-    dispatch: (details, options) => {
-      /** 过滤条件接受本次资源类型的监听器。 */
-      const matched = webRequest.listeners.filter(
-        (entry) => !entry.filter.types || entry.filter.types.includes(details.type),
+    setEntries: (entries) => cache.setActiveDnrRules(snapshot(entries)),
+    dispatchBeforeRequest: (details, options) => {
+      /** 接受当前资源类型的监听器。 */
+      const matched = webRequest.beforeRequestListeners.filter(
+        (item) => !item.filter.types || item.filter.types.includes(details.type),
       );
-      /** 本次派发顺序；reverse 用于模拟未承诺的监听器派发顺序。 */
-      const listeners = options?.reverse ? matched.reverse() : matched;
+      /** 派发顺序（支持反序验证顺序无关性）。 */
+      const listeners = options?.reverse ? [...matched].reverse() : matched;
       for (const { listener } of listeners) {
+        listener(details as never);
+      }
+    },
+    dispatchHeadersReceived: (details) => {
+      for (const { listener } of webRequest.headersReceivedListeners) {
         listener(details as never);
       }
     },
     forgetTab: observer.forgetTab,
     syncSubResourceListener: observer.syncSubResourceListener,
+    syncResponseHeadersListener: observer.syncResponseHeadersListener,
   };
 }
 
-describe('请求观测', () => {
+describe('请求观测与按需监听器', () => {
+  /** 当前用例的观测夹具。 */
   let harness: ObserverHarness;
 
   beforeEach(async () => {
     harness = await loadObserver();
   });
 
-  it('新的顶层导航先重置、再记录本次请求自身的命中', () => {
-    harness.dispatch(mainFrame(7, 'r1'));
+  it('顶层导航先重置再记录，且不依赖监听器派发顺序；同 requestId 重定向不重复重置', () => {
+    harness.dispatchBeforeRequest(mainFrame(7, 'r1'), { reverse: true });
+    harness.dispatchBeforeRequest(mainFrame(7, 'r1', 'https://x.test/api/next'));
+    harness.dispatchBeforeRequest(mainFrame(7, 'r2'));
 
-    expect(harness.events).toEqual(['reset:7', 'hits:7']);
+    expect(harness.events).toEqual([
+      'reset:7',
+      'hits:7:block-all',
+      'hits:7:block-all',
+      'reset:7',
+      'hits:7:block-all',
+    ]);
   });
 
-  it('主文档的重置与记录不依赖两个监听器的派发顺序', () => {
-    // webRequest 未承诺同一扩展内多个观测监听器的先后，因此主文档由常驻监听独占处理：
-    // 反序派发时结果必须完全一致，否则命中主文档的规则会被紧随其后的重置抹掉。
-    harness.dispatch(mainFrame(7, 'r1'), { reverse: true });
+  it('在 main_frame 导航时缓存 topUrl 供子资源 topDomains 使用，并在 forgetTab 后清空', () => {
+    /** 依赖 `topDomains` 的子资源规则。 */
+    const topRule = entry('top-only', {
+      id: 2000,
+      action: { type: DnrRuleActionType.Block },
+      condition: { urlFilter: '/track', topDomains: ['news.example'] },
+    });
+    harness.setEntries([topRule]);
 
-    expect(harness.events).toEqual(['reset:7', 'hits:7']);
-  });
-
-  it('同一次导航的重定向跳不再重置，但仍记录命中', () => {
-    harness.dispatch(mainFrame(7, 'r1'));
-    harness.dispatch(mainFrame(7, 'r1', 'https://x/api/next'));
-
-    expect(harness.events).toEqual(['reset:7', 'hits:7', 'hits:7']);
-  });
-
-  it('重定向之后的下一次导航仍会重置', () => {
-    harness.dispatch(mainFrame(7, 'r1'));
-    harness.dispatch(mainFrame(7, 'r1'));
-    harness.dispatch(mainFrame(7, 'r2'));
-
-    expect(harness.events.filter((event) => event.startsWith('reset'))).toEqual(['reset:7', 'reset:7']);
-  });
-
-  it('各标签页独立跟踪各自的导航', () => {
-    harness.dispatch(mainFrame(7, 'r1'));
-    harness.dispatch(mainFrame(8, 'r2'));
-    harness.dispatch(mainFrame(7, 'r1'));
-    harness.dispatch(mainFrame(8, 'r2'));
-
-    expect(harness.events.filter((event) => event.startsWith('reset'))).toEqual(['reset:7', 'reset:8']);
-  });
-
-  it('非标签页请求既不重置也不记录', () => {
-    harness.dispatch(mainFrame(-1, 'r1'));
-
-    expect(harness.events).toEqual([]);
-  });
-
-  it('标签页关闭后不再保留其导航跟踪状态', () => {
-    harness.dispatch(mainFrame(7, 'r1'));
+    harness.dispatchBeforeRequest(mainFrame(7, 'nav-1', 'https://www.news.example/article'));
+    harness.dispatchBeforeRequest(subResource(7, 'sub-1', 'https://cdn.other.test/track'));
     harness.forgetTab(7);
-    // requestId 在会话内唯一，实际不会重现；这里仅用于观察跟踪状态确已清除。
-    harness.dispatch(mainFrame(7, 'r1'));
+    harness.dispatchBeforeRequest(subResource(7, 'sub-2', 'https://cdn.other.test/track'));
 
-    expect(harness.events.filter((event) => event.startsWith('reset'))).toEqual(['reset:7', 'reset:7']);
+    expect(harness.events).toEqual(['reset:7', 'hits:7:top-only']);
   });
 
-  it('子资源请求只记录命中，不触发重置', () => {
-    harness.dispatch(subResource(7, 'r1'));
+  it('syncResponseHeadersListener 按需挂载与卸载 onHeadersReceived（带 responseHeaders extraInfoSpec）', () => {
+    /** 含响应头条件的规则条目。 */
+    const respRule = entry('resp-hit', {
+      id: 3000,
+      action: { type: DnrRuleActionType.Block },
+      condition: {
+        urlFilter: '/data',
+        responseHeaders: [{ header: 'x-flag', values: ['yes'] }],
+      },
+    });
+    harness.setEntries([respRule]);
 
-    expect(harness.events).toEqual(['hits:7']);
+    expect(webRequest.headersReceivedListeners).toHaveLength(0);
+    harness.syncResponseHeadersListener(true);
+    // 幂等重复调用不会重复注册
+    harness.syncResponseHeadersListener(true);
+    expect(webRequest.headersReceivedListeners).toHaveLength(1);
+    expect(webRequest.headersReceivedListeners[0]?.extraInfoSpec).toEqual(['responseHeaders']);
+
+    harness.dispatchHeadersReceived({
+      ...subResource(7, 'r-resp', 'https://x.test/data'),
+      responseHeaders: [{ name: 'X-Flag', value: 'yes' }],
+    });
+    expect(harness.events).toEqual(['hits:7:resp-hit']);
+
+    harness.syncResponseHeadersListener(false);
+    expect(webRequest.headersReceivedListeners).toHaveLength(0);
   });
 
-  it('注销子资源监听后不再记录子资源命中', () => {
+  it('注销子资源监听后不再记录子资源命中，但顶层导航仍照常重置与记录', () => {
     harness.syncSubResourceListener(false);
-    harness.dispatch(subResource(7, 'r1'));
+    harness.dispatchBeforeRequest(subResource(7, 'sub-1'));
+    harness.dispatchBeforeRequest(mainFrame(7, 'nav-1'));
 
-    expect(harness.events).toEqual([]);
-  });
-
-  it('注销子资源监听后顶层导航仍照常重置与记录', () => {
-    harness.syncSubResourceListener(false);
-    harness.dispatch(mainFrame(7, 'r1'));
-
-    expect(harness.events).toEqual(['reset:7', 'hits:7']);
+    expect(harness.events).toEqual(['reset:7', 'hits:7:block-all']);
   });
 });

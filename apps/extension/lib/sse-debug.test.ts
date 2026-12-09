@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MockResponseAction, Rule, SseDebugSession } from '@req-freedom/shared';
 import {
+  DnrRuleActionType,
   HttpMethod,
   MatchType,
   MockResponseDelivery,
@@ -103,6 +104,19 @@ describe('popup SSE manual debug helpers', () => {
       ...rule,
       actions: [{ ...MANUAL_ACTION, sseSendMode: SseSendMode.Auto }],
     })).toBeUndefined();
+    /** DNR 通道规则不包含页面补丁 SSE 动作。 */
+    const dnrRule: Rule = {
+      id: 'dnr-rule',
+      name: 'DNR',
+      enabled: true,
+      channel: RuleExecutionChannel.Dnr,
+      dnr: {
+        id: 1000,
+        action: { type: DnrRuleActionType.Block },
+        condition: { urlFilter: '/events' },
+      },
+    };
+    expect(getManualSseMockAction(dnrRule)).toBeUndefined();
   });
 
   it('只列出当前规则的可见连接并按最新优先展示', () => {
