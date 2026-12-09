@@ -1,4 +1,4 @@
-import type { Rule } from '@req-freedom/shared';
+import type { DnrRule, PagePatchRule, Rule } from '@req-freedom/shared';
 import {
   BodyMatchType,
   DEFAULT_MOCK_BODY_TYPE,
@@ -6,6 +6,9 @@ import {
   DEFAULT_MOCK_RESPONSE_MODE,
   DEFAULT_MOCK_STATUS,
   DEFAULT_REDIRECT_URL,
+  DNR_RULE_ID_OFFSET,
+  DnrRequestMethod,
+  DnrRuleActionType,
   HttpMethod,
   MatchType,
   RuleActionType,
@@ -16,6 +19,7 @@ import {
   extractFirstGraphQlOperationName,
   parseHttpMethod,
   parseHttpUrl,
+  type CreateRuleFromCurlOptions,
   type CurlRuleTarget,
   type ImportedHttpRequest,
 } from './shared';
@@ -231,47 +235,87 @@ export function parseCurlRequest(input: string): ImportedHttpRequest {
 
 /**
  * 根据 cURL 请求生成可交给单条编辑器继续完善的规则草稿。
+ *
+ * - `MockResponse`：产出 `PagePatchRule`（GraphQL 请求自动附带 `bodyMatch`）；
+ * - `DnrRuleActionType.Redirect`：产出原生 `DnrRule`（预填 ``urlFilter: `|${url}|` `` 与小写 `requestMethods`，
+ *   不挂载页面补丁专属的 `bodyMatch`）。
  * @param request 已解析请求
  * @param target 目标动作
- * @param redirectUrl 可选重定向地址
+ * @param options 可选的 DNR 数字 ID 与重定向目标地址
  * @returns 新规则草稿
  */
 export function createRuleFromCurl(
   request: ImportedHttpRequest,
+  target: RuleActionType.MockResponse,
+  options?: CreateRuleFromCurlOptions,
+): PagePatchRule;
+export function createRuleFromCurl(
+  request: ImportedHttpRequest,
+  target: DnrRuleActionType.Redirect,
+  options?: CreateRuleFromCurlOptions,
+): DnrRule;
+export function createRuleFromCurl(
+  request: ImportedHttpRequest,
   target: CurlRuleTarget,
-  redirectUrl = DEFAULT_REDIRECT_URL,
+  options?: CreateRuleFromCurlOptions,
+): Rule;
+export function createRuleFromCurl(
+  request: ImportedHttpRequest,
+  target: CurlRuleTarget,
+  options?: CreateRuleFromCurlOptions,
 ): Rule {
-  /** URL 路径，用于生成可读名称。 */
+  /** URL 对象，用于提取路径生成可读名称。 */
   const url = new URL(request.url);
   /** GraphQL 请求体中的 operationName。 */
   const operationName = extractFirstGraphQlOperationName(request.body);
-  /** 规则动作。 */
-  const actions: Rule['actions'] =
-    target === RuleActionType.Redirect
-      ? [{ type: RuleActionType.Redirect, redirectUrl }]
-      : [
-          {
-            type: RuleActionType.MockResponse,
-            mode: DEFAULT_MOCK_RESPONSE_MODE,
-            bodyType: DEFAULT_MOCK_BODY_TYPE,
-            statusCode: DEFAULT_MOCK_STATUS,
-            body: DEFAULT_MOCK_JSON_BODY,
-          },
-        ];
+  /** 规则默认展示名称。 */
+  const name = `${request.method} ${operationName ?? url.pathname}`;
+
+  if (target === DnrRuleActionType.Redirect) {
+    /** 目标重定向地址。 */
+    const redirectUrl = options?.redirectUrl ?? DEFAULT_REDIRECT_URL;
+    /** 分配给新 DNR 规则的数字 ID。 */
+    const dnrId = options?.nextDnrId ?? DNR_RULE_ID_OFFSET;
+    /** 对应的小写 DNR 请求方法。 */
+    const requestMethod = request.method.toLowerCase() as DnrRequestMethod;
+    return {
+      id: crypto.randomUUID(),
+      name,
+      enabled: true,
+      channel: RuleExecutionChannel.Dnr,
+      dnr: {
+        id: dnrId,
+        action: {
+          type: DnrRuleActionType.Redirect,
+          redirect: { url: redirectUrl },
+        },
+        condition: {
+          urlFilter: `|${request.url}|`,
+          requestMethods: [requestMethod],
+        },
+      },
+    };
+  }
+
   return {
     id: crypto.randomUUID(),
-    name: `${request.method} ${operationName ?? url.pathname}`,
+    name,
     enabled: true,
-    channel:
-      target === RuleActionType.Redirect
-        ? RuleExecutionChannel.Dnr
-        : RuleExecutionChannel.PagePatch,
+    channel: RuleExecutionChannel.PagePatch,
     methods: [request.method],
     matchType: MatchType.Equals,
     pattern: request.url,
     ...(operationName
       ? { bodyMatch: { type: BodyMatchType.GraphQlOperation, value: operationName } }
       : {}),
-    actions,
+    actions: [
+      {
+        type: RuleActionType.MockResponse,
+        mode: DEFAULT_MOCK_RESPONSE_MODE,
+        bodyType: DEFAULT_MOCK_BODY_TYPE,
+        statusCode: DEFAULT_MOCK_STATUS,
+        body: DEFAULT_MOCK_JSON_BODY,
+      },
+    ],
   };
 }

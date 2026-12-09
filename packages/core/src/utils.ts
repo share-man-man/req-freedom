@@ -1,11 +1,5 @@
-import type { Rule, RuleAction } from '@req-freedom/shared';
-import {
-  DNR_ACTION_TYPES,
-  EXCLUSIVE_DNR_ACTION_TYPES,
-  HttpMethod,
-  RuleActionType,
-  RuleExecutionChannel,
-} from '@req-freedom/shared';
+import type { PagePatchAction } from '@req-freedom/shared';
+import { HttpMethod, RuleActionType } from '@req-freedom/shared';
 
 /** 正则元字符匹配模式（`*` 除外，由通配模式按需替换）。 */
 const REGEXP_SPECIAL_CHARS_WITHOUT_STAR = /[.+?^${}()|[\]\\]/g;
@@ -85,47 +79,20 @@ export function hasBodylessMethod(methods: readonly HttpMethod[]): boolean {
 }
 
 /**
- * 判断动作列表中是否存在开启了「改写请求体」的请求改写动作。
- * @param actions 规则动作列表
+ * 判断页面补丁动作列表中是否存在开启了「改写请求体」的请求改写动作。
+ * @param actions 页面补丁动作列表
  * @returns 存在请求体改写时返回 true
  */
-export function hasModifyRequestBody(actions: readonly RuleAction[]): boolean {
+export function hasModifyRequestBody(actions: readonly PagePatchAction[]): boolean {
   return actions.some(
     (action) => action.type === RuleActionType.ModifyRequest && action.body !== undefined,
   );
 }
 
 /**
- * 判断动作类型是否归属 DNR 网络层通道。
- * @param type 动作类型
- * @returns 属于 DNR 动作时返回 true
- */
-export function isDnrAction(type: RuleActionType): boolean {
-  return (DNR_ACTION_TYPES as readonly RuleActionType[]).includes(type);
-}
-
-/**
- * 判断动作类型是否为互斥的 DNR 路由动作（拦截 / 重定向 / 参数注入）。
- * @param type 动作类型
- * @returns 属于互斥 DNR 动作时返回 true
- */
-export function isExclusiveDnrAction(type: RuleActionType): boolean {
-  return (EXCLUSIVE_DNR_ACTION_TYPES as readonly RuleActionType[]).includes(type);
-}
-
-/**
- * 按动作类型解析其所属执行通道。
- * @param type 动作类型
- * @returns 对应的执行通道枚举值
- */
-export function getActionChannel(type: RuleActionType): RuleExecutionChannel {
-  return isDnrAction(type) ? RuleExecutionChannel.Dnr : RuleExecutionChannel.PagePatch;
-}
-
-/**
  * 提取 DNR `regexSubstitution` 模板中未转义的最大捕获组引用编号（`\1` ~ `\9`）。
  *
- * 遇到 `\\` 时视为字面量反斜杠，避免把 `\\1` 误判为捕获组引用。
+ * 遇到 `\\` 时视为字面量反斜杠，避免把 `\\1` 误判为捕获组引用；`\0` 表示整段匹配不计入捕获组上限。
  * @param template 重定向目标模板
  * @returns 最大捕获组编号；未引用任何捕获组时返回 0
  */
@@ -194,17 +161,4 @@ export function countRegexCaptureGroups(pattern: string): number {
     }
   }
   return count;
-}
-
-/**
- * 判断规则中的重定向动作是否引用了正则捕获组（如 `\1`）。
- * @param rule 规则或包含动作列表的草稿
- * @returns 需要浏览器正则引擎支持捕获组时返回 true
- */
-export function ruleRequiresRegexCapturing(rule: Pick<Rule, 'actions'>): boolean {
-  return rule.actions.some(
-    (action) =>
-      action.type === RuleActionType.Redirect &&
-      getMaxRegexCaptureRef(action.redirectUrl) > 0,
-  );
 }

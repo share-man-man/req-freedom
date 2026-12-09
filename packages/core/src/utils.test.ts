@@ -1,23 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DnrRuleActionType,
   HttpMethod,
   RequestBodyMode,
   RequestBodySourceMode,
   RuleActionType,
-  RuleExecutionChannel,
 } from '@req-freedom/shared';
+import { dnrRuleRequiresRegexCapturing } from './dnr';
 import {
   countRegexCaptureGroups,
   escapeRegExp,
-  getActionChannel,
   getMaxRegexCaptureRef,
   hasBodylessMethod,
   hasModifyRequestBody,
   isAbsoluteHttpUrl,
-  isDnrAction,
-  isExclusiveDnrAction,
   methodSupportsRequestBody,
-  ruleRequiresRegexCapturing,
   tryParseJson,
 } from './utils';
 
@@ -52,17 +49,7 @@ describe('core utils', () => {
     expect(hasBodylessMethod([HttpMethod.Post, HttpMethod.Put])).toBe(false);
   });
 
-  it('动作能力与通道判定符合双通道架构约束', () => {
-    expect(isDnrAction(RuleActionType.Block)).toBe(true);
-    expect(isDnrAction(RuleActionType.ModifyHeaders)).toBe(true);
-    expect(isDnrAction(RuleActionType.MockResponse)).toBe(false);
-
-    expect(isExclusiveDnrAction(RuleActionType.Redirect)).toBe(true);
-    expect(isExclusiveDnrAction(RuleActionType.ModifyHeaders)).toBe(false);
-
-    expect(getActionChannel(RuleActionType.InjectParams)).toBe(RuleExecutionChannel.Dnr);
-    expect(getActionChannel(RuleActionType.Delay)).toBe(RuleExecutionChannel.PagePatch);
-
+  it('hasModifyRequestBody 准确识别页面补丁请求体改写动作', () => {
     expect(
       hasModifyRequestBody([
         {
@@ -78,23 +65,40 @@ describe('core utils', () => {
     expect(hasModifyRequestBody([{ type: RuleActionType.ModifyRequest }])).toBe(false);
   });
 
-  it('ruleRequiresRegexCapturing 与捕获组计数忽略转义反斜杠与非捕获分组', () => {
+  it('dnrRuleRequiresRegexCapturing 与捕获组计数对齐 Chromium 行为', () => {
+    // 只要指定了 regexSubstitution 即需要 requireCapturing: true（含 \0 或无反向引用）
     expect(
-      ruleRequiresRegexCapturing({
-        actions: [{ type: RuleActionType.Redirect, redirectUrl: 'https://target.test/\\1' }],
+      dnrRuleRequiresRegexCapturing({
+        id: 1,
+        action: {
+          type: DnrRuleActionType.Redirect,
+          redirect: { regexSubstitution: 'https://target.test/\\0' },
+        },
+        condition: { regexFilter: '^https://a\\.test/.*$' },
       }),
     ).toBe(true);
     expect(
-      ruleRequiresRegexCapturing({
-        actions: [{ type: RuleActionType.Redirect, redirectUrl: 'https://target.test/\\\\1' }],
+      dnrRuleRequiresRegexCapturing({
+        id: 2,
+        action: {
+          type: DnrRuleActionType.Redirect,
+          redirect: { regexSubstitution: 'https://target.test/static' },
+        },
+        condition: { regexFilter: '^https://a\\.test/.*$' },
       }),
-    ).toBe(false);
+    ).toBe(true);
     expect(
-      ruleRequiresRegexCapturing({
-        actions: [{ type: RuleActionType.Redirect, redirectUrl: 'https://target.test/static' }],
+      dnrRuleRequiresRegexCapturing({
+        id: 3,
+        action: {
+          type: DnrRuleActionType.Redirect,
+          redirect: { url: 'https://target.test/static' },
+        },
+        condition: { regexFilter: '^https://a\\.test/.*$' },
       }),
     ).toBe(false);
-    expect(getMaxRegexCaptureRef('https://a.test/\\\\9/\\2/\\1')).toBe(2);
+
+    expect(getMaxRegexCaptureRef('https://a.test/\\\\9/\\2/\\1/\\0')).toBe(2);
     expect(countRegexCaptureGroups('^https://(?:a|b)/[(](?<id>\\d+)/\\((.*)\\)/(?<=x)(?!y)$')).toBe(2);
     expect(countRegexCaptureGroups('^https://(?P<host>[^/]+)/(.*)$')).toBe(2);
   });

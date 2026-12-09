@@ -104,6 +104,32 @@ function isDynamicVariableName(name: string): name is DynamicVariableName {
 }
 
 /**
+ * 检测文本中是否包含任意内置动态变量占位符（如 `{{uuid}}`、`{{randomInt(1,100)}}`）。
+ *
+ * 用于旧版 DNR 规则迁移与导入时发出非阻塞提醒，不会误报非内置模板语法（如 `{{"a":1}}`）。
+ * @param text 待扫描文本
+ * @returns 包含至少一个内置动态变量占位符时返回 true
+ */
+export function hasDynamicVariablePlaceholder(text: string): boolean {
+  if (!text || !text.includes('{{')) {
+    return false;
+  }
+  /** 独立正则副本，避免修改共享全局正则的 lastIndex。 */
+  const scanner = new RegExp(DYNAMIC_VARIABLE_PATTERN.source, 'g');
+  /** 当前匹配项。 */
+  let match = scanner.exec(text);
+  while (match !== null) {
+    /** 捕获到的变量名。 */
+    const name = match[1];
+    if (name !== undefined && isDynamicVariableName(name)) {
+      return true;
+    }
+    match = scanner.exec(text);
+  }
+  return false;
+}
+
+/**
  * 把文本中的动态变量占位符替换为实际值。
  *
  * 每次调用都会重新求值——页面补丁通道逐请求调用即得到「真·动态」的值；

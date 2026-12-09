@@ -12,4 +12,6 @@ export {
   createConfigurationExport,
   getConfigurationExportFileName,
   parseConfigurationExport,
+  parseConfigurationExportWithReport,
+  type ConfigurationExportParseResult,
 } from './config-export';

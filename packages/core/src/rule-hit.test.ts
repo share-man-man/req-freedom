@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { RuleActionType, RuleHitOutcome, RuleHitSkipReason } from '@req-freedom/shared';
-import type { RuleHit } from '@req-freedom/shared';
+import {
+  DnrRuleActionType,
+  LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE,
+  RuleActionType,
+  RuleHitOutcome,
+  RuleHitSkipReason,
+} from '@req-freedom/shared';
+import type { RuleHit, RuleHitAction } from '@req-freedom/shared';
 import {
   appendHits,
   collectHitRuleIds,
@@ -17,7 +23,7 @@ import {
  * @param action 动作类型
  * @returns 字段完整的命中记录
  */
-function hit(ruleId: string, action: RuleActionType = RuleActionType.Block): RuleHit {
+function hit(ruleId: string, action: RuleHitAction = DnrRuleActionType.Block): RuleHit {
   return {
     ruleId,
     action,
@@ -109,8 +115,8 @@ describe('rule-hit', () => {
   it('同一规则的多个动作在摘要中只出现一次', () => {
     /** 同一规则的重定向与 Header 改写两个动作。 */
     const log = appendHits(createTabHitLog(), [
-      hit('a', RuleActionType.Redirect),
-      hit('a', RuleActionType.ModifyHeaders),
+      hit('a', DnrRuleActionType.Redirect),
+      hit('a', DnrRuleActionType.ModifyHeaders),
     ]);
 
     expect(summarizeHits(log).ruleIds).toEqual(['a']);
@@ -132,7 +138,7 @@ describe('rule-hit', () => {
       { ...valid, ruleId: '' },
       { ...valid, ruleId: 'b', action: 'not-a-real-action' },
       { ...valid, ruleId: 'd', url: 'x'.repeat(4096) },
-      { ruleId: 'e', action: RuleActionType.Block, url: 'https://x/', method: 'GET' },
+      { ruleId: 'e', action: DnrRuleActionType.Block, url: 'https://x/', method: 'GET' },
       { ...valid, ruleId: 'f', outcome: 'not-a-real-outcome' },
       { ...valid, ruleId: 'g', outcome: RuleHitOutcome.Skipped },
       { ...valid, ruleId: 'h', outcome: RuleHitOutcome.Skipped, reason: 'not-a-real-reason' },
@@ -145,7 +151,7 @@ describe('rule-hit', () => {
     /** 谎报了一个远期时间的上报。 */
     const forged = {
       ruleId: 'a',
-      action: RuleActionType.Block,
+      action: DnrRuleActionType.Block,
       url: 'https://x/',
       method: 'GET',
       at: Number.MAX_SAFE_INTEGER,
@@ -159,7 +165,7 @@ describe('rule-hit', () => {
     /** 页面侧不必自报时间，缺字段不算非法。 */
     const reported = {
       ruleId: 'a',
-      action: RuleActionType.Block,
+      action: DnrRuleActionType.Block,
       url: 'https://x/',
       method: 'GET',
       outcome: RuleHitOutcome.Applied,
@@ -187,7 +193,7 @@ describe('rule-hit', () => {
     /** 远超单条消息上限的上报。 */
     const flood = Array.from({ length: 500 }, () => ({
       ruleId: 'a',
-      action: RuleActionType.Block,
+      action: DnrRuleActionType.Block,
       url: 'https://x/',
       method: 'GET',
       at: 1,
@@ -195,6 +201,58 @@ describe('rule-hit', () => {
     }));
 
     expect(parseHits(flood, 1)).toHaveLength(100);
+  });
+
+  it('兼容归一历史动作标识并接受全部新增原生 DNR 动作', () => {
+    /** 混合历史动作标识与新原生 DNR 动作的上报批次。 */
+    const parsed = parseHits(
+      [
+        {
+          ruleId: 'r1',
+          action: 'modify-headers',
+          url: 'https://x/',
+          method: 'GET',
+          outcome: RuleHitOutcome.Applied,
+        },
+        {
+          ruleId: 'r2',
+          action: 'inject-params',
+          url: 'https://x/',
+          method: 'GET',
+          outcome: RuleHitOutcome.Applied,
+        },
+        {
+          ruleId: 'r3',
+          action: LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE,
+          url: 'https://x/',
+          method: 'POST',
+          outcome: RuleHitOutcome.Applied,
+        },
+        {
+          ruleId: 'r4',
+          action: DnrRuleActionType.AllowAllRequests,
+          url: 'https://x/',
+          method: 'GET',
+          outcome: RuleHitOutcome.Applied,
+        },
+        {
+          ruleId: 'r5',
+          action: DnrRuleActionType.UpgradeScheme,
+          url: 'http://x/',
+          method: 'GET',
+          outcome: RuleHitOutcome.Applied,
+        },
+      ],
+      99,
+    );
+
+    expect(parsed.map((item) => [item.ruleId, item.action])).toEqual([
+      ['r1', DnrRuleActionType.ModifyHeaders],
+      ['r2', DnrRuleActionType.Redirect],
+      ['r3', RuleActionType.ModifyRequest],
+      ['r4', DnrRuleActionType.AllowAllRequests],
+      ['r5', DnrRuleActionType.UpgradeScheme],
+    ]);
   });
 
   it('恢复镜像时不覆盖内存中已存在的标签页', () => {

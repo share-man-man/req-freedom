@@ -2,10 +2,10 @@ import type {
   DelayAction,
   MockResponseAction,
   ModifyRequestAction,
+  PagePatchAction,
+  PagePatchRule,
   RequestBodyModification,
   RequestHeaderModification,
-  Rule,
-  RuleAction,
   RuleHit,
 } from '@req-freedom/shared';
 import {
@@ -82,7 +82,7 @@ export function isPassthroughMock(action: MockResponseAction): boolean {
  * @returns 执行计划及其对应的命中记录
  */
 export function resolvePagePlan(
-  rules: Rule[],
+  rules: readonly PagePatchRule[],
   url: string,
   method: string,
   at: number,
@@ -117,7 +117,7 @@ export function resolvePagePlan(
    * @param action 本次会执行的动作
    * @returns 该动作的命中记录；找不到所属规则时为 undefined
    */
-  const toHit = (action: RuleAction): RuleHit | undefined => {
+  const toHit = (action: PagePatchAction): RuleHit | undefined => {
     /** 该动作所属的业务规则。 */
     const owner = rules.find((rule) => rule.actions.includes(action));
     return owner ? createAppliedHit(owner.id, action.type, { url, method, at }) : undefined;
@@ -170,7 +170,7 @@ export function resolvePagePlan(
  * @returns 全部标记为 SyncXhr 跳过的命中记录
  */
 export function resolveSyncXhrSkippedHits(
-  rules: Rule[],
+  rules: readonly PagePatchRule[],
   url: string,
   method: string,
   at: number,

@@ -8,6 +8,7 @@ import {
   RequestBodySourceMode,
   RuleActionType,
   RuleExecutionChannel,
+  isPagePatchRule,
   type RuleGroup,
 } from '@req-freedom/shared';
 import { migrateRuleGroups } from './migration';
@@ -125,7 +126,9 @@ describe('migrateRuleGroups', () => {
     /** 首次迁移结果。 */
     const first = migrateRuleGroups(legacyGroups);
     expect(first.migrated).toBe(true);
-    expect(first.groups[0]?.rules[0]?.actions).toEqual([
+    /** 迁移后的首条规则。 */
+    const migratedRule = first.groups[0]?.rules[0];
+    expect(migratedRule && isPagePatchRule(migratedRule) ? migratedRule.actions : undefined).toEqual([
       {
         type: RuleActionType.ModifyRequest,
         body: {

@@ -1,4 +1,4 @@
-import type { Rule } from '@req-freedom/shared';
+import type { PagePatchAction, PagePatchRule } from '@req-freedom/shared';
 import {
   BodyMatchType,
   DEFAULT_MOCK_RESPONSE_MODE,
@@ -126,7 +126,7 @@ function filterMockResponseHeaders(headers: Record<string, string>): Record<stri
  * @param content HAR 文件文本
  * @returns 可批量预览的候选规则
  */
-export function parseHarRules(content: string): RuleImportCandidate[] {
+export function parseHarRules(content: string): RuleImportCandidate<PagePatchRule>[] {
   /** HAR 顶层 JSON 解析结果。 */
   const parsedResult = tryParseJson(content);
   if (!parsedResult.ok) {
@@ -142,7 +142,7 @@ export function parseHarRules(content: string): RuleImportCandidate[] {
   /** 已出现的请求指纹。 */
   const fingerprints = new Set<string>();
   /** 生成的规则候选。 */
-  const candidates: RuleImportCandidate[] = [];
+  const candidates: RuleImportCandidate<PagePatchRule>[] = [];
 
   // 关键步骤：逐条过滤并转换合法的文本响应为静态 Mock 候选规则
   entries.forEach((entryValue, sourceIndex) => {
@@ -231,7 +231,7 @@ export function parseHarRules(content: string): RuleImportCandidate[] {
     /** 用于生成规则名的路径。 */
     const pathLabel = operationName ?? requestUrl.pathname;
     /** Mock 动作。 */
-    const action: Rule['actions'][number] = {
+    const action: PagePatchAction = {
       type: RuleActionType.MockResponse,
       mode: DEFAULT_MOCK_RESPONSE_MODE,
       statusCode,
@@ -243,7 +243,7 @@ export function parseHarRules(content: string): RuleImportCandidate[] {
       ...(Object.keys(responseHeaders).length > 0 ? { responseHeaders } : {}),
     };
     /** 候选规则。 */
-    const rule: Rule = {
+    const rule: PagePatchRule = {
       id: crypto.randomUUID(),
       name: `${method} ${pathLabel}`,
       enabled: true,

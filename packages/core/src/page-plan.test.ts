@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Rule } from '@req-freedom/shared';
+import type { PagePatchAction, PagePatchRule } from '@req-freedom/shared';
 import {
   BodyMatchType,
   HeaderOperation,
@@ -21,7 +21,7 @@ import { resolvePagePlan, resolveSyncXhrSkippedHits, toSkippedHit } from './page
  * @param actions 规则动作
  * @returns 字段完整的业务规则
  */
-function rule(id: string, actions: Rule['actions']): Rule {
+function rule(id: string, actions: PagePatchAction[]): PagePatchRule {
   return {
     id,
     name: id,
@@ -31,13 +31,13 @@ function rule(id: string, actions: Rule['actions']): Rule {
     pattern: '/api',
     methods: [] as HttpMethod[],
     actions,
-  } as Rule;
+  };
 }
 
 /** 短路 Mock（不发真实请求）。 */
 const SHORT_CIRCUIT_MOCK = rule('mock', [
   { type: RuleActionType.MockResponse, mode: MockResponseMode.Static, statusCode: 200, statusText: 'OK', body: '{}' },
-] as Rule['actions']);
+] as PagePatchAction[]);
 
 /** 基于真实响应的 Mock（仍会发真实请求）。 */
 const PASSTHROUGH_MOCK = rule('passthrough', [
@@ -50,7 +50,7 @@ const PASSTHROUGH_MOCK = rule('passthrough', [
     body: '',
     functionCode: 'function mock(req, res) { return res.json; }',
   },
-] as Rule['actions']);
+] as PagePatchAction[]);
 
 /** 仅改请求体的请求改写规则。 */
 const MODIFY_BODY = rule('modify-body', [
@@ -62,7 +62,7 @@ const MODIFY_BODY = rule('modify-body', [
       content: '{"a":1}',
     },
   },
-] as Rule['actions']);
+] as PagePatchAction[]);
 
 /** 仅改请求头的请求改写规则。 */
 const MODIFY_HEADERS = rule('modify-headers', [
@@ -70,7 +70,7 @@ const MODIFY_HEADERS = rule('modify-headers', [
     type: RuleActionType.ModifyRequest,
     headers: [{ operation: HeaderOperation.Set, header: 'X-Env', value: 'canary' }],
   },
-] as Rule['actions']);
+] as PagePatchAction[]);
 
 /** 同时改请求头和请求体的请求改写规则。 */
 const MODIFY_HEADERS_AND_BODY = rule('modify-both', [
@@ -83,12 +83,12 @@ const MODIFY_HEADERS_AND_BODY = rule('modify-both', [
       content: '{"b":2}',
     },
   },
-] as Rule['actions']);
+] as PagePatchAction[]);
 
 /** 网络限速规则。 */
 const DELAY = rule('delay', [
   { type: RuleActionType.Delay, preset: 'fast-3g' },
-] as unknown as Rule['actions']);
+] as unknown as PagePatchAction[]);
 
 describe('resolvePagePlan', () => {
   it('基于真实响应的 Mock 下请求改写仍会执行并记一条命中', () => {
@@ -221,7 +221,7 @@ describe('resolveSyncXhrSkippedHits', () => {
 
   it('带请求体条件的规则不上报——同步路径读不到请求体，无从确认是否真的匹配', () => {
     /** 只在请求体命中时才生效的 Mock 规则。 */
-    const bodyMatched: Rule = {
+    const bodyMatched: PagePatchRule = {
       ...SHORT_CIRCUIT_MOCK,
       id: 'body-matched',
       bodyMatch: { type: BodyMatchType.Contains, value: 'x' },

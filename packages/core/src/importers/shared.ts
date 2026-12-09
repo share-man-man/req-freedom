@@ -1,5 +1,6 @@
-import type { Rule } from '@req-freedom/shared';
+import type { PagePatchRule, Rule } from '@req-freedom/shared';
 import {
+  DnrRuleActionType,
   HttpMethod,
   RuleActionType,
   RuleImportErrorCode,
@@ -19,14 +20,14 @@ export interface ImportedHttpRequest {
   body?: string;
 }
 
-/** 可由 UI 进一步编辑或批量提交的规则候选。 */
-export interface RuleImportCandidate {
+/** 可由 UI 进一步编辑或批量提交的规则候选（默认泛型为 `PagePatchRule`）。 */
+export interface RuleImportCandidate<TRule extends Rule = PagePatchRule> {
   /** 来源中的稳定索引。 */
   sourceIndex: number;
   /** 建议规则名。 */
   suggestedName: string;
   /** 已补齐运行时 ID 的规则草稿。 */
-  rule: Rule;
+  rule: TRule;
   /** 不阻止导入的警告代码。 */
   warnings: RuleImportWarningCode[];
   /** 用于识别重复 URL + 方法的指纹。 */
@@ -35,8 +36,16 @@ export interface RuleImportCandidate {
   bodyBytes: number;
 }
 
-/** cURL 转换的目标动作。 */
-export type CurlRuleTarget = RuleActionType.MockResponse | RuleActionType.Redirect;
+/** cURL 转换的目标动作（页面补丁 Mock 或网络层 DNR 重定向）。 */
+export type CurlRuleTarget = RuleActionType.MockResponse | DnrRuleActionType.Redirect;
+
+/** `createRuleFromCurl` 生成 DNR 规则时的可选参数。 */
+export interface CreateRuleFromCurlOptions {
+  /** 重定向目标 URL，默认 `DEFAULT_REDIRECT_URL`。 */
+  redirectUrl?: string;
+  /** 分配给新 DNR 规则的数字 ID，默认 `DNR_RULE_ID_OFFSET`（`1000`）。 */
+  nextDnrId?: number;
+}
 
 /**
  * 把字符串转换成受支持的 HTTP 方法枚举。
@@ -55,9 +64,9 @@ export function parseHttpMethod(value: string): HttpMethod {
 }
 
 /**
- * 解析绝对 HTTP(S) URL 并清空 fragment，非 HTTP(S) 或非法地址返回 undefined。
+ * 解析绝对 HTTP(S) URL 并清空 fragment，非 HTTP(S) 或非法地址返回 `undefined`。
  * @param rawUrl 原始 URL 字符串
- * @returns 规范化后的 URL 对象；不合法时返回 undefined
+ * @returns 规范化后的 URL 对象；不合法时返回 `undefined`
  */
 export function parseHttpUrl(rawUrl: string): URL | undefined {
   /** 解析后的 URL 实例。 */
@@ -77,7 +86,7 @@ export function parseHttpUrl(rawUrl: string): URL | undefined {
 /**
  * 从请求体中提取首个非空的 GraphQL `operationName`。
  * @param body 请求体文本
- * @returns 首个非空操作名；非 GraphQL JSON 请求体返回 undefined
+ * @returns 首个非空操作名；非 GraphQL JSON 请求体返回 `undefined`
  */
 export function extractFirstGraphQlOperationName(body: string | undefined): string | undefined {
   if (!body) {

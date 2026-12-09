@@ -1,5 +1,6 @@
-import type { RuleHit, RuleHitLog, RuleHitSummary } from '@req-freedom/shared';
+import type { RuleHit, RuleHitAction, RuleHitLog, RuleHitSummary } from '@req-freedom/shared';
 import {
+  DnrRuleActionType,
   isPlainRecord,
   LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE,
   MAX_HITS_PER_MESSAGE,
@@ -12,9 +13,20 @@ import {
   RuleHitSkipReason,
   STORAGE_KEY_RULE_HITS,
 } from '@req-freedom/shared';
+import { LegacyDnrActionType } from './legacy-dnr';
 
-/** 合法的业务动作类型集合，用于校验未受信任的上报。 */
-const VALID_ACTION_TYPES = new Set<string>(Object.values(RuleActionType));
+/** 合法的业务动作类型集合（6 种 DNR 原生动作 + 4 种页面补丁动作），用于校验未受信任的上报。 */
+const VALID_ACTION_TYPES = new Set<string>([
+  ...Object.values(DnrRuleActionType),
+  ...Object.values(RuleActionType),
+]);
+
+/** 版本升级期间可能残留在 session 镜像或旧消息中的历史动作类型映射表。 */
+const LEGACY_HIT_ACTION_MAP: Readonly<Record<string, RuleHitAction>> = {
+  [LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE]: RuleActionType.ModifyRequest,
+  [LegacyDnrActionType.ModifyHeaders]: DnrRuleActionType.ModifyHeaders,
+  [LegacyDnrActionType.InjectParams]: DnrRuleActionType.Redirect,
+};
 
 /** 合法的执行结果集合，用于校验未受信任的上报。 */
 const VALID_OUTCOMES = new Set<string>(Object.values(RuleHitOutcome));
@@ -87,7 +99,7 @@ export function appendHits(
  */
 export function createAppliedHit(
   ruleId: string,
-  action: RuleActionType,
+  action: RuleHitAction,
   request: { url: string; method: string; at: number },
 ): RuleHit {
   return { ruleId, action, ...request, outcome: RuleHitOutcome.Applied };
@@ -186,7 +198,9 @@ export function parseHits(value: unknown, at: number): RuleHit[] {
     const { ruleId, action, url, method, outcome, reason } = item;
     /** 兼容版本切换期间残留的旧动作标识，统一归一为最新枚举值。 */
     const normalizedAction =
-      action === LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE ? RuleActionType.ModifyRequest : action;
+      typeof action === 'string' && action in LEGACY_HIT_ACTION_MAP
+        ? LEGACY_HIT_ACTION_MAP[action]
+        : action;
     if (
       typeof ruleId !== 'string' ||
       ruleId.length === 0 ||
@@ -203,7 +217,7 @@ export function parseHits(value: unknown, at: number): RuleHit[] {
       return [];
     }
     /** 命中记录的公共字段。 */
-    const base = { ruleId, action: normalizedAction as RuleActionType, url, method, at };
+    const base = { ruleId, action: normalizedAction as RuleHitAction, url, method, at };
     if (outcome === RuleHitOutcome.Applied) {
       return [{ ...base, outcome: RuleHitOutcome.Applied }];
     }

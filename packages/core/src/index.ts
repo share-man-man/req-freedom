@@ -1,9 +1,10 @@
 export { matchUrl } from './matcher';
 export * from './engine';
+export * from './dnr';
 export { migrateRuleGroups } from './migration';
 export * from './network';
 export * from './transformer';
-export * from './variables';
+export { resolveDynamicVariables, resolveDynamicVariablesInRecord } from './variables';
 export * from './importers';
 export * from './validation';
 export * from './page-plan';
@@ -24,12 +25,8 @@ export {
   type ConfigurationSnapshot,
 } from './configuration-history';
 export {
-  escapeRegExp,
-  getActionChannel,
   hasBodylessMethod,
   hasModifyRequestBody,
-  isExclusiveDnrAction,
   methodSupportsRequestBody,
-  ruleRequiresRegexCapturing,
   tryParseJson,
 } from './utils';

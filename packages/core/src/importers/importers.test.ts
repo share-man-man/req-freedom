@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   BodyMatchType,
+  DnrRequestMethod,
+  DnrRuleActionType,
   HttpMethod,
   MatchType,
   MockBodyType,
@@ -43,16 +45,24 @@ describe('parseCurlRequest & createRuleFromCurl', () => {
       value: 'GetUsers',
     });
 
-    /** 根据同一请求生成的重定向规则草稿。 */
-    const redirectRule = createRuleFromCurl(
-      parsed,
-      RuleActionType.Redirect,
-      'https://staging.example.com/graphql',
-    );
+    /** 根据同一 GraphQL 请求生成的 DNR 重定向规则草稿：预填 urlFilter 与小写方法且绝不挂 bodyMatch。 */
+    const redirectRule = createRuleFromCurl(parsed, DnrRuleActionType.Redirect, {
+      redirectUrl: 'https://staging.example.com/graphql',
+      nextDnrId: 1024,
+    });
     expect(redirectRule.channel).toBe(RuleExecutionChannel.Dnr);
-    expect(redirectRule.actions).toEqual([
-      { type: RuleActionType.Redirect, redirectUrl: 'https://staging.example.com/graphql' },
-    ]);
+    expect('bodyMatch' in redirectRule).toBe(false);
+    expect(redirectRule.dnr).toEqual({
+      id: 1024,
+      action: {
+        type: DnrRuleActionType.Redirect,
+        redirect: { url: 'https://staging.example.com/graphql' },
+      },
+      condition: {
+        urlFilter: '|https://api.example.com/graphql|',
+        requestMethods: [DnrRequestMethod.Put],
+      },
+    });
   });
 
   it('支持 -G 把 --data 参数拼接到 URL 查询串并默认按 GET 解析', () => {
