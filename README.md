@@ -1,137 +1,89 @@
-# ReqFreedom
+<p align="center">
+  <img src="./apps/docs/docs/public/logo.svg" width="76" alt="ReqFreedom logo" />
+</p>
 
-> 浏览器请求调试插件 —— 网络层（Chrome DNR 原生 1:1）与页面补丁双通道协同：拦截、重定向 / URL 变换、放行、协议升级、Header 改写、返回值 Mock、网络限速、请求改写、脚本注入，一站式全链路能力。
+<h1 align="center">ReqFreedom</h1>
 
-📖 [在线文档](https://share-man-man.github.io/req-freedom/) · 🚀 [快速开始](https://share-man-man.github.io/req-freedom/guide/getting-started) · 🏗️ [架构设计](https://share-man-man.github.io/req-freedom/guide/architecture)
+<p align="center">
+  Debug, redirect, and mock web requests right inside your browser — no external proxy needed.
+</p>
 
-规则严格按**执行通道**分离配置（`schemaVersion: 6`，向下兼容导入 v2–v5）：**网络层（DNR）**通过 `dnr` 1:1 映射 `chrome.declarativeNetRequest.Rule`（1 条规则 = 1 个原生动作，覆盖全部 6 种动作与 20 个条件字段）；**页面补丁**通过 `pagePatch` 按 `target`（`request` / `document`）严格判别并去除跨变体冗余字段。规则按分组管理，支持导入导出、模板库、cURL / HAR 导入与命中日志排查。
+<p align="center">
+  <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>
+</p>
 
-## 功能
+<p align="center">
+  <a href="https://share-man-man.github.io/req-freedom/"><strong>Documentation</strong></a> ·
+  <a href="https://share-man-man.github.io/req-freedom/guide/getting-started">Quick Start</a> ·
+  <a href="https://share-man-man.github.io/req-freedom/privacy">Privacy</a>
+</p>
 
-| 能力                                                                                       | 通道     | 说明                                                                        |
-| ------------------------------------------------------------------------------------------ | -------- | --------------------------------------------------------------------------- |
-| [请求拦截 / 放行](https://share-man-man.github.io/req-freedom/guide/features/block)        | DNR      | 原生 `block`、`allow` 与 `allowAllRequests`（文档子树放行），配合 `priority` 与 20 个原生条件精确控制 |
-| [重定向 / 协议升级](https://share-man-man.github.io/req-freedom/guide/features/redirect)   | DNR      | 原生 `redirect`（`url` / `regexSubstitution` / `transform` / `extensionPath`）与 `upgradeScheme` 强制 HTTPS |
-| [查询参数变换](https://share-man-man.github.io/req-freedom/guide/features/inject-params)   | DNR      | 通过 `redirect.transform.queryTransform` 追加、覆盖或删除查询参数            |
-| [Header 改写](https://share-man-man.github.io/req-freedom/guide/features/modify-headers)   | DNR      | 原生 `modifyHeaders` 对请求头 / 响应头设置、追加、移除，处理鉴权与 CORS 调试 |
-| [返回 Mock](https://share-man-man.github.io/req-freedom/guide/features/mock) | 页面补丁 | 自定义状态码、响应头与响应体（静态 / JS 动态 / 基于真实响应 / SSE 事件流） |
-| [请求改写](https://share-man-man.github.io/req-freedom/guide/features/modify-request-body) | 页面补丁 | 请求发出前改写请求头（覆盖 / 追加 / 移除）与请求体（静态替换 / JSON 深合并 / 动态生成） |
-| [网络限速](https://share-man-man.github.io/req-freedom/guide/features/delay) | 页面补丁 | 注入人为延迟与上下行带宽限制，验证 loading 态与超时处理 |
-| [脚本注入](https://share-man-man.github.io/req-freedom/guide/features/insert-script) | 页面补丁 | 按页面 URL 注入自定义 JS / CSS，可选 `document_start` / `document_end` 时机 |
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/ce1252bf-16c4-47a5-81b0-f1db08312e55" alt="ReqFreedom live walkthrough" width="100%" />
+</p>
 
-配套能力：
+## Features
 
-- [作用域过滤与标签页限定](https://share-man-man.github.io/req-freedom/guide/features/scope-filter)：页面补丁支持标签页 / 窗口 / 标签组 `scope`；DNR 支持原生 `tabIds` / `excludedTabIds`（含 `-1` 非标签页请求，自动注册为 session 规则）
-- [请求体匹配](https://share-man-man.github.io/req-freedom/guide/features/request-body-match)：按请求体子串、正则或 GraphQL `operationName` 收敛命中范围（页面补丁）
-- [动态变量](https://share-man-man.github.io/req-freedom/guide/features/dynamic-variables)：页面补丁取值字段支持逐请求实时求值的 `{{uuid}}`、`{{timestamp}}`、`{{randomInt(1,100)}}` 等占位符
-- [请求日志](https://share-man-man.github.io/req-freedom/guide/features/request-log)：逐条查看时间、方法、URL、命中规则与执行结果
-- [模板库](https://share-man-man.github.io/req-freedom/guide/features/template-library)：解除 CORS、禁用缓存、强制 HTTPS（`upgradeScheme`）、移动端 UA 等一键预设
-- [cURL / HAR 导入](https://share-man-man.github.io/req-freedom/guide/features/curl-har-import) 与[配置导入导出](https://share-man-man.github.io/req-freedom/guide/import-export)（cURL 可选目标通道）
-- 界面支持 10 种语言与明暗主题
+- **Block, Redirect & Edit URLs**: [Block unwanted requests](https://share-man-man.github.io/req-freedom/guide/features/block), [redirect live endpoints](https://share-man-man.github.io/req-freedom/guide/features/redirect) to your local server, [modify URL parameters](https://share-man-man.github.io/req-freedom/guide/features/inject-params), or force HTTPS automatically.
+- **Modify Request & Response Headers**: [Add, update, or remove headers](https://share-man-man.github.io/req-freedom/guide/features/modify-headers) in seconds for cross-origin debugging, authentication, cache control, or mobile device switching.
+- **Mock Responses & Slow Networks**: [Return custom status codes, headers, and data](https://share-man-man.github.io/req-freedom/guide/features/mock) — or tweak real server responses on the fly — and [simulate slow 3G or custom network speeds](https://share-man-man.github.io/req-freedom/guide/features/delay).
+- **Rewrite Requests & Inject Code**: [Edit outgoing request data](https://share-man-man.github.io/req-freedom/guide/features/modify-request-body) before it is sent, or [inject custom styles and scripts](https://share-man-man.github.io/req-freedom/guide/features/insert-script) into matching web pages.
+- **Instant Controls & Request Log**: Toggle groups and rules straight from the popup, see which rules fired on the current tab, [inspect every match in the request log](https://share-man-man.github.io/req-freedom/guide/features/request-log), and undo changes anytime.
+- **Ready Out of the Box & Private**: Includes [ready-made templates](https://share-man-man.github.io/req-freedom/guide/features/template-library), [easy import & export](https://share-man-man.github.io/req-freedom/guide/import-export), [tab scoping](https://share-man-man.github.io/req-freedom/guide/features/scope-filter), dark mode, and 10 UI languages. No accounts, no tracking — everything stays locally in your browser.
 
-## 让 AI 生成配置
+## Preview
 
-```text
-请先阅读 ReqFreedom 配置文件协议，并按协议生成可直接导入的完整 JSON 配置：
-https://github.com/share-man-man/req-freedom/raw/refs/heads/main/apps/docs/docs/guide/configuration-format.md
-```
+### Organized Rule Workspace
 
-## 安装
+Group rules by project, search and filter at a glance, and switch any rule on or off with instant undo support.
 
-从源码构建后以未打包扩展加载：
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/ae3fee27-e386-49d3-ab4b-c07732efbd26" alt="ReqFreedom rule workspace" width="100%" />
+</p>
 
-```bash
-mise exec -- pnpm install
-mise exec -- pnpm build
-```
+### Redirect & Header Rules
 
-在 `chrome://extensions` 开启开发者模式，「加载已解压的扩展程序」并选择 `apps/extension/.output/chrome-mv3/`。
+Configure URL matching, test whether an address matches right in the editor, and adjust request or response headers cleanly.
 
-## 开发
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/bd221ca4-de9c-4daa-95dd-9f2df656b32a" alt="ReqFreedom header rule editor" width="100%" />
+</p>
 
-环境要求：Node.js >= 22（版本由 `mise.toml` 锁定）、pnpm 9。
+### Response Mock & Request Rewrite
 
-```bash
-# 插件开发模式（自动打开带插件的 Chrome）
-mise exec -- pnpm dev
+Customize response status codes, headers, and payloads without waiting for backend changes, or simulate slow connections on specific endpoints.
 
-# 文档站开发模式
-mise exec -- pnpm dev:docs
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/9e0867b9-fdb4-41a2-9b67-bb79cd4e2d1b" alt="ReqFreedom response mock editor" width="100%" />
+</p>
 
-# 类型检查 / 构建 / 单测 / 依赖检查
-mise exec -- pnpm typecheck
-mise exec -- pnpm build
-mise exec -- pnpm test
-mise exec -- pnpm knip
-```
+### Live Request Log
 
-## 仓库结构
+See exactly which rule matched each request, check whether it was applied or skipped, and jump straight back to edit the rule.
 
-```text
-req-freedom/
-├── apps/
-│   ├── extension/                       # 浏览器插件（WXT + React 19，MV3）
-│   │   ├── entrypoints/
-│   │   │   ├── background/              # 同步规则到 declarativeNetRequest、汇总命中日志
-│   │   │   ├── bridge.content/          # ISOLATED world，读 storage 并仅推送页面补丁规则
-│   │   │   ├── interceptor.content/     # MAIN world，fetch / XHR 补丁与脚本注入
-│   │   │   ├── popup/                   # 快速启停与本页命中概览薄入口
-│   │   │   └── options/                 # 规则管理与请求日志薄入口
-│   │   ├── runtime/                     # 扩展运行时（dnr / interceptor / background）
-│   │   ├── lib/                         # 跨入口基础设施（storage、历史、i18n、主题、clients、hooks 等）
-│   │   ├── features/                    # 按业务域拆分的 UI 模块
-│   │   └── components/                  # 无业务 UI 原语（ui/）与共享业务组件（shared/）
-│   └── docs/                            # 文档站（Rspress）
-└── packages/
-    ├── shared/                          # 跨包协议、枚举、常量与共享类型
-    └── core/                            # 平台无关的规则引擎、执行计划、配置校验、导入与 SSE 编解码
-```
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/4b7c234f-aa83-441c-bfa9-8c4efa7d0510" alt="ReqFreedom request hit log" width="100%" />
+</p>
 
-技术栈：WXT（MV3）+ React 19 + TypeScript + Tailwind v4，文档站 Rspress，pnpm workspace monorepo。
+### Quick Popup Controls
 
-## 双通道架构
+Flip rules on or off directly from the tab you are debugging and confirm at a glance which rules are active on the page.
+
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/7516c002-43bf-4f12-9481-00278767094e" alt="ReqFreedom popup quick controls" width="100%" />
+</p>
+
+## Generate Rules with AI
+
+Ask your AI assistant to build a ready-to-import ReqFreedom configuration file for you:
 
 ```text
-                     ┌──────────────────────────────┐
-                     │   storage.local（规则存储）    │
-                     └──────┬──────────────┬────────┘
-                            │              │ storage.onChanged
-                 onChanged  │              ▼
-                            │      ┌────────────────────┐
-                            ▼      │ bridge.content     │ (ISOLATED)
-                  ┌──────────────┐ └────────┬───────────┘
-                  │ background   │          │ MessagePort
-                  └──────┬───────┘          ▼
-                         │         ┌──────────────────────┐
-   updateDynamicRules / │         │ interceptor.content  │ (MAIN)
-   updateSessionRules   ▼         │ fetch / XHR 补丁      │
-              ┌────────────────┐   │ + 脚本 / 样式注入      │
-              │ declarativeNet │   └──────────┬───────────┘
-              │ Request (DNR)  │              │
-              └──────┬─────────┘              ▼
-                     │        返回值 Mock、网络限速、脚本注入、请求改写
-                     ▼
-     拦截、重定向/URL 变换、放行、协议升级、Header 改写
+Please read the ReqFreedom configuration guide first, then generate a complete, import-ready JSON configuration file for my rules:
+https://github.com/share-man-man/req-freedom/raw/refs/heads/main/apps/docs/docs/en/guide/configuration-format.md
 ```
 
-- **DNR 通道**：1:1 映射 Chrome DNR 规则，在网络层由浏览器原生执行，覆盖所有请求与所有 frame（含 `tabIds` / `excludedTabIds` 走 session 规则，其余走 dynamic 规则；最低要求 Chrome 123）
-- **页面补丁通道**：`bridge.content` 仅向 MAIN world 推送 `PagePatchRule[]`，承载 DNR 无法表达的能力，通过改写页面 `fetch` 与 `XMLHttpRequest` 实现
+---
 
-两条通道在 `packages/core` 中分别使用独立匹配器：DNR 观测器使用原生语义的 `matchDnrCondition`（含按需挂接的 `webRequest.onHeadersReceived`），页面补丁使用 `matchUrl` / `findMatchedRules`。
+Looking to build locally or contribute? See [AGENTS.md](./AGENTS.md) and the [Documentation](https://share-man-man.github.io/req-freedom/).
 
-### 已知限制
-
-- 页面补丁通道**只作用于顶层文档**，iframe 内由页面 JS 发起的请求不经过该通道；需要覆盖子框架时改用 DNR 通道
-- 同步 XHR、不透明响应（no-cors）无法承载页面补丁处理，一律 fail-open 原样放行，并在命中日志中标为「匹配上但未应用」
-- 页面加载极早期（规则尚未通过 MessagePort 送达时）发起的请求不会被处理
-- SSE Mock 不作用于 XHR，请通过 `fetch` 或原生 `EventSource` 消费
-
-完整说明见文档的[已知限制](https://share-man-man.github.io/req-freedom/guide/architecture#已知限制)章节。
-
-## 隐私
-
-插件不收集、不上传任何数据，所有规则与命中日志仅存于本地浏览器存储。详见[隐私政策](https://share-man-man.github.io/req-freedom/privacy)。
-
-## License
-
-[MIT](./LICENSE)
+Released under the [MIT License](./LICENSE) · [Privacy Policy](https://share-man-man.github.io/req-freedom/privacy).
