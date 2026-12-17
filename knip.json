@@ -5,7 +5,7 @@
     ".claude/skills/**",
     ".store-assets/**"
   ],
-  "ignoreBinaries": ["mise"],
+  "ignoreBinaries": ["mise", "ffmpeg", "swift", "magick"],
   "workspaces": {
     "apps/extension": {
       "entry": ["components/ui/**"]
