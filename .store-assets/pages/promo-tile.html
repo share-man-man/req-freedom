@@ -2,98 +2,301 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>ReqFreedom promo tile B</title>
+    <title>ReqFreedom promo tile</title>
+    <!--
+      Chrome Web Store 小型宣传图块（440x280）。
+      设计要点：
+      - 铺满画布、无圆角留白、无透明通道；
+      - 深邃暗夜极光底 + ReqFreedom 蓝→紫→品红品牌流光；
+      - 上半区：完整流光 RF 徽标 + ReqFreedom 字标 + 简洁单行核心主张；
+      - 下半区：精确对齐的「GET /api/* → 极光双通道分流曲线 → 单行 DNR / Patch 卡片」。
+    -->
     <style>
-      /* 方向 B：深色 + 双通道分流母题。在一排白底图块里靠明度反差跳出来 */
-      * { margin: 0; padding: 0; box-sizing: border-box; }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      html,
       body {
         width: 440px;
         height: 280px;
         overflow: hidden;
-        position: relative;
-        background: #14111f;
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        color: #fff;
       }
-      /* 右侧的流光辉光，给分流母题打底 */
+
+      body {
+        position: relative;
+        background: #0d0a18;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        color: #f8f7ff;
+        padding: 30px 28px 26px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+
+      /* 极光背景柔光与精致点阵网格 */
       body::before {
         content: '';
         position: absolute;
         inset: 0;
         background:
-          radial-gradient(70% 70% at 96% 78%, rgba(139, 92, 246, 0.36), transparent 70%),
-          radial-gradient(48% 50% at 88% 58%, rgba(42, 138, 246, 0.28), transparent 72%),
-          radial-gradient(48% 50% at 92% 100%, rgba(233, 42, 103, 0.24), transparent 72%);
+          radial-gradient(68% 72% at 92% 16%, rgba(42, 138, 246, 0.34), transparent 70%),
+          radial-gradient(64% 70% at 80% 94%, rgba(233, 42, 103, 0.3), transparent 70%),
+          radial-gradient(75% 75% at 14% 88%, rgba(139, 92, 246, 0.24), transparent 72%);
       }
-      .motif {
+
+      body::after {
+        content: '';
         position: absolute;
         inset: 0;
+        background-image: radial-gradient(rgba(255, 255, 255, 0.1) 1px, transparent 1px);
+        background-size: 20px 20px;
+        mask-image: radial-gradient(95% 95% at 62% 58%, #000 18%, transparent 88%);
       }
-      /* 文案压在上半区，把整幅宽度让给下方的分流曲线 */
-      .copy {
-        position: absolute;
-        left: 34px;
-        top: 34px;
+
+      .top,
+      .flow-stage {
+        position: relative;
+        z-index: 1;
       }
-      .mark svg { width: 40px; height: 40px; }
+
+      .brand-row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+
+      .logo-badge {
+        width: 48px;
+        height: 48px;
+        flex: none;
+        border-radius: 14px;
+        background: linear-gradient(135deg, #2a8af6 0%, #8b5cf6 52%, #e92a67 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow:
+          0 10px 28px rgba(139, 92, 246, 0.45),
+          inset 0 1px 0 rgba(255, 255, 255, 0.34);
+      }
+
+      .logo-badge svg {
+        width: 31px;
+        height: 31px;
+      }
+
       .wordmark {
-        margin-top: 16px;
         font-size: 34px;
-        font-weight: 700;
-        letter-spacing: -0.025em;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        line-height: 1;
+        color: #ffffff;
       }
-      .tagline {
-        margin-top: 9px;
-        font-size: 12px;
+
+      .headline {
+        margin-top: 16px;
+        font-size: 16.5px;
+        font-weight: 500;
+        line-height: 1.35;
+        letter-spacing: -0.01em;
+        color: rgba(243, 240, 255, 0.84);
+        white-space: nowrap;
+      }
+
+      .headline strong {
+        font-weight: 700;
+        color: #ffffff;
+      }
+
+      /* 下半区宽度严格为 440 - 28*2 = 384px，与 SVG viewBox 1:1 像素对齐 */
+      .flow-stage {
+        position: relative;
+        width: 384px;
+        height: 106px;
+      }
+
+      .flow-lines {
+        position: absolute;
+        inset: 0;
+        width: 384px;
+        height: 106px;
+      }
+
+      /* 左侧请求入口胶囊：固定宽 120px，右边缘严丝合缝对齐 SVG x=120 */
+      .req-pill {
+        position: absolute;
+        left: 0;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 120px;
+        height: 42px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        border-radius: 11px;
+        background: rgba(22, 18, 38, 0.94);
+        border: 1px solid rgba(167, 139, 250, 0.44);
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12.5px;
         font-weight: 600;
-        letter-spacing: 0.15em;
+        color: #efeaff;
+      }
+
+      .req-method {
+        font-size: 10px;
+        font-weight: 700;
+        padding: 2px 6px;
+        border-radius: 5px;
+        background: rgba(139, 92, 246, 0.3);
+        color: #dfd0ff;
+        letter-spacing: 0.04em;
+      }
+
+      /* 右侧双通道输出卡片：固定宽 194px，左边缘严丝合缝对齐 SVG x=190 */
+      .channel-stack {
+        position: absolute;
+        right: 0;
+        top: 0;
+        bottom: 0;
+        width: 194px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+
+      .channel-card {
+        height: 45px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 0 12px;
+        border-radius: 11px;
+        background: rgba(22, 18, 38, 0.94);
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+      }
+
+      .channel-card--dnr {
+        border: 1px solid rgba(42, 138, 246, 0.55);
+        background: linear-gradient(135deg, rgba(42, 138, 246, 0.18), rgba(22, 18, 38, 0.95));
+      }
+
+      .channel-card--patch {
+        border: 1px solid rgba(233, 42, 103, 0.55);
+        background: linear-gradient(135deg, rgba(233, 42, 103, 0.18), rgba(22, 18, 38, 0.95));
+      }
+
+      .channel-title {
+        font-size: 12.5px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        color: #ffffff;
+        white-space: nowrap;
+      }
+
+      .channel-badge {
+        flex: none;
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
         text-transform: uppercase;
-        color: rgba(255, 255, 255, 0.62);
+        padding: 2.5px 7px;
+        border-radius: 999px;
+      }
+
+      .channel-badge--dnr {
+        background: rgba(42, 138, 246, 0.25);
+        color: #93c8ff;
+      }
+
+      .channel-badge--patch {
+        background: rgba(233, 42, 103, 0.25);
+        color: #ffa3c4;
       }
     </style>
   </head>
   <body>
-    <!-- 母题：一条请求进来，被规则节点分流到 DNR / 页面补丁两条通道 -->
-    <svg class="motif" viewBox="0 0 440 280" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <linearGradient id="track" x1="150" y1="212" x2="416" y2="176" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stop-color="#8b5cf6" />
-          <stop offset="1" stop-color="#2a8af6" />
-        </linearGradient>
-        <linearGradient id="track2" x1="150" y1="212" x2="416" y2="250" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stop-color="#8b5cf6" />
-          <stop offset="1" stop-color="#e92a67" />
-        </linearGradient>
-      </defs>
-      <!-- 入口请求 -->
-      <path d="M28 212 H120" stroke="rgba(255,255,255,0.4)" stroke-width="3" stroke-linecap="round" />
-      <!-- 上行通道：DNR，实线 -->
-      <path d="M152 204 C230 204 250 176 316 176 H414" stroke="url(#track)" stroke-width="3.5" stroke-linecap="round" />
-      <!-- 下行通道：页面补丁，虚线 -->
-      <path d="M152 220 C230 220 250 250 316 250 H414" stroke="url(#track2)" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="9 8" />
-      <!-- 规则节点 -->
-      <rect x="122" y="194" width="28" height="36" rx="9" fill="#14111f" stroke="rgba(255,255,255,0.85)" stroke-width="3" />
-      <circle cx="28" cy="212" r="5" fill="rgba(255,255,255,0.7)" />
-      <circle cx="414" cy="176" r="5.5" fill="#2a8af6" />
-      <circle cx="414" cy="250" r="5.5" fill="#e92a67" />
-    </svg>
-    <div class="copy">
-      <div class="mark">
-        <svg viewBox="18 18 92 92" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M29 28 L29 100" />
-          <path d="M29 28 L49 28 C65 28 65 54 49 54 L29 54" />
-          <path d="M43 54 L63 100" />
-          <path d="M75 28 L75 100" />
-          <path d="M75 28 L99 28" />
-          <path d="M75 58 L93 58" />
-        </svg>
+    <div class="top">
+      <div class="brand-row">
+        <div class="logo-badge">
+          <svg
+            viewBox="18 18 92 92"
+            fill="none"
+            stroke="#ffffff"
+            stroke-width="11"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M29 28 L29 100" />
+            <path d="M29 28 L49 28 C65 28 65 54 49 54 L29 54" />
+            <path d="M43 54 L63 100" />
+            <path d="M75 28 L75 100" />
+            <path d="M75 28 L99 28" />
+            <path d="M75 58 L93 58" />
+          </svg>
+        </div>
+        <div class="wordmark">ReqFreedom</div>
       </div>
-      <div class="wordmark">ReqFreedom</div>
-      <div class="tagline">Intercept · Mock · Throttle</div>
+      <p class="headline">
+        <strong>Intercept, redirect &amp; mock</strong> browser requests.
+      </p>
     </div>
+
+    <div class="flow-stage">
+      <!-- 1:1 像素坐标系（384x106）：左卡右缘 x=120，右卡左缘 x=190，两卡中心 y=22.5 与 y=83.5 -->
+      <svg class="flow-lines" viewBox="0 0 384 106" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="tile-blue" x1="120" y1="53" x2="190" y2="22.5" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#8b5cf6" />
+            <stop offset="1" stop-color="#2a8af6" />
+          </linearGradient>
+          <linearGradient id="tile-rose" x1="120" y1="53" x2="190" y2="83.5" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#8b5cf6" />
+            <stop offset="1" stop-color="#e92a67" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M120 53 H134 C158 53 158 22.5 190 22.5"
+          stroke="url(#tile-blue)"
+          stroke-width="3"
+          stroke-linecap="round"
+        />
+        <path
+          d="M120 53 H134 C158 53 158 83.5 190 83.5"
+          stroke="url(#tile-rose)"
+          stroke-width="3"
+          stroke-linecap="round"
+          stroke-dasharray="6 5"
+        />
+        <circle cx="120" cy="53" r="4" fill="#a78bfa" />
+        <circle cx="190" cy="22.5" r="4" fill="#2a8af6" />
+        <circle cx="190" cy="83.5" r="4" fill="#e92a67" />
+      </svg>
+
+      <div class="req-pill">
+        <span class="req-method">GET</span>
+        <span>/api/*</span>
+      </div>
+
+      <div class="channel-stack">
+        <div class="channel-card channel-card--dnr">
+          <span class="channel-title">Redirect &amp; Headers</span>
+          <span class="channel-badge channel-badge--dnr">DNR</span>
+        </div>
+        <div class="channel-card channel-card--patch">
+          <span class="channel-title">Mock &amp; Throttle</span>
+          <span class="channel-badge channel-badge--patch">Patch</span>
+        </div>
+      </div>
+    </div>
+
     <script>
+      /** 供截图脚本轮询的就绪标记。 */
       window.__assetReady = false;
-      // 等字体真正可用再拍，否则可能拍到回退字体的排版
       document.fonts.ready.then(() => {
         setTimeout(() => {
           window.__assetReady = true;
