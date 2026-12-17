@@ -1,12 +1,7 @@
 /**
- * 文档站主题色：复用插件「规则配置页」（apps/extension/entrypoints/options/style.css）的设计令牌。
- *
- * 令牌值在此处复制而非 import —— 插件侧样式基于 Tailwind v4（含 @theme / @custom-variant），
- * 文档站是 Rspress（无 Tailwind 编译链），无法直接复用同一文件；因此只搬运与主题色相关的一层：
- * 流光三色（蓝→紫→品红）与由其派生的主色 --primary，其余中性色沿用 Rspress 默认。
- *
- * 明暗切换：Rspress 由 <html class="dark"> 驱动，故用 :root / :root.dark 两套，
- * 与插件侧「跟随系统 + 显式类」的写法不同，但取值一一对应。
+ * 文档站主题色与自定义展示区块样式：
+ * 复用插件「规则配置页」（apps/extension/entrypoints/options/style.css）的流光三色设计令牌，
+ * 并为首页交互演示 GIF 与界面预览图提供一致的极光描边卡片容器。
  */
 
 :root {
@@ -25,16 +20,12 @@
   --glow-violet: #8b5cf6;
   --glow-rose: #e92a67;
 
-  /* 深色主色比 --glow-violet 深一档，保证白字对比度 ≥ AA */
+  /* 深色主色比 --glow-violet 深一档，保证白字对比度 >= AA */
   --primary: oklch(0.56 0.2 293);
 }
 
 /**
  * Rspress 品牌色变量映射：全部由 --primary 派生，保持单一色源。
- *
- * 深浅档次的用途（取自默认主题）：
- * - 浅色下 --rp-c-link = --rp-c-brand-dark，深色下 = --rp-c-brand-light，
- *   因此两套里链接档次都需要相对背景够对比，故明暗分别调整混合比例。
  */
 :root {
   --rp-c-brand: var(--primary);
@@ -42,12 +33,10 @@
   --rp-c-brand-lighter: color-mix(in oklab, var(--primary) 60%, white);
   --rp-c-brand-dark: color-mix(in oklab, var(--primary) 85%, black);
   --rp-c-brand-darker: color-mix(in oklab, var(--primary) 70%, black);
-  /* 高亮块/标签底色：主色兑透明，明暗两套都成立 */
   --rp-c-brand-tint: color-mix(in oklab, var(--primary) 14%, transparent);
 }
 
 .dark {
-  /* 深色下 --rp-c-brand-dark 仍用于边框与部分文字，压太黑会糊在近黑底上，故只轻微压深 */
   --rp-c-brand-light: color-mix(in oklab, var(--primary) 72%, white);
   --rp-c-brand-lighter: color-mix(in oklab, var(--primary) 50%, white);
   --rp-c-brand-dark: color-mix(in oklab, var(--primary) 92%, black);
@@ -56,8 +45,7 @@
 }
 
 /**
- * 首页 Hero 与遮罩：默认主题的品牌绿（#42d392）与流光紫不搭，
- * 替换成插件描边流光同款的 蓝→紫→品红 渐变。
+ * 首页 Hero 与遮罩：采用与插件图标及流光卡片一致的 蓝→紫→品红 渐变。
  */
 :root {
   --rp-home-hero-name-background: linear-gradient(
@@ -72,4 +60,153 @@
     var(--glow-violet) 180deg,
     var(--glow-rose) 1turn
   );
+}
+
+/* 导航栏品牌图标尺寸收口，保证图标与文字垂直居中齐平 */
+.rspress-nav .rspress-logo {
+  height: 28px;
+  width: 28px;
+  border-radius: 7px;
+}
+
+/* 首页 Hero 右侧品牌图标收敛尺寸并增加柔光投影，避免过大喧宾夺主 */
+.rspress-home-hero-image img {
+  max-width: 220px;
+  max-height: 220px;
+  border-radius: 44px;
+  box-shadow: 0 24px 60px color-mix(in oklab, var(--glow-violet) 32%, transparent);
+}
+
+.dark .rspress-home-hero-image img {
+  box-shadow: 0 28px 68px color-mix(in oklab, var(--glow-violet) 42%, transparent);
+}
+
+/* 首页演示动图与架构总览区块 */
+.rf-home-section {
+  max-width: 1152px;
+  margin: 0 auto 4rem;
+  padding: 0 1.5rem;
+}
+
+.rf-home-section-header {
+  text-align: center;
+  max-width: 720px;
+  margin: 0 auto 1.75rem;
+}
+
+.rf-home-eyebrow {
+  display: inline-block;
+  padding: 0.2rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--rp-c-brand-dark);
+  background: var(--rp-c-brand-tint);
+  margin-bottom: 0.75rem;
+}
+
+.dark .rf-home-eyebrow {
+  color: var(--rp-c-brand-light);
+}
+
+.rf-home-section-title {
+  margin: 0;
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.rf-home-section-desc {
+  margin: 0.65rem 0 0;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: var(--rp-c-text-2);
+}
+
+.rf-showcase-frame {
+  position: relative;
+  padding: 10px;
+  border-radius: 20px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--glow-blue) 28%, transparent),
+    color-mix(in oklab, var(--glow-violet) 32%, transparent),
+    color-mix(in oklab, var(--glow-rose) 28%, transparent)
+  );
+  box-shadow:
+    0 24px 64px rgba(43, 26, 92, 0.14),
+    0 2px 10px rgba(43, 26, 92, 0.08);
+}
+
+.dark .rf-showcase-frame {
+  box-shadow:
+    0 28px 72px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(139, 92, 246, 0.25);
+}
+
+.rf-showcase-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  background: var(--rp-c-bg);
+}
+
+/* 首页双通道对比卡片网格 */
+.rf-channel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+@media (max-width: 768px) {
+  .rf-channel-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.rf-channel-card {
+  border-radius: 16px;
+  border: 1px solid var(--rp-c-divider-light);
+  background: var(--rp-c-bg-soft);
+  padding: 1.5rem;
+}
+
+.rf-channel-card h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.rf-channel-card p {
+  margin: 0 0 0.85rem;
+  font-size: 0.94rem;
+  line-height: 1.6;
+  color: var(--rp-c-text-2);
+}
+
+.rf-channel-card ul {
+  margin: 0;
+  padding-left: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--rp-c-text-1);
+}
+
+/* 文档正文截图卡片统一样式 */
+.rspress-doc img[src*='github.com/user-attachments/assets/'] {
+  border-radius: 12px;
+  border: 1px solid var(--rp-c-divider-light);
+  box-shadow: 0 12px 32px rgba(30, 27, 46, 0.08);
+  margin: 1rem 0;
+}
+
+.dark .rspress-doc img[src*='github.com/user-attachments/assets/'] {
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
 }

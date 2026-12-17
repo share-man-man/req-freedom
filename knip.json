@@ -11,7 +11,7 @@
       "entry": ["components/ui/**"]
     },
     "apps/docs": {
-      "entry": ["rspress.config.ts"],
+      "entry": ["rspress.config.ts", "theme/index.tsx"],
       "project": ["**/*.{ts,tsx}"]
     },
     "packages/shared": {
