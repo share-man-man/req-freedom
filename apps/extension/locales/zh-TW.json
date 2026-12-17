@@ -1060,5 +1060,60 @@
     "targetDnr": "網路層 DNR · 重新導向",
     "targetPagePatchHint": "保留 URL、方法與請求主體，預設建立 Mock 回應草稿。",
     "targetDnrHint": "產生原生 DNR 重新導向草稿（不含請求本文比對）。"
+  },
+  "mcp": {
+    "headerButton": "MCP",
+    "headerButtonTitle": "本機 MCP 橋接（{{status}}）",
+    "status": {
+      "disabled": "未啟用",
+      "disconnected": "等待 MCP 啟動",
+      "connecting": "連線中...",
+      "connected": "已連線",
+      "error": "連線異常"
+    },
+    "dialog": {
+      "title": "本機 MCP 橋接",
+      "description": "透過本機迴環 WebSocket（127.0.0.1）將 Codex、Claude Code、Antigravity 等本機 AI 助手連接至 ReqFreedom，即時調整規則並檢視命中日誌。"
+    },
+    "enable": {
+      "label": "啟用本機 MCP WebSocket 橋接",
+      "hint": "預設關閉。僅連線至 127.0.0.1 並驗證配對 Token，關閉後會立即斷線。"
+    },
+    "fields": {
+      "port": "本機連接埠",
+      "token": "配對 Token",
+      "tokenPlaceholder": "貼上或產生隨機配對 Token"
+    },
+    "actions": {
+      "reconnect": "重新連線",
+      "showToken": "顯示 Token",
+      "hideToken": "隱藏 Token",
+      "copyToken": "複製 Token",
+      "generateToken": "重新產生 Token",
+      "saveEndpoint": "儲存並重連",
+      "copyCommand": "複製指令",
+      "copied": "已複製"
+    },
+    "pairing": {
+      "commandLabel": "本機配對指令（Codex / Claude / Antigravity 共用）",
+      "hint": "在終端執行一次以寫入 ~/.req-freedom/bridge.json，或直接將現有 Token 貼到上方欄位。"
+    },
+    "security": {
+      "allowDynamicJsLabel": "允許 MCP 寫入動態 JS 規則（高風險）",
+      "allowDynamicJsHint": "預設禁止。阻擋 AI 建立或匯入 JS 腳本注入、動態 JS Mock 與動態 JS 請求主體規則；CSS 注入、靜態 Mock 與 DNR 規則仍可正常使用。"
+    },
+    "audit": {
+      "title": "最近 MCP 操作紀錄",
+      "undoHint": "所有規則變更均會寫入復原歷程，可隨時一鍵還原",
+      "empty": "本次瀏覽器工作階段尚無 MCP 請求紀錄。"
+    },
+    "errors": {
+      "unauthorized": "配對 Token 驗證失敗，請確認擴充功能與 ~/.req-freedom/bridge.json 的 Token 一致。",
+      "generic": "無法連線至本機 MCP WebSocket 橋接服務。"
+    },
+    "validation": {
+      "portRange": "連接埠必須為 {{min}} 到 {{max}} 之間的整數。",
+      "tokenTooShort": "配對 Token 長度至少需 16 個字元。"
+    }
   }
 }

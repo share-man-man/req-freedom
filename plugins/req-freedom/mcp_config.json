@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "req-freedom": {
+      "command": "node",
+      "args": [
+        "-e",
+        "const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{pathToFileURL}=require('node:url');const roots=[process.env.PLUGIN_ROOT,path.join(os.homedir(),'.req-freedom','plugin')].filter(Boolean);const target=roots.map((dir)=>path.join(dir,'server','req-freedom-mcp.mjs')).find((file)=>fs.existsSync(file));if(!target){console.error('ReqFreedom MCP server not found. Run scripts/install-mcp-plugin.sh from https://github.com/share-man-man/req-freedom');process.exit(1);}import(pathToFileURL(target).href).catch((error)=>{console.error(error);process.exit(1);});"
+      ]
+    }
+  }
+}

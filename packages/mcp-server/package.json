@@ -1,0 +1,26 @@
+{
+  "name": "@req-freedom/mcp-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ReqFreedom 本地 MCP Server 与多客户端 WebSocket Bridge Broker",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.2",
+    "@req-freedom/core": "workspace:*",
+    "@req-freedom/shared": "workspace:*",
+    "ws": "^8.18.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.14",
+    "esbuild": "^0.27.0",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.10"
+  }
+}

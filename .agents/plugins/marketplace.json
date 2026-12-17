@@ -1,0 +1,20 @@
+{
+  "name": "req-freedom",
+  "interface": {
+    "displayName": "ReqFreedom"
+  },
+  "plugins": [
+    {
+      "name": "req-freedom",
+      "source": {
+        "source": "local",
+        "path": "./plugins/req-freedom"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

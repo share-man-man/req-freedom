@@ -1060,5 +1060,60 @@
     "targetDnr": "ネットワーク DNR · リダイレクト",
     "targetPagePatchHint": "URL・メソッド・ボディを保持し、Mock レスポンスの下書きを作成します。",
     "targetDnrHint": "ネイティブ DNR リダイレクトの下書きを作成します（ボディ一致条件は含みません）。"
+  },
+  "mcp": {
+    "headerButton": "MCP",
+    "headerButtonTitle": "ローカル MCP ブリッジ ({{status}})",
+    "status": {
+      "disabled": "無効",
+      "disconnected": "MCP 待機中",
+      "connecting": "接続中...",
+      "connected": "接続済み",
+      "error": "エラー"
+    },
+    "dialog": {
+      "title": "ローカル MCP ブリッジ",
+      "description": "ループバック WebSocket (127.0.0.1) 経由で Codex・Claude Code・Antigravity などのローカル AI アシスタントを ReqFreedom に接続し、ルール変更やヒットログ確認を行います。"
+    },
+    "enable": {
+      "label": "ローカル MCP WebSocket ブリッジを有効化",
+      "hint": "既定ではオフです。ペアリングトークン付きで 127.0.0.1 にのみ接続します。"
+    },
+    "fields": {
+      "port": "ローカルポート",
+      "token": "ペアリングトークン",
+      "tokenPlaceholder": "32文字以上のトークンを入力または生成"
+    },
+    "actions": {
+      "reconnect": "再接続",
+      "showToken": "トークンを表示",
+      "hideToken": "トークンを隠す",
+      "copyToken": "トークンをコピー",
+      "generateToken": "新しいトークンを生成",
+      "saveEndpoint": "保存して再接続",
+      "copyCommand": "コマンドをコピー",
+      "copied": "コピー済み"
+    },
+    "pairing": {
+      "commandLabel": "ローカル MCP ペアリングコマンド（Codex / Claude / Antigravity 共通）",
+      "hint": "ターミナルで一度実行するか、~/.req-freedom/bridge.json のトークンを上に貼り付けてください。"
+    },
+    "security": {
+      "allowDynamicJsLabel": "MCP による動的 JS ルール書き込みを許可（高リスク）",
+      "allowDynamicJsHint": "既定で禁止。JS スクリプト注入、動的 Mock、動的リクエストボディの書き込みをブロックします。CSS 注入・静的 Mock・DNR ルールは引き続き許可されます。"
+    },
+    "audit": {
+      "title": "最近の MCP 操作履歴",
+      "undoHint": "すべてのルール変更は元に戻す履歴に記録されます",
+      "empty": "このブラウザセッションでは MCP リクエストはまだありません。"
+    },
+    "errors": {
+      "unauthorized": "ペアリングトークンが拒否されました。拡張機能とローカル設定のトークンが一致しているか確認してください。",
+      "generic": "ローカル MCP WebSocket ブリッジに接続できませんでした。"
+    },
+    "validation": {
+      "portRange": "ポートは {{min}} から {{max}} の整数で指定してください。",
+      "tokenTooShort": "ペアリングトークンは16文字以上である必要があります。"
+    }
   }
 }

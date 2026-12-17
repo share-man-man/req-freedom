@@ -1,0 +1,18 @@
+{
+  "name": "req-freedom",
+  "displayName": "ReqFreedom",
+  "version": "0.1.0",
+  "description": "Dynamically manage ReqFreedom Chrome extension rules (DNR & Page Patch), inspect live tab hit logs, and debug SSE streams over a secure local WebSocket bridge.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "ReqFreedom",
+    "url": "https://github.com/share-man-man/req-freedom"
+  },
+  "homepage": "https://share-man-man.github.io/req-freedom/",
+  "repository": "https://github.com/share-man-man/req-freedom",
+  "suggestedPrompts": [
+    "Inspect my current ReqFreedom rules and check for any DNR registration issues",
+    "Create a static JSON mock rule for /api/user/profile and verify hits on the active tab",
+    "Check the active tab hit log to see why a ReqFreedom rule was skipped or did not fire"
+  ]
+}

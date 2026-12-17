@@ -1060,5 +1060,60 @@
     "targetDnr": "Réseau DNR · Redirection",
     "targetPagePatchHint": "Conserve l’URL, la méthode et le corps sous forme de brouillon de réponse simulée.",
     "targetDnrHint": "Crée un brouillon de redirection DNR native (sans filtrage sur le corps)."
+  },
+  "mcp": {
+    "headerButton": "MCP",
+    "headerButtonTitle": "Pont MCP local ({{status}})",
+    "status": {
+      "disabled": "Désactivé",
+      "disconnected": "En attente de MCP",
+      "connecting": "Connexion...",
+      "connected": "Connecté",
+      "error": "Erreur"
+    },
+    "dialog": {
+      "title": "Pont MCP local",
+      "description": "Connectez vos assistants IA locaux (Codex, Claude Code, Antigravity) à ReqFreedom via un WebSocket loopback (127.0.0.1) pour modifier les règles et consulter les journaux de correspondance."
+    },
+    "enable": {
+      "label": "Activer le pont WebSocket MCP local",
+      "hint": "Désactivé par défaut. Se connecte uniquement à 127.0.0.1 avec votre jeton d’appairage."
+    },
+    "fields": {
+      "port": "Port local",
+      "token": "Jeton d’appairage",
+      "tokenPlaceholder": "Collez ou générez un jeton aléatoire"
+    },
+    "actions": {
+      "reconnect": "Reconnecter",
+      "showToken": "Afficher le jeton",
+      "hideToken": "Masquer le jeton",
+      "copyToken": "Copier le jeton",
+      "generateToken": "Générer un nouveau jeton",
+      "saveEndpoint": "Enregistrer et reconnecter",
+      "copyCommand": "Copier la commande",
+      "copied": "Copié"
+    },
+    "pairing": {
+      "commandLabel": "Appairer les clients MCP locaux (Codex, Claude et Antigravity)",
+      "hint": "Exécutez cette commande une fois dans le terminal ou collez le jeton depuis ~/.req-freedom/bridge.json."
+    },
+    "security": {
+      "allowDynamicJsLabel": "Autoriser MCP à écrire des règles JS dynamiques (Risque élevé)",
+      "allowDynamicJsHint": "Bloqué par défaut. Empêche la création de règles d’injection JS, de mocks dynamiques ou de corps de requête dynamiques via MCP. Le CSS, les mocks statiques et DNR restent autorisés."
+    },
+    "audit": {
+      "title": "Activité MCP récente",
+      "undoHint": "Toutes les modifications sont enregistrées dans l’historique d’annulation",
+      "empty": "Aucune requête MCP enregistrée dans cette session."
+    },
+    "errors": {
+      "unauthorized": "Jeton d’appairage rejeté par le broker MCP local. Vérifiez que les deux côtés utilisent le même jeton.",
+      "generic": "Impossible de se connecter au pont WebSocket MCP local."
+    },
+    "validation": {
+      "portRange": "Le port doit être un entier compris entre {{min}} et {{max}}.",
+      "tokenTooShort": "Le jeton d’appairage doit contenir au moins 16 caractères."
+    }
   }
 }

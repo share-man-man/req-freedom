@@ -1060,5 +1060,60 @@
     "targetDnr": "Network DNR · Redirect",
     "targetPagePatchHint": "Preserves URL, method, and body as a Mock Response draft.",
     "targetDnrHint": "Creates a native DNR Redirect draft (no body matcher)."
+  },
+  "mcp": {
+    "headerButton": "MCP",
+    "headerButtonTitle": "Local MCP Bridge ({{status}})",
+    "status": {
+      "disabled": "Disabled",
+      "disconnected": "Waiting for MCP",
+      "connecting": "Connecting...",
+      "connected": "Connected",
+      "error": "Error"
+    },
+    "dialog": {
+      "title": "Local MCP Bridge",
+      "description": "Connect local AI assistants (Codex, Claude Code, Antigravity) to ReqFreedom over a loopback WebSocket (127.0.0.1) to manage rules and inspect hit logs in real time."
+    },
+    "enable": {
+      "label": "Enable local MCP WebSocket bridge",
+      "hint": "Off by default. Connects only to 127.0.0.1 with your pairing token and pauses when disabled."
+    },
+    "fields": {
+      "port": "Local Port",
+      "token": "Pairing Token",
+      "tokenPlaceholder": "Paste or generate a 32+ char token"
+    },
+    "actions": {
+      "reconnect": "Reconnect",
+      "showToken": "Show token",
+      "hideToken": "Hide token",
+      "copyToken": "Copy token",
+      "generateToken": "Generate new token",
+      "saveEndpoint": "Save & Reconnect",
+      "copyCommand": "Copy command",
+      "copied": "Copied"
+    },
+    "pairing": {
+      "commandLabel": "Pair local MCP clients (shared by Codex, Claude & Antigravity)",
+      "hint": "Run this once in your terminal, or paste the token from ~/.req-freedom/bridge.json above."
+    },
+    "security": {
+      "allowDynamicJsLabel": "Allow MCP to write dynamic JS rules (High Risk)",
+      "allowDynamicJsHint": "Disabled by default. Blocks AI from creating or importing insert-script (JS), dynamic mock-response, or dynamic request-body rules. CSS injection, static mocks, and DNR rules remain allowed."
+    },
+    "audit": {
+      "title": "Recent MCP Activity",
+      "undoHint": "All rule changes are recorded in Undo history",
+      "empty": "No MCP requests recorded in this browser session."
+    },
+    "errors": {
+      "unauthorized": "Pairing token rejected by local MCP broker. Check that both sides use the same token.",
+      "generic": "Unable to connect to the local MCP WebSocket bridge."
+    },
+    "validation": {
+      "portRange": "Port must be an integer between {{min}} and {{max}}.",
+      "tokenTooShort": "Pairing token must be at least 16 characters."
+    }
   }
 }

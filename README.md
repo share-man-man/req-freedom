@@ -73,6 +73,24 @@ Flip rules on or off directly from the tab you are debugging and confirm at a gl
   <img src="https://github.com/user-attachments/assets/7516c002-43bf-4f12-9481-00278767094e" alt="ReqFreedom popup quick controls" width="100%" />
 </p>
 
+## Live AI Control via MCP Plugin (Antigravity / Claude Code / Codex)
+
+Install the cross-agent ReqFreedom MCP plugin directly from GitHub (no npm publish needed, requires Node.js >= 22) so your AI assistant can edit rules, inspect hit logs, and verify DNR sync live over a local loopback WebSocket (`127.0.0.1`):
+
+**macOS / Linux:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/share-man-man/req-freedom/main/scripts/install-mcp-plugin.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/share-man-man/req-freedom/main/scripts/install-mcp-plugin.ps1 | iex
+```
+
+Then open **ReqFreedom Options -> MCP**, turn the local bridge on, and paste the printed pairing token. Dynamic JS rules are blocked by default for security and every AI edit is undoable. See the [MCP Bridge Guide](https://share-man-man.github.io/req-freedom/guide/features/mcp) for details.
+
 ## Generate Rules with AI
 
 Ask your AI assistant to build a ready-to-import ReqFreedom configuration file for you:

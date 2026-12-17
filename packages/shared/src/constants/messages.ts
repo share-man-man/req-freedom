@@ -58,3 +58,6 @@ export const RUNTIME_MSG_GET_SCOPE_CONTEXT = 'req-freedom:get-scope-context';
  * background 监听到后把新的上下文推给对应标签，让页面补丁通道的规则过滤保持实时。
  */
 export const RUNTIME_MSG_SCOPE_CONTEXT_CHANGED = 'req-freedom:scope-context-changed';
+
+/** options 页面请求 background 立即重新连接本地 MCP WebSocket Bridge 的消息类型。 */
+export const RUNTIME_MSG_MCP_RECONNECT = 'req-freedom:mcp-reconnect';

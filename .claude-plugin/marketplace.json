@@ -1,0 +1,19 @@
+{
+  "name": "req-freedom",
+  "owner": {
+    "name": "ReqFreedom",
+    "url": "https://github.com/share-man-man/req-freedom"
+  },
+  "metadata": {
+    "description": "Official ReqFreedom agent plugin marketplace for dynamically managing browser request debugging rules via local MCP.",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "req-freedom",
+      "source": "./plugins/req-freedom",
+      "description": "Dynamically manage ReqFreedom Chrome extension rules (DNR & Page Patch), inspect live tab hit logs, and debug SSE streams over a secure local WebSocket bridge.",
+      "version": "0.1.0"
+    }
+  ]
+}

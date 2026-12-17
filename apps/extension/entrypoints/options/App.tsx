@@ -7,7 +7,13 @@ import {
   EMPTY_CONFIGURATION_HISTORY_STATUS,
   type ConfigurationHistoryStatus,
 } from '@req-freedom/core';
-import type { DnrRegistrationIssues, Rule, RuleGroup } from '@req-freedom/shared';
+import type {
+  DnrRegistrationIssues,
+  McpBridgeRuntimeState,
+  McpBridgeSettings,
+  Rule,
+  RuleGroup,
+} from '@req-freedom/shared';
 import {
   FILTER_ALL,
   OptionsView,
@@ -43,10 +49,21 @@ import {
   watchGroups,
   watchHitTabsChanged,
 } from '@/lib/storage';
+import {
+  DEFAULT_MCP_BRIDGE_RUNTIME_STATE,
+  DEFAULT_MCP_BRIDGE_SETTINGS,
+  getMcpRuntimeState,
+  getMcpSettings,
+  requestMcpReconnect,
+  saveMcpSettings,
+  watchMcpRuntimeState,
+  watchMcpSettings,
+} from '@/lib/mcp-storage';
 import type { RuleTemplate } from '@/lib/templates';
 import { ManagementStatistics } from '@/features/dashboard/ManagementStatistics';
 import { OptionsPageHeader } from '@/features/dashboard/OptionsPageHeader';
 import { RuleManagementToolbar } from '@/features/dashboard/RuleManagementToolbar';
+import { McpSettingsDialog } from '@/features/mcp/McpSettingsDialog';
 import RequestLogPanel from '@/features/request-log/RequestLogPanel';
 import RuleEditor from '@/features/rule-editor/RuleEditor';
 import { RuleImportModal } from '@/features/rule-import/RuleImportModal';
@@ -106,6 +123,20 @@ export default function App() {
   );
   /** 各规则的 DNR 注册失败记录，用于在规则行上标出不会生效的动作。 */
   const [dnrIssues] = useStorageState<DnrRegistrationIssues>({}, getDnrIssues, watchDnrIssues);
+  /** 本地 MCP WebSocket 桥接持久化设置。 */
+  const [mcpSettings, setMcpSettings] = useStorageState<McpBridgeSettings>(
+    DEFAULT_MCP_BRIDGE_SETTINGS,
+    getMcpSettings,
+    watchMcpSettings,
+  );
+  /** 本地 MCP 桥接实时连接状态与最近操作审计记录。 */
+  const [mcpRuntimeState] = useStorageState<McpBridgeRuntimeState>(
+    DEFAULT_MCP_BRIDGE_RUNTIME_STATE,
+    getMcpRuntimeState,
+    watchMcpRuntimeState,
+  );
+  /** MCP 设置弹窗是否打开。 */
+  const [mcpDialogOpen, setMcpDialogOpen] = useState(false);
   /** 正在恢复历史快照时锁定按钮，避免连续点击造成游标竞争。 */
   const [historyBusy, setHistoryBusy] = useState(false);
   /** 规则编辑对话框状态，null 表示关闭。 */
@@ -324,6 +355,8 @@ export default function App() {
         redoLabel={historyStatus.redoLabel}
         onUndo={() => void restoreHistory('undo')}
         onRedo={() => void restoreHistory('redo')}
+        mcpStatus={mcpRuntimeState.status}
+        onOpenMcpSettings={() => setMcpDialogOpen(true)}
         onImport={() => {
           setCurlTargetGroupId(null);
           setRuleImportDialog(RuleImportTab.Config);
@@ -484,6 +517,17 @@ export default function App() {
           openRuleDialog({ groupId, rule, isNew: true });
         }}
         onCommitHar={handleCommitHarImport}
+      />
+      <McpSettingsDialog
+        open={mcpDialogOpen}
+        settings={mcpSettings}
+        runtimeState={mcpRuntimeState}
+        onClose={() => setMcpDialogOpen(false)}
+        onSaveSettings={async (next) => {
+          setMcpSettings(next);
+          await saveMcpSettings(next);
+        }}
+        onReconnect={requestMcpReconnect}
       />
     </div>
   );

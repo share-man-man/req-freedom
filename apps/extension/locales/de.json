@@ -1060,5 +1060,60 @@
     "targetDnr": "Netzwerk DNR · Umleitung",
     "targetPagePatchHint": "Übernimmt URL, Methode und Body als Mock-Antwort-Entwurf.",
     "targetDnrHint": "Erstellt einen nativen DNR-Umleitungsentwurf (ohne Body-Abgleich)."
+  },
+  "mcp": {
+    "headerButton": "MCP",
+    "headerButtonTitle": "Lokale MCP-Bridge ({{status}})",
+    "status": {
+      "disabled": "Deaktiviert",
+      "disconnected": "Wartet auf MCP",
+      "connecting": "Verbinde...",
+      "connected": "Verbunden",
+      "error": "Fehler"
+    },
+    "dialog": {
+      "title": "Lokale MCP-Bridge",
+      "description": "Verbindet lokale KI-Assistenten (Codex, Claude Code, Antigravity) über ein Loopback-WebSocket (127.0.0.1) mit ReqFreedom, um Regeln anzupassen und Trefferprotokolle einzusehen."
+    },
+    "enable": {
+      "label": "Lokale MCP-WebSocket-Bridge aktivieren",
+      "hint": "Standardmäßig deaktiviert. Verbindet sich nur mit 127.0.0.1 per Pairing-Token und trennt sofort beim Ausschalten."
+    },
+    "fields": {
+      "port": "Lokaler Port",
+      "token": "Pairing-Token",
+      "tokenPlaceholder": "Token einfügen oder neu generieren"
+    },
+    "actions": {
+      "reconnect": "Neu verbinden",
+      "showToken": "Token anzeigen",
+      "hideToken": "Token verbergen",
+      "copyToken": "Token kopieren",
+      "generateToken": "Neues Token generieren",
+      "saveEndpoint": "Speichern & neu verbinden",
+      "copyCommand": "Befehl kopieren",
+      "copied": "Kopiert"
+    },
+    "pairing": {
+      "commandLabel": "Lokalen MCP-Client koppeln (für Codex, Claude & Antigravity)",
+      "hint": "Einmal im Terminal ausführen oder das Token aus ~/.req-freedom/bridge.json oben einfügen."
+    },
+    "security": {
+      "allowDynamicJsLabel": "Dynamische JS-Regeln über MCP erlauben (Hohes Risiko)",
+      "allowDynamicJsHint": "Standardmäßig blockiert. Verhindert JS-Injektionen, dynamische Mock-Antworten und dynamische Request-Bodies über MCP. CSS-Injektionen, statische Mocks und DNR-Regeln bleiben erlaubt."
+    },
+    "audit": {
+      "title": "Letzte MCP-Aktivitäten",
+      "undoHint": "Alle Regeländerungen werden im Rückgängig-Verlauf gespeichert",
+      "empty": "In dieser Browser-Sitzung wurden noch keine MCP-Anfragen aufgezeichnet."
+    },
+    "errors": {
+      "unauthorized": "Pairing-Token vom lokalen MCP-Broker abgelehnt. Prüfen Sie, ob beide Seiten dasselbe Token nutzen.",
+      "generic": "Verbindung zur lokalen MCP-WebSocket-Bridge fehlgeschlagen."
+    },
+    "validation": {
+      "portRange": "Der Port muss eine Ganzzahl zwischen {{min}} und {{max}} sein.",
+      "tokenTooShort": "Das Pairing-Token muss mindestens 16 Zeichen lang sein."
+    }
   }
 }

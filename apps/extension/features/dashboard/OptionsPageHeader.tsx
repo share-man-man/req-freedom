@@ -1,9 +1,19 @@
-import { Redo2, Undo2 } from 'lucide-react';
+import { Plug, Redo2, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { McpConnectionStatus } from '@req-freedom/shared';
 import { LogoMark } from '@/components/shared/logo-mark';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { MoreMenu } from './MoreMenu';
+
+/** MCP 顶栏按钮状态点样式映射。 */
+const MCP_HEADER_DOT_CLASSES: Record<McpConnectionStatus, string> = {
+  [McpConnectionStatus.Disabled]: 'bg-muted-foreground/45',
+  [McpConnectionStatus.Disconnected]: 'bg-muted-foreground',
+  [McpConnectionStatus.Connecting]: 'bg-warning animate-pulse',
+  [McpConnectionStatus.Connected]: 'bg-success',
+  [McpConnectionStatus.Error]: 'bg-destructive',
+};
 
 /** OptionsPageHeader 组件属性。 */
 interface OptionsPageHeaderProps {
@@ -23,6 +33,10 @@ interface OptionsPageHeaderProps {
   onUndo: () => void;
   /** 点击重做后的回调。 */
   onRedo: () => void;
+  /** 当前 MCP 桥接实时连接状态。 */
+  mcpStatus: McpConnectionStatus;
+  /** 点击打开 MCP 桥接设置弹窗的回调。 */
+  onOpenMcpSettings: () => void;
   /** 点击导入规则后的回调。 */
   onImport: () => void;
   /** 点击导出规则后的回调。 */
@@ -42,6 +56,8 @@ export function OptionsPageHeader({
   redoLabel,
   onUndo,
   onRedo,
+  mcpStatus,
+  onOpenMcpSettings,
   onImport,
   onExport,
 }: OptionsPageHeaderProps) {
@@ -96,6 +112,18 @@ export function OptionsPageHeader({
               <Redo2 className="size-4" />
             </Button>
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-1.5 rounded-full bg-card/60 px-3"
+            onClick={onOpenMcpSettings}
+            title={t('mcp.headerButtonTitle', { status: t(`mcp.status.${mcpStatus}`) })}
+          >
+            <span className={`size-2 rounded-full ${MCP_HEADER_DOT_CLASSES[mcpStatus]}`} />
+            <Plug className="size-3.5 text-muted-foreground" />
+            <span>{t('mcp.headerButton')}</span>
+          </Button>
           {/* 全局开关与 popup 顶部同源：停用时下方所有规则都不生效，用红色状态文案强调 */}
           <div className="flex items-center gap-2 rounded-full border border-border/70 bg-card/60 px-3 py-1.5">
             <span

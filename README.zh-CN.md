@@ -73,6 +73,24 @@
   <img src="https://github.com/user-attachments/assets/7516c002-43bf-4f12-9481-00278767094e" alt="ReqFreedom 弹窗快捷控制" width="100%" />
 </p>
 
+## 通过 MCP 插件让 AI 实时改配置（Antigravity / Claude Code / Codex）
+
+无需安装 npm 包，复制下方脚本即可直接从 GitHub 一键安装跨端 ReqFreedom MCP 插件（需本机 Node.js >= 22），通过本机回环 WebSocket（`127.0.0.1`）实时增删改规则、查看命中日志与排查 DNR 报错：
+
+**macOS / Linux：**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/share-man-man/req-freedom/main/scripts/install-mcp-plugin.sh | sh
+```
+
+**Windows（PowerShell）：**
+
+```powershell
+irm https://raw.githubusercontent.com/share-man-man/req-freedom/main/scripts/install-mcp-plugin.ps1 | iex
+```
+
+随后打开 **ReqFreedom 规则管理页 -> 顶栏 MCP**，开启本地桥接并粘贴终端打印的配对 Token 即可连通（默认禁止动态 JS 规则，所有修改均支持一键撤销）。详见 [本地 MCP 桥接文档](https://share-man-man.github.io/req-freedom/zh/guide/features/mcp)。
+
 ## 让 AI 帮你生成配置
 
 把下面这段提示词发给 AI 助手，即可生成可直接导入 ReqFreedom 的配置文件：

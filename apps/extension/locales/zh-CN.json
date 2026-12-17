@@ -1060,5 +1060,60 @@
     "targetDnr": "网络层 DNR · 重定向",
     "targetPagePatchHint": "保留 URL、方法与请求体，默认创建 Mock 响应草稿。",
     "targetDnrHint": "生成原生 DNR 重定向草稿（不携带请求体匹配）。"
+  },
+  "mcp": {
+    "headerButton": "MCP",
+    "headerButtonTitle": "本地 MCP 桥接（{{status}}）",
+    "status": {
+      "disabled": "未启用",
+      "disconnected": "等待 MCP 启动",
+      "connecting": "连接中...",
+      "connected": "已连接",
+      "error": "连接异常"
+    },
+    "dialog": {
+      "title": "本地 MCP 桥接",
+      "description": "通过本机回环 WebSocket（127.0.0.1）将 Codex、Claude Code、Antigravity 等本地 AI 助手接入 ReqFreedom，实现规则动态修改与命中日志实时排查。"
+    },
+    "enable": {
+      "label": "启用本地 MCP WebSocket 桥接",
+      "hint": "默认关闭。仅连接本机 127.0.0.1 并校验配对 Token，关闭后立即断开。"
+    },
+    "fields": {
+      "port": "本机端口",
+      "token": "配对 Token",
+      "tokenPlaceholder": "粘贴或生成一个随机配对 Token"
+    },
+    "actions": {
+      "reconnect": "重连",
+      "showToken": "显示 Token",
+      "hideToken": "隐藏 Token",
+      "copyToken": "复制 Token",
+      "generateToken": "重新生成 Token",
+      "saveEndpoint": "保存并重连",
+      "copyCommand": "复制命令",
+      "copied": "已复制"
+    },
+    "pairing": {
+      "commandLabel": "本机一键配对命令（Codex / Claude / Antigravity 共用）",
+      "hint": "在终端执行一次即可写入 ~/.req-freedom/bridge.json，也可直接将安装脚本打印的 Token 粘贴到上方输入框。"
+    },
+    "security": {
+      "allowDynamicJsLabel": "允许 MCP 写入动态 JS 规则（高风险）",
+      "allowDynamicJsHint": "默认禁止。拦截 AI 创建或导入 JS 脚本注入、动态 JS Mock 与动态 JS 请求体规则；CSS 注入、静态 Mock 与 DNR 规则不受影响。"
+    },
+    "audit": {
+      "title": "最近 MCP 操作记录",
+      "undoHint": "所有规则改动均已进入撤销历史，可随时一键撤销",
+      "empty": "本次浏览器会话暂无 MCP 请求记录。"
+    },
+    "errors": {
+      "unauthorized": "配对 Token 校验未通过，请确认扩展与本机 ~/.req-freedom/bridge.json 中的 Token 一致。",
+      "generic": "无法连接到本地 MCP WebSocket 桥接服务。"
+    },
+    "validation": {
+      "portRange": "端口必须为 {{min}} 到 {{max}} 之间的整数。",
+      "tokenTooShort": "配对 Token 长度至少需要 16 个字符。"
+    }
   }
 }

@@ -1060,5 +1060,60 @@
     "targetDnr": "Rede DNR · Redirecionamento",
     "targetPagePatchHint": "Preserva URL, método e corpo como rascunho de resposta Mock.",
     "targetDnrHint": "Cria um rascunho de redirecionamento DNR nativo (sem correspondência de corpo)."
+  },
+  "mcp": {
+    "headerButton": "MCP",
+    "headerButtonTitle": "Ponte MCP local ({{status}})",
+    "status": {
+      "disabled": "Desativado",
+      "disconnected": "Aguardando MCP",
+      "connecting": "Conectando...",
+      "connected": "Conectado",
+      "error": "Erro"
+    },
+    "dialog": {
+      "title": "Ponte MCP local",
+      "description": "Conecte assistentes de IA locais (Codex, Claude Code, Antigravity) ao ReqFreedom por WebSocket local (127.0.0.1) para editar regras e consultar logs de correspondência."
+    },
+    "enable": {
+      "label": "Ativar ponte WebSocket MCP local",
+      "hint": "Desativado por padrão. Conecta apenas em 127.0.0.1 usando seu token de pareamento."
+    },
+    "fields": {
+      "port": "Porta local",
+      "token": "Token de pareamento",
+      "tokenPlaceholder": "Cole ou gere um token aleatório"
+    },
+    "actions": {
+      "reconnect": "Reconectar",
+      "showToken": "Mostrar token",
+      "hideToken": "Ocultar token",
+      "copyToken": "Copiar token",
+      "generateToken": "Gerar novo token",
+      "saveEndpoint": "Salvar e reconectar",
+      "copyCommand": "Copiar comando",
+      "copied": "Copiado"
+    },
+    "pairing": {
+      "commandLabel": "Parear clientes MCP locais (Codex, Claude e Antigravity)",
+      "hint": "Execute uma vez no terminal ou cole acima o token de ~/.req-freedom/bridge.json."
+    },
+    "security": {
+      "allowDynamicJsLabel": "Permitir que o MCP crie regras JS dinâmicas (Alto risco)",
+      "allowDynamicJsHint": "Bloqueado por padrão. Impede injeção de JS, mocks dinâmicos e corpos de requisição dinâmicos via MCP. Injeção de CSS, mocks estáticos e regras DNR continuam permitidos."
+    },
+    "audit": {
+      "title": "Atividade recente do MCP",
+      "undoHint": "Todas as alterações de regras entram no histórico de desfazer",
+      "empty": "Nenhuma solicitação MCP registrada nesta sessão do navegador."
+    },
+    "errors": {
+      "unauthorized": "Token de pareamento rejeitado pelo broker MCP local. Verifique se ambos os lados usam o mesmo token.",
+      "generic": "Não foi possível conectar à ponte WebSocket MCP local."
+    },
+    "validation": {
+      "portRange": "A porta deve ser um número inteiro entre {{min}} e {{max}}.",
+      "tokenTooShort": "O token de pareamento precisa ter pelo menos 16 caracteres."
+    }
   }
 }

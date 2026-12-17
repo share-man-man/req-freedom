@@ -50,6 +50,7 @@ const EN_GUIDE_SIDEBAR = [
       { text: 'Request Hit Log', link: '/guide/features/request-log' },
       { text: 'Template Library', link: '/guide/features/template-library' },
       { text: 'cURL & HAR Import', link: '/guide/features/curl-har-import' },
+      { text: 'Local MCP Bridge & AI Plugin', link: '/guide/features/mcp' },
     ],
   },
 ];
@@ -100,6 +101,7 @@ const ZH_GUIDE_SIDEBAR = [
       { text: '请求命中日志', link: '/zh/guide/features/request-log' },
       { text: '常用规则模板库', link: '/zh/guide/features/template-library' },
       { text: 'cURL 与 HAR 导入', link: '/zh/guide/features/curl-har-import' },
+      { text: '本地 MCP 桥接与 AI 插件', link: '/zh/guide/features/mcp' },
     ],
   },
 ];

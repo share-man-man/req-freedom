@@ -2,6 +2,7 @@ import { browser } from 'wxt/browser';
 import type {
   DnrRegistrationIssues,
   DnrRule,
+  McpTabInfo,
   RuleHit,
   RuntimeMessage,
   ScopeContext,
@@ -14,12 +15,14 @@ import {
   RUNTIME_MSG_GET_RULE_HIT_SUMMARY,
   RUNTIME_MSG_GET_SCOPE_CONTEXT,
   RUNTIME_MSG_LIST_RULE_HIT_TABS,
+  RUNTIME_MSG_MCP_RECONNECT,
   RUNTIME_MSG_RULE_HIT,
   RUNTIME_MSG_SCOPE_CONTEXT_CHANGED,
   RuleExecutionChannel,
   STORAGE_KEY_DNR_ISSUES,
   STORAGE_KEY_ENABLED,
   STORAGE_KEY_GROUPS,
+  STORAGE_KEY_MCP_SETTINGS,
   hasResponseHeaderCondition,
   isPlainRecord,
 } from '@req-freedom/shared';
@@ -59,8 +62,19 @@ import {
   recordHits,
   restoreHits,
 } from '@/runtime/background/rule-hit-store';
+import {
+  listSseDebugSessions,
+  sendNextSseDebugSession,
+} from '@/lib/clients/sse-debug-client';
+import {
+  commitConfiguration,
+  redoConfiguration,
+  undoConfiguration,
+} from '@/lib/configuration-history';
+import { getMcpSettings, parseMcpBridgeSettings } from '@/lib/mcp-storage';
 import { queryAllTabs } from '@/lib/scope';
-import { getEnabled, getGroups } from '@/lib/storage';
+import { getDnrIssues, getEnabled, getGroups } from '@/lib/storage';
+import { ExtensionMcpBridgeClient } from '@/runtime/mcp/mcp-bridge-client';
 
 /** `syncDnrRuleSets` 的可选控制参数。 */
 interface SyncDnrRuleSetsOptions {
@@ -348,6 +362,47 @@ export default defineBackground(() => {
     console.error(`${LOG_PREFIX} 初始化 DNR 规则集失败：`, error);
   });
 
+  /** 本地 MCP WebSocket 桥接客户端（仅在用户显式启用并配置配对 Token 时发起连接）。 */
+  const mcpBridge = new ExtensionMcpBridgeClient({
+    getGroups,
+    getEnabled,
+    getDnrIssues,
+    getSettings: getMcpSettings,
+    commitConfiguration,
+    undoConfiguration,
+    redoConfiguration,
+    syncDnrRuleSets: () => syncDnrRuleSets(),
+    syncActionIcons,
+    listTabs: async (): Promise<McpTabInfo[]> => {
+      /** 浏览器当前全部标签页。 */
+      const tabs = await queryAllTabs();
+      return tabs
+        .filter((tab): tab is typeof tab & { id: number; windowId: number } => tab.id !== undefined)
+        .map((tab) => ({
+          tabId: tab.id,
+          windowId: tab.windowId,
+          ...(typeof tab.groupId === 'number' && tab.groupId >= 0 ? { groupId: tab.groupId } : {}),
+          title: tab.title ?? '',
+          url: tab.url ?? '',
+          active: Boolean(tab.active),
+        }));
+    },
+    listHitTabs,
+    getHitSummary,
+    getHitLog,
+    clearHits: (tabId) => {
+      clearHits(tabId);
+      void setActionIconState(tabId, false);
+      return getHitSummary(tabId);
+    },
+    listSseSessions: listSseDebugSessions,
+    sendSseNext: sendNextSseDebugSession,
+  });
+
+  void mcpBridge.init().catch((error) => {
+    console.error(`${LOG_PREFIX} 初始化 MCP 桥接客户端失败：`, error);
+  });
+
   // 规则或全局开关变化时重新同步，并连带刷新观测快照与监听注册状态。
   browser.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') {
@@ -361,6 +416,13 @@ export default defineBackground(() => {
     if (STORAGE_KEY_ENABLED in changes) {
       void syncActionIcons().catch((error) => {
         console.error(`${LOG_PREFIX} 全局开关变化后刷新徽标失败：`, error);
+      });
+    }
+    if (STORAGE_KEY_MCP_SETTINGS in changes) {
+      /** 净化后的最新 MCP 桥接设置。 */
+      const nextSettings = parseMcpBridgeSettings(changes[STORAGE_KEY_MCP_SETTINGS]?.newValue);
+      void mcpBridge.applySettings(nextSettings).catch((error) => {
+        console.error(`${LOG_PREFIX} 应用 MCP 桥接设置失败：`, error);
       });
     }
   });
@@ -414,6 +476,10 @@ export default defineBackground(() => {
         groupId: sender.tab?.groupId,
       };
       return Promise.resolve(context);
+    }
+
+    if (typedMessage.type === RUNTIME_MSG_MCP_RECONNECT) {
+      return mcpBridge.reconnectNow().then(() => ({ ok: true }));
     }
 
     return undefined;

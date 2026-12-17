@@ -3,7 +3,8 @@
   "ignore": [
     ".agents/skills/**",
     ".claude/skills/**",
-    ".store-assets/**"
+    ".store-assets/**",
+    "plugins/**"
   ],
   "ignoreBinaries": ["mise", "ffmpeg", "swift", "magick"],
   "workspaces": {
@@ -19,6 +20,9 @@
     },
     "packages/core": {
       "includeEntryExports": true
+    },
+    "packages/mcp-server": {
+      "entry": ["src/index.ts"]
     },
     "fixtures/request-lab": {
       "entry": ["assets/app.js"],

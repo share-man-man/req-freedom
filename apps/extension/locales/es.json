@@ -1060,5 +1060,60 @@
     "targetDnr": "Red DNR · Redirección",
     "targetPagePatchHint": "Conserva URL, método y cuerpo como borrador de respuesta Mock.",
     "targetDnrHint": "Crea un borrador de redirección DNR nativa (sin coincidencia de cuerpo)."
+  },
+  "mcp": {
+    "headerButton": "MCP",
+    "headerButtonTitle": "Puente MCP local ({{status}})",
+    "status": {
+      "disabled": "Desactivado",
+      "disconnected": "Esperando MCP",
+      "connecting": "Conectando...",
+      "connected": "Conectado",
+      "error": "Error"
+    },
+    "dialog": {
+      "title": "Puente MCP local",
+      "description": "Conecta asistentes de IA locales (Codex, Claude Code, Antigravity) a ReqFreedom mediante un WebSocket local (127.0.0.1) para gestionar reglas e inspeccionar registros de coincidencias."
+    },
+    "enable": {
+      "label": "Activar puente WebSocket MCP local",
+      "hint": "Desactivado por defecto. Solo se conecta a 127.0.0.1 con tu token de emparejamiento."
+    },
+    "fields": {
+      "port": "Puerto local",
+      "token": "Token de emparejamiento",
+      "tokenPlaceholder": "Pega o genera un token aleatorio"
+    },
+    "actions": {
+      "reconnect": "Reconectar",
+      "showToken": "Mostrar token",
+      "hideToken": "Ocultar token",
+      "copyToken": "Copiar token",
+      "generateToken": "Generar nuevo token",
+      "saveEndpoint": "Guardar y reconectar",
+      "copyCommand": "Copiar comando",
+      "copied": "Copiado"
+    },
+    "pairing": {
+      "commandLabel": "Emparejar clientes MCP locales (Codex, Claude y Antigravity)",
+      "hint": "Ejecútalo una vez en tu terminal o pega arriba el token de ~/.req-freedom/bridge.json."
+    },
+    "security": {
+      "allowDynamicJsLabel": "Permitir que MCP escriba reglas JS dinámicas (Alto riesgo)",
+      "allowDynamicJsHint": "Desactivado por defecto. Bloquea inyección de JS, mocks dinámicos y cuerpos de solicitud dinámicos vía MCP. Se siguen permitiendo CSS, mocks estáticos y reglas DNR."
+    },
+    "audit": {
+      "title": "Actividad reciente de MCP",
+      "undoHint": "Todos los cambios de reglas se guardan en el historial de deshacer",
+      "empty": "No se han registrado solicitudes MCP en esta sesión del navegador."
+    },
+    "errors": {
+      "unauthorized": "El broker MCP local rechazó el token de emparejamiento. Verifica que ambos lados coincidan.",
+      "generic": "No se pudo conectar con el puente WebSocket MCP local."
+    },
+    "validation": {
+      "portRange": "El puerto debe ser un entero entre {{min}} y {{max}}.",
+      "tokenTooShort": "El token de emparejamiento debe tener al menos 16 caracteres."
+    }
   }
 }

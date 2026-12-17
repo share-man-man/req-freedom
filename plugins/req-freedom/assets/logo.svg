@@ -1,0 +1,18 @@
+<svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="reqfreedom-glow" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2a8af6"/>
+      <stop offset="0.52" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#e92a67"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="128" height="128" rx="30" fill="url(#reqfreedom-glow)"/>
+  <g stroke="#ffffff" stroke-width="11" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M29 28 L29 100"/>
+    <path d="M29 28 L49 28 C65 28 65 54 49 54 L29 54"/>
+    <path d="M43 54 L63 100"/>
+    <path d="M75 28 L75 100"/>
+    <path d="M75 28 L99 28"/>
+    <path d="M75 58 L93 58"/>
+  </g>
+</svg>

@@ -11,6 +11,7 @@ import type {
   RUNTIME_MSG_GET_SCOPE_CONTEXT,
   RUNTIME_MSG_LIST_RULE_HIT_TABS,
   RUNTIME_MSG_LIST_SSE_SESSIONS,
+  RUNTIME_MSG_MCP_RECONNECT,
   RUNTIME_MSG_RULE_HIT,
   RUNTIME_MSG_SCOPE_CONTEXT_CHANGED,
   RUNTIME_MSG_SSE_SEND_NEXT,
@@ -77,6 +78,10 @@ export type RuntimeMessage =
   | {
       /** bridge 通知 popup 当前页面的手动 SSE 会话快照已变化。 */
       type: typeof RUNTIME_MSG_SSE_SESSION_CHANGED;
+    }
+  | {
+      /** options 页面通知 background 立即重连本地 MCP WebSocket Bridge。 */
+      type: typeof RUNTIME_MSG_MCP_RECONNECT;
     };
 
 /**

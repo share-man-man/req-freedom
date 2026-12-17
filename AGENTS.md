@@ -26,7 +26,10 @@ req-freedom/
 │   └── docs/                            # 中英双语文档站（Rspress，英文默认根路径，中文 /zh/）
 ├── packages/
 │   ├── shared/                          # 跨包协议、枚举、常量与共享类型
-│   └── core/                            # 平台无关的规则引擎、执行计划、配置校验、迁移、导入与 SSE 编解码
+│   ├── core/                            # 平台无关的规则引擎、执行计划、配置校验、迁移、导入、MCP 策略与 SSE 编解码
+│   └── mcp-server/                      # 本地 MCP Server + 多客户端自动 Leader/Proxy WebSocket Broker
+├── plugins/
+│   └── req-freedom/                     # 跨端 Agent 插件包（Antigravity / Claude Code / Codex + 单文件 MCP 产物 + Skill）
 ├── fixtures/
 │   └── request-lab/                     # 本地请求验证服务与端到端测试页
 ├── scripts/                             # 自动化脚本（零依赖演示录制等）

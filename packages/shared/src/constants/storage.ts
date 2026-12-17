@@ -44,3 +44,9 @@ export const LEGACY_MODIFY_REQUEST_BODY_ACTION_TYPE = 'modify-request-body';
 
 /** 导出配置文件的文件名固定前缀。 */
 export const CONFIG_EXPORT_FILE_NAME_PREFIX = 'req-freedom-config';
+
+/** storage.local 中保存本地 MCP WebSocket 桥接配置的键名。 */
+export const STORAGE_KEY_MCP_SETTINGS = 'req-freedom:mcp-settings';
+
+/** storage.session 中保存 MCP 桥接实时连接状态与最近操作记录的键名。 */
+export const STORAGE_KEY_MCP_RUNTIME_STATE = 'req-freedom:mcp-runtime-state';

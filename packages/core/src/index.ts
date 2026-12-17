@@ -10,6 +10,7 @@ export * from './validation';
 export * from './page-plan';
 export * from './rule-hit';
 export * from './sse-codec';
+export * from './mcp-policy';
 export {
   alignConfigurationHistory,
   appendConfigurationHistory,
